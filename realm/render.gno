@@ -143,10 +143,13 @@ func renderBucket(id string) string {
 	if info == nil && !anyPositive(counts) {
 		return "# Not found\n\n[Back to the scoreboard](" + baseURL + ")\n"
 	}
+	if len(labels) > chartMax {
+		labels, counts = labels[len(labels)-chartMax:], counts[len(counts)-chartMax:]
+	}
 	var b strings.Builder
 	b.WriteString("# " + id + "\n\n[Back to the scoreboard](" + baseURL + ")\n\n")
 	if info == nil {
-		b.WriteString("Uncatalogued bucket.\n\n")
+		b.WriteString("This bucket has no catalogue entry yet.\n\n")
 	} else {
 		b.WriteString("**" + info.Title + "**\n\nVerdict: " + info.Verdict + "\n\n")
 		if info.Issue > 0 {
@@ -168,8 +171,8 @@ func renderBucket(id string) string {
 	return b.String()
 }
 
-// bucketSeries reads official runs only, oldest release first, for the last
-// chartMax releases that have an official run.
+// bucketSeries reads official runs only, oldest release first, for every
+// release that has an official run. The caller cuts it to the chart window.
 func bucketSeries(id string) (labels []string, counts []int) {
 	refOrder.Iterate("", "", func(_ string, v any) bool {
 		ref := v.(string)
@@ -190,9 +193,6 @@ func bucketSeries(id string) (labels []string, counts []int) {
 		}
 		return false
 	})
-	if len(labels) > chartMax {
-		labels, counts = labels[len(labels)-chartMax:], counts[len(counts)-chartMax:]
-	}
 	return labels, counts
 }
 

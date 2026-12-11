@@ -44,7 +44,12 @@ var (
 
 func init(cur realm) {
 	deployer = cur.Previous().Address()
-	baseURL = strings.TrimPrefix(cur.PkgPath(), "gno.land")
+	baseURL = ownBase(cur)
+}
+
+// ownBase is the realm's gnoweb path, so tests can read it from inside the realm.
+func ownBase(cur realm) string {
+	return strings.TrimPrefix(cur.PkgPath(), "gno.land")
 }
 
 // Submit stores one run for the caller and returns its id. A run that breaks
