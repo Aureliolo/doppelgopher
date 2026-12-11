@@ -8,11 +8,12 @@ import (
 )
 
 const (
-	// baseURL is a placeholder until the deploy step knows the real path.
-	baseURL   = "/r/doppelgopher/scoreboard"
 	issueURL  = "https://github.com/gnolang/gno/issues/"
 	pageLimit = 50
 )
+
+// baseURL is this realm's own gnoweb path, set at deploy so links hold wherever it lands.
+var baseURL string
 
 var modes = []string{ModeLang, ModePersist}
 

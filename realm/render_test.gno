@@ -131,3 +131,33 @@ func decodeChart(t *testing.T, page string) string {
 	uassert.NoError(t, err)
 	return string(raw)
 }
+
+func TestOtherRunnerCannotOrderOfficialChart(cur realm, t *testing.T) {
+	reset()
+	official = alice
+	testing.SetRealm(testing.NewUserRealm(bob))
+	Submit(cross(cur), "lang", "v1.9.0", commit, "", 1, 10, "x:1")
+	uassert.Equal(t, 0, refOrder.Size())
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "", 1, 10, "x:1")
+	Submit(cross(cur), "lang", "v1.9.0", commit, "", 1, 10, "x:2")
+	page := Render("bucket/x")
+	uassert.True(t, strings.Index(page, "| [v1.8.1]") < strings.Index(page, "| [v1.9.0]"), page)
+}
+
+func TestSetOfficialIndexesItsEarlierRuns(cur realm, t *testing.T) {
+	reset()
+	deployer = carol
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "", 1, 10, "x:1")
+	uassert.Equal(t, 0, refOrder.Size())
+	testing.SetRealm(testing.NewUserRealm(carol))
+	SetOfficial(cross(cur), alice)
+	uassert.Equal(t, 1, refOrder.Size())
+	uassert.True(t, strings.Contains(Render(""), "| lang | [v1.8.1]"))
+}
+
+func TestLinksUseTheRealmsOwnPath(cur realm, t *testing.T) {
+	uassert.True(t, strings.HasPrefix(baseURL, "/r/"), baseURL)
+	uassert.True(t, strings.Contains(Render("nope"), "("+baseURL+")"))
+}

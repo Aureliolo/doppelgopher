@@ -4,6 +4,8 @@
 package scoreboard
 
 import (
+	"strings"
+
 	"gno.land/p/nt/avl/v0"
 )
 
@@ -42,6 +44,7 @@ var (
 
 func init(cur realm) {
 	deployer = cur.Previous().Address()
+	baseURL = strings.TrimPrefix(cur.PkgPath(), "gno.land")
 }
 
 // Submit stores one run for the caller and returns its id. A run that breaks
@@ -69,11 +72,19 @@ func Submit(cur realm, mode, gnoRef, gnoCommit, goVersion string, seed int64, ca
 	runs.Set(padID(id), run)
 	runnerRuns(run.Runner).Set(padID(id), run)
 	latest.Set(latestKey(run.Runner, mode, gnoRef), run)
-	if !refSeen.Has(gnoRef) {
-		refSeen.Set(gnoRef, true)
-		refOrder.Set(padID(refSeen.Size()), gnoRef)
+	if run.Runner == official {
+		indexRef(gnoRef)
 	}
 	return id
+}
+
+// indexRef records a release in official first-seen order. Only the official
+// runner's refs are indexed, so no other runner can order or bloat official pages.
+func indexRef(ref string) {
+	if !refSeen.Has(ref) {
+		refSeen.Set(ref, true)
+		refOrder.Set(padID(refSeen.Size()), ref)
+	}
 }
 
 // SetBucket sets the catalogue entry for a bucket id. Deployer only.
@@ -109,6 +120,12 @@ func SetOfficial(cur realm, addr address) {
 		panic("invalid address")
 	}
 	official = addr
+	if v := byRunner.Get(addr.String()); v != nil {
+		v.(*avl.Tree).Iterate("", "", func(_ string, r any) bool {
+			indexRef(r.(*Run).GnoRef)
+			return false
+		})
+	}
 }
 
 func assertDeployer(cur realm) {
