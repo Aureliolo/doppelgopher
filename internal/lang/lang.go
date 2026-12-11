@@ -138,6 +138,17 @@ func collect(ids [][]string) []bucket {
 // classify buckets one program. A program Gno rejects whole is blamed on the units it rejects alone,
 // since the rejection message names none of them.
 func (r *runner) classify(ctx context.Context, units []Unit) []string {
+	ids := r.classifyAll(ctx, units)
+	if !slices.Contains(ids, idMathLog) {
+		return ids
+	}
+
+	return splitMathLog(ids, units, func(u Unit) bool {
+		return slices.Contains(r.classifyOne(ctx, u), idMathLog)
+	})
+}
+
+func (r *runner) classifyAll(ctx context.Context, units []Unit) []string {
 	ids := Classify(r.execute(ctx, Render(units)))
 	if !slices.Contains(ids, idRejected) {
 		return ids

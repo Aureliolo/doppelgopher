@@ -26,6 +26,45 @@ func testRunner(t *testing.T, gno string) *runner {
 	return r
 }
 
+func TestSplitMathLogKeepsIntendedForSubnormalInputsOnly(t *testing.T) {
+	t.Parallel()
+
+	unit := func(lit string) Unit {
+		return Unit{Label: idMathLog, Body: "var a float64 = " + lit + "; return pF(math.Log(a))"}
+	}
+	always := func(Unit) bool { return true }
+
+	const unrelated = "slice-copy"
+
+	other := []string{unrelated}
+	tests := []struct {
+		name  string
+		units []Unit
+		want  []string
+	}{
+		{"subnormal", []Unit{unit("5e-324")}, []string{idMathLog, unrelated}},
+		{"normal", []Unit{unit("2.2250738585072014e-308")}, []string{idMathLogNorm, unrelated}},
+		{"ordinary", []Unit{unit("1.5")}, []string{idMathLogNorm, unrelated}},
+		{
+			"both",
+			[]Unit{unit("5e-324"), unit("1e30")},
+			[]string{idMathLog, idMathLogNorm, unrelated},
+		},
+	}
+
+	for _, tc := range tests {
+		got := splitMathLog(append([]string{idMathLog}, other...), tc.units, always)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	got := splitMathLog([]string{idMathLog}, []Unit{unit("5e-324"), unit("1e30")}, subnormalInput)
+	if !slices.Equal(got, []string{idMathLog}) {
+		t.Errorf("a normal input that does not differ made a new bucket: %v", got)
+	}
+}
+
 func TestBuiltProgramIgnoresCallerGODEBUG(t *testing.T) {
 	gno := os.Getenv("DOPPELGOPHER_GNO")
 	if gno == "" {
