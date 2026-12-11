@@ -13,6 +13,8 @@ import (
 
 	"github.com/Aureliolo/doppelgopher/internal/chain"
 	"github.com/Aureliolo/doppelgopher/internal/report"
+	"github.com/gnolang/gno/tm2/pkg/amino"
+	"github.com/gnolang/gno/tm2/pkg/std"
 )
 
 const (
@@ -245,10 +247,18 @@ func TestReadList(t *testing.T) {
 	}
 }
 
-const (
-	tick     = time.Millisecond
-	priceAns = `{"gas":"1000","price":"1ugnot"}`
-)
+const tick = time.Millisecond
+
+// priceAns is the auth/gasprice answer as the node marshals it: indented over several lines.
+var priceAns = func() string {
+	b, err := amino.MarshalJSONIndent(
+		std.GasPrice{Gas: 1000, Price: std.Coin{Denom: "ugnot", Amount: 1}}, "", "  ")
+	if err != nil {
+		panic(err)
+	}
+
+	return string(b)
+}()
 
 // chainTarget is a target whose gnokey is the fake chain, counting broadcasts in the returned file.
 func chainTarget(

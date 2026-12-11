@@ -163,7 +163,8 @@ var (
 )
 
 var (
-	dataLine  = regexp.MustCompile(`(?m)^data:\s*(\{.*\})\s*$`)
+	// gnokey prints the answer over several lines (amino.MarshalJSONIndent), so . spans newlines.
+	dataLine  = regexp.MustCompile(`(?ms)^data:\s*(\{.*\})\s*$`)
 	priceText = regexp.MustCompile(`^(\d+)([a-z][a-z0-9]*)$`)
 	transient = regexp.MustCompile(
 		`(?i)connection refused|connection reset|\b50[234]\b|bad gateway|service unavailable|` +
