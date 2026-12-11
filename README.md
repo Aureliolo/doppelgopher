@@ -61,7 +61,7 @@ Flags that both checks share: `-cases`, `-seed`, `-workers` (default 4) and `-ou
 
 `doppelgopher shapes -pkg DIR -calls FILE` deploys the realm in DIR on one fresh local chain and runs the calls as one transaction each. It then does the same on another fresh chain with all the calls as the messages of one transaction, called by the same user, so `IsUserCall` and origin gates behave as in real use. It prints each call whose result or panic differs, and any difference in `Render("")` after the last call. Exit 0 means the shapes agree, 1 a difference, 2 a tool error.
 
-FILE has one call per line: the function name, then its arguments as `gnokey maketx call` takes them. An argument with spaces goes in double quotes. A `#` starts a comment.
+FILE has one call per line: the function name, then its arguments as `gnokey maketx call` takes them. An argument with spaces goes in double quotes. A `#` at the start of a word starts a comment.
 
 ```
 # function  arguments
@@ -69,7 +69,9 @@ Register "Alice Smith" 7
 Bump
 ```
 
-As on a real chain, the first failing call aborts the one transaction, so later calls show as not run.
+As on a real chain, the first failing call aborts the one transaction, so later calls show as not run. The tool also says which call aborted it and how many earlier calls that undid, even when `Render` hides the change.
+
+The realm is deployed at `gno.land/r/<package name>`. It can import the standard library and `gno.land/p/nt/avl/v0`, and no other package, so a realm that imports more fails to deploy.
 
 ## Buckets and verdicts
 

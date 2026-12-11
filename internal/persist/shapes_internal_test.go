@@ -80,12 +80,78 @@ func TestShapesReportsTheDivergingCall(t *testing.T) {
 	}
 
 	text := strings.Join(diffs, "\n")
-	if !strings.Contains(text, "call 3 (Bump) diverged") || strings.Contains(text, "call 2") {
+	if !strings.Contains(text, "call 3 (Bump) diverged") ||
+		strings.Contains(text, "call 2 (BumpThenFail) diverged") {
 		t.Fatalf("wrong differences:\n%s", text)
 	}
 
-	if !strings.Contains(text, "Render after the last call diverged") {
-		t.Fatalf("no Render difference:\n%s", text)
+	want := "Render after the last call diverged\n  one transaction each: 2\n  one transaction:      0"
+	if !strings.Contains(text, want) {
+		t.Fatalf("wrong Render difference:\n%s", text)
+	}
+
+	if !strings.Contains(text, "call 2 (BumpThenFail) aborted the one transaction") {
+		t.Fatalf("no rollback line:\n%s", text)
+	}
+}
+
+func TestShapesReportsARollbackThatRenderHides(t *testing.T) {
+	t.Parallel()
+
+	source := "package own\n\nvar n int\n\nfunc Bump(cur realm) int { n++; return n }\n\n" +
+		"func Fail(cur realm) { panic(\"boom\") }\n"
+
+	diffs, err := CheckShapes(realmDir(t, source), parse(t, "Bump\nFail\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(strings.Join(diffs, "\n"), "call 2 (Fail) aborted the one transaction") {
+		t.Fatalf("rollback not reported: %v", diffs)
+	}
+}
+
+func TestShapesDeploysUnderThePackageName(t *testing.T) {
+	t.Parallel()
+
+	source := "package counter\n\nvar n int\n\nfunc Bump(cur realm) int { n++; return n }\n"
+
+	diffs, err := CheckShapes(realmDir(t, source), parse(t, "Bump\n"))
+	if err != nil || len(diffs) > 0 {
+		t.Fatalf("err %v, diffs %v", err, diffs)
+	}
+}
+
+func TestRunOneSurvivesOutOfGasOnTheFirstCall(t *testing.T) {
+	t.Parallel()
+
+	tc, err := loadToolchain()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	spin := "package own\n\nvar n int\n\nfunc Spin(cur realm) { for { n++ } }\n"
+
+	realm, err := readRealm(realmDir(t, spin))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := newChain(tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = c.deploy(realm.path, realm.files)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.gasLimit = 10_000_000
+
+	out := runOne(c, realm.path, parse(t, "Spin\n"))
+	if out.abortedAt != 1 || len(out.calls) != 1 || out.calls[0].err == "" {
+		t.Fatalf("outcome %+v", out)
 	}
 }
 

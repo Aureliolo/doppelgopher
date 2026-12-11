@@ -17,8 +17,6 @@ import (
 	"github.com/gnolang/gno/tm2/pkg/std"
 )
 
-const ownPath = "gno.land/r/own"
-
 var errCalls = errors.New("bad calls file")
 
 // Call is one MsgCall: a function of the realm and its arguments.
@@ -133,10 +131,18 @@ func (r callResult) String() string {
 	return "ok: " + r.out
 }
 
-// shapeOutcome is what one way of running the calls left behind.
+// shapeOutcome is what one way of running the calls left behind. abortedAt is the 1-based call that aborted the
+// one transaction and undid it, or 0.
 type shapeOutcome struct {
-	calls  []callResult
-	render string
+	calls     []callResult
+	render    string
+	abortedAt int
+}
+
+// shapesRealm is the realm under test, deployed at a path named after its package.
+type shapesRealm struct {
+	path  string
+	files []*std.MemFile
 }
 
 // CheckShapes deploys the realm in dir on two fresh chains and runs the calls once as a transaction each, and once as
@@ -147,17 +153,17 @@ func CheckShapes(dir string, calls []Call) ([]string, error) {
 		return nil, err
 	}
 
-	files, err := ownFiles(dir)
+	realm, err := readRealm(dir)
 	if err != nil {
 		return nil, err
 	}
 
-	many, err := runShape(tc, files, calls, runMany)
+	many, err := runShape(tc, realm, calls, runMany)
 	if err != nil {
 		return nil, err
 	}
 
-	one, err := runShape(tc, files, calls, runOne)
+	one, err := runShape(tc, realm, calls, runOne)
 	if err != nil {
 		return nil, err
 	}
@@ -165,47 +171,50 @@ func CheckShapes(dir string, calls []Call) ([]string, error) {
 	return diffShapes(calls, many, one), nil
 }
 
-func ownFiles(dir string) ([]*std.MemFile, error) {
+// readRealm reads the realm in dir. The keeper requires the last element of the path to be the package name.
+func readRealm(dir string) (*shapesRealm, error) {
 	_, err := os.Stat(dir)
 	if err != nil {
 		return nil, fmt.Errorf("realm directory: %w", err)
 	}
 
-	pkg, err := gnolang.ReadMemPackage(dir, ownPath, gnolang.MPUserProd)
+	pkg, err := gnolang.ReadMemPackage(dir, "gno.land/r/own", gnolang.MPUserProd)
 	if err != nil {
 		return nil, fmt.Errorf("read realm: %w", err)
 	}
 
+	path := "gno.land/r/" + pkg.Name
+
 	files := pkg.Files
 	if !slices.ContainsFunc(files, func(f *std.MemFile) bool { return f.Name == modFile }) {
-		files = append(files, &std.MemFile{Name: modFile, Body: gnolang.GenGnoModLatest(ownPath)})
+		files = append(files, &std.MemFile{Name: modFile, Body: gnolang.GenGnoModLatest(path)})
 	}
 
 	// The keeper refuses a package whose files are not sorted by name.
 	slices.SortFunc(files, func(a, b *std.MemFile) int { return strings.Compare(a.Name, b.Name) })
 
-	return files, nil
+	return &shapesRealm{path: path, files: files}, nil
 }
 
 func runShape(
 	tc *toolchain,
-	files []*std.MemFile,
+	realm *shapesRealm,
 	calls []Call,
-	run func(*chain, []Call) []callResult,
+	run func(*chain, string, []Call) *shapeOutcome,
 ) (*shapeOutcome, error) {
 	c, err := newChain(tc)
 	if err != nil {
 		return nil, err
 	}
 
-	err = c.deploy(ownPath, files)
+	err = c.deploy(realm.path, realm.files)
 	if err != nil {
 		return nil, fmt.Errorf("deploy realm: %w", err)
 	}
 
-	out := &shapeOutcome{calls: run(c, calls)}
+	out := run(c, realm.path, calls)
 
-	render, err := c.query(ownPath, `Render("")`)
+	render, err := c.query(realm.path, `Render("")`)
 	if err != nil {
 		out.render = "query failed: " + firstLine(err)
 	} else {
@@ -215,27 +224,27 @@ func runShape(
 	return out, nil
 }
 
-func runMany(c *chain, calls []Call) []callResult {
+func runMany(c *chain, path string, calls []Call) *shapeOutcome {
 	results := make([]callResult, len(calls))
 
 	for i, call := range calls {
-		out, err := c.call(ownPath, call.Fn, call.Args...)
+		out, err := c.call(path, call.Fn, call.Args...)
 		results[i] = resultOf(out, err)
 	}
 
-	return results
+	return &shapeOutcome{calls: results}
 }
 
 // runOne runs every call as a message of one transaction. As on a real chain, the first failure aborts the
 // transaction and undoes the whole of it, so the calls after it do not run.
-func runOne(c *chain, calls []Call) []callResult {
+func runOne(c *chain, path string, calls []Call) *shapeOutcome {
 	var results []callResult
 
 	_, err := c.tx(func(ctx sdk.Context) (string, error) {
 		for _, call := range calls {
 			out, err := c.keeper.Call(
 				ctx,
-				vm.NewMsgCall(c.caller, nil, ownPath, call.Fn, call.Args),
+				vm.NewMsgCall(c.caller, nil, path, call.Fn, call.Args),
 			)
 			if err != nil {
 				results = append(results, resultOf("", err))
@@ -248,9 +257,16 @@ func runOne(c *chain, calls []Call) []callResult {
 
 		return "", nil
 	})
-	if err != nil && len(results) < len(calls) && results[len(results)-1].err == "" {
+	if err == nil {
+		return &shapeOutcome{calls: results}
+	}
+
+	// A panic past the keeper, such as running out of gas, leaves no entry for the call that caused it.
+	if len(results) < len(calls) && (len(results) == 0 || results[len(results)-1].err == "") {
 		results = append(results, resultOf("", err))
 	}
+
+	abortedAt := len(results)
 
 	for len(results) < len(calls) {
 		results = append(
@@ -259,7 +275,7 @@ func runOne(c *chain, calls []Call) []callResult {
 		)
 	}
 
-	return results
+	return &shapeOutcome{calls: results, abortedAt: abortedAt}
 }
 
 func resultOf(out string, err error) callResult {
@@ -280,6 +296,13 @@ func diffShapes(calls []Call, many, one *shapeOutcome) []string {
 				i+1, call, many.calls[i], one.calls[i],
 			))
 		}
+	}
+
+	if one.abortedAt > 1 {
+		diffs = append(diffs, fmt.Sprintf(
+			"call %d (%s) aborted the one transaction, which undid the %d call(s) before it",
+			one.abortedAt, calls[one.abortedAt-1], one.abortedAt-1,
+		))
 	}
 
 	if many.render != one.render {
