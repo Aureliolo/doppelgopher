@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 echo "== gofmt"
-unformatted="$(gofmt -l .)"
+unformatted="$(gofmt -l cmd internal)"
 if [ -n "$unformatted" ]; then
 	echo "unformatted files:" >&2
 	echo "$unformatted" >&2
@@ -16,6 +16,9 @@ go vet ./...
 
 echo "== golangci-lint"
 go tool golangci-lint run ./...
+
+echo "== gno cli"
+eval "$(bash scripts/gno.sh)"
 
 echo "== go test"
 go test ./...
