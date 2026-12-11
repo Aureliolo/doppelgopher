@@ -95,7 +95,7 @@ func checkBuckets(t *testing.T, r *report.Report) {
 		"append-capacity-growth":      {verdictNew, 0},
 		"out-of-order-array-literal":  {verdictNew, 0},
 		"interface-method-expression": {verdictKnown, 5787},
-		"slice-to-array-pointer":      {verdictKnown, 4337},
+		"slice-to-array-pointer":      {verdictNew, 0},
 		idPanicText:                   {verdictKnown, 6538},
 		"panic-nil-recover":           {verdictIntended, 0},
 	}
