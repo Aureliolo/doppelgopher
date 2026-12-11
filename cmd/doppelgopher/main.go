@@ -32,7 +32,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	switch args[0] {
-	case "lang", "persist":
+	case "lang":
+		return langCmd(args[1:], stdout, stderr)
+	case "persist":
 		say(stderr, "not built yet")
 
 		return exitUsage

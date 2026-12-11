@@ -1,0 +1,203 @@
+// Package lang runs random programs under Go and under Gno and buckets the differences.
+package lang
+
+import (
+	_ "embed" // the templates are data files
+	"fmt"
+	"go/format"
+	"math/rand/v2"
+	"regexp"
+	"strings"
+)
+
+//go:embed data/templates.txt
+var templatesText string
+
+//go:embed data/probes.txt
+var probesText string
+
+//go:embed data/prelude.txt
+var preludeText string
+
+const (
+	minUnits  = 4
+	spanUnits = 6
+	finalOdds = 5
+	fieldsMax = 3
+)
+
+// Unit is one checked statement of main, or the final statement when Final is set.
+type Unit struct {
+	Label string
+	Body  string
+	Top   string
+	Final bool
+}
+
+var (
+	placeholder    = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9]*)\}`)
+	helperName     = regexp.MustCompile(`^func (\w+)`)
+	normal, finals = parseTemplates(templatesText)
+	probes, _      = parseTemplates(probesText)
+)
+
+// parseTemplates splits the data file into checked templates and final statements.
+func parseTemplates(text string) ([]Unit, []Unit) {
+	var checked, final []Unit
+
+	for line := range strings.SplitSeq(text, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+
+		fields := strings.SplitN(line, " :: ", fieldsMax)
+		u := Unit{Label: fields[0], Body: fields[1]}
+
+		if len(fields) == fieldsMax {
+			u.Top = fields[2]
+		}
+
+		if label, ok := strings.CutPrefix(u.Label, "!"); ok {
+			u.Label, u.Final = label, true
+			final = append(final, u)
+
+			continue
+		}
+
+		checked = append(checked, u)
+	}
+
+	return checked, final
+}
+
+// ProbeCount is the number of single-construct probes that open every run.
+func ProbeCount() int { return len(probes) }
+
+// Case returns the units of case i: the probes first, then random programs from seed.
+func Case(seed int64, i int) []Unit {
+	if i < len(probes) {
+		return []Unit{probes[i]}
+	}
+
+	//nolint:gosec // the generator needs reproducible numbers, not secret ones
+	r := rand.New(rand.NewPCG(uint64(seed), uint64(i)))
+	units := make([]Unit, 0, minUnits+spanUnits+1)
+
+	for range minUnits + r.IntN(spanUnits) {
+		units = append(units, instantiate(r, normal[r.IntN(len(normal))]))
+	}
+
+	if r.IntN(finalOdds) == 0 {
+		units = append(units, instantiate(r, finals[r.IntN(len(finals))]))
+	}
+
+	return units
+}
+
+// instantiate fills the placeholders of a template. A repeated name keeps its value.
+func instantiate(r *rand.Rand, t Unit) Unit {
+	memo := map[string]string{}
+	fill := func(s string) string {
+		return placeholder.ReplaceAllStringFunc(s, func(m string) string {
+			name := m[1 : len(m)-1]
+			if v, ok := memo[name]; ok {
+				return v
+			}
+
+			v, ok := value(r, name, memo)
+			if !ok {
+				return m
+			}
+
+			memo[name] = v
+
+			return v
+		})
+	}
+
+	return Unit{Label: fill(t.Label), Body: fill(t.Body), Top: t.Top, Final: t.Final}
+}
+
+// Render returns the source of a program that runs the units.
+func Render(units []Unit) string {
+	var tops, calls strings.Builder
+
+	seen := map[string]bool{}
+
+	for _, u := range units {
+		if u.Top != "" && !seen[u.Top] {
+			seen[u.Top] = true
+
+			tops.WriteString(u.Top + "\n\n")
+		}
+
+		if u.Final {
+			calls.WriteString("\t" + u.Body + "\n")
+		} else {
+			fmt.Fprintf(&calls, "\ttry(%q, func() string { %s })\n", u.Label, u.Body)
+		}
+	}
+
+	body := tops.String() + "func main() {\n" + calls.String() + "}\n"
+	helpers := neededHelpers(body)
+	src := imports(
+		strings.Join(helpers, "\n\n")+body,
+	) + strings.Join(
+		helpers,
+		"\n\n",
+	) + "\n\n" + body
+
+	formatted, err := format.Source([]byte(src))
+	if err != nil {
+		return src
+	}
+
+	return string(formatted)
+}
+
+// neededHelpers returns the prelude functions that the text calls, directly or through each other.
+func neededHelpers(text string) []string {
+	blocks := strings.Split(strings.TrimSpace(preludeText), "\n\n")
+	used := make([]bool, len(blocks))
+
+	for changed := true; changed; {
+		changed = false
+
+		for i, b := range blocks {
+			name := helperName.FindStringSubmatch(b)[1]
+			if used[i] || !strings.Contains(text, name+"(") {
+				continue
+			}
+
+			used[i], changed = true, true
+			text += "\n" + b
+		}
+	}
+
+	var out []string
+
+	for i, b := range blocks {
+		if used[i] {
+			out = append(out, b)
+		}
+	}
+
+	return out
+}
+
+// imports returns the package clause and import block for the packages the text mentions.
+func imports(text string) string {
+	var sb strings.Builder
+
+	sb.WriteString("package main\n\nimport (\n")
+
+	for _, p := range []string{"math", "strconv", "strings", "unicode/utf8"} {
+		if strings.Contains(text, p[strings.LastIndex(p, "/")+1:]+".") {
+			sb.WriteString("\t\"" + p + "\"\n")
+		}
+	}
+
+	sb.WriteString(")\n\n")
+
+	return sb.String()
+}

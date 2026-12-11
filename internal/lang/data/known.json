@@ -1,0 +1,5 @@
+[
+  {"id": "panic-message-text", "title": "Runtime panic message text differs from Go", "issue": 6538},
+  {"id": "interface-method-expression", "title": "Interface method expressions are rejected", "issue": 5787},
+  {"id": "slice-to-array-pointer", "title": "Slice to array pointer conversion is rejected", "issue": 4337}
+]
