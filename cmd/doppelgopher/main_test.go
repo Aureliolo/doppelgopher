@@ -2,7 +2,15 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+)
+
+const (
+	cmdLang   = "lang"
+	flagCases = "-cases"
 )
 
 func TestRunExitCodes(t *testing.T) {
@@ -19,8 +27,11 @@ func TestRunExitCodes(t *testing.T) {
 		want int
 	}{
 		{"no args", nil, 2},
-		{"lang not built", []string{"lang"}, 2},
-		{"persist not built", []string{"persist"}, 2},
+		{"lang without a gno binary", []string{cmdLang}, 2},
+		{"lang with a bad flag", []string{cmdLang, "-nope"}, 2},
+		{"lang with a ref only", []string{cmdLang, "-gno-ref", "v1"}, 2},
+		{"persist without cases", []string{cmdPersist, flagCases, "0"}, 2},
+		{"persist unknown flag", []string{cmdPersist, "-nope"}, 2},
 		{"validate good", []string{cmdValidate, testdata + "valid.json"}, 0},
 		{"validate missing file", []string{cmdValidate, "nope.json"}, 1},
 		{"validate bad report", []string{cmdValidate, testdata + "bad.json"}, 1},
@@ -34,5 +45,69 @@ func TestRunExitCodes(t *testing.T) {
 				t.Fatalf("exit %d, want %d (stderr %q)", got, tc.want, errOut.String())
 			}
 		})
+	}
+}
+
+func TestLangWritesAReportThatValidates(t *testing.T) {
+	t.Parallel()
+
+	gno := os.Getenv("DOPPELGOPHER_GNO")
+	if gno == "" {
+		t.Skip("DOPPELGOPHER_GNO is not set, run: eval \"$(bash scripts/gno.sh)\"")
+	}
+
+	out := filepath.Join(t.TempDir(), "report.json")
+	args := []string{
+		cmdLang,
+		"-gno",
+		gno,
+		"-gnoroot",
+		os.Getenv("DOPPELGOPHER_GNOROOT"),
+		"-gno-ref",
+		os.Getenv("DOPPELGOPHER_GNO_REF"),
+		flagCases,
+		"3",
+		"-seed",
+		"5",
+		"-workers",
+		"2",
+		"-out",
+		out,
+	}
+
+	var stdout, stderr bytes.Buffer
+	if got := run(args, &stdout, &stderr); got != 0 {
+		t.Fatalf("lang exit %d: %s", got, stderr.String())
+	}
+
+	if got := run([]string{"validate", out}, &stdout, &stderr); got != 0 {
+		t.Fatalf("validate exit %d: %s", got, stderr.String())
+	}
+}
+
+const cmdPersist = "persist"
+
+//nolint:paralleltest // boots keepers, so it runs alone to keep the load down
+func TestPersistWritesReportThatValidates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+
+	var out, errOut bytes.Buffer
+
+	args := []string{cmdPersist, flagCases, "3", "-seed", "30290", "-workers", "1", "-out", path}
+
+	got := run(args, &out, &errOut)
+	if got != 0 {
+		t.Fatalf("persist exit %d (stderr %q)", got, errOut.String())
+	}
+
+	out.Reset()
+	errOut.Reset()
+
+	if got := run([]string{"validate", path}, &out, &errOut); got != 0 {
+		t.Fatalf("validate exit %d (stderr %q)", got, errOut.String())
+	}
+
+	if !strings.HasPrefix(out.String(), "ok") {
+		t.Fatalf("validate said %q", out.String())
 	}
 }

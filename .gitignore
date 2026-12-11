@@ -3,5 +3,6 @@
 *.out
 /doppelgopher
 /bin/
+/.cache/
 .env
 .DS_Store
