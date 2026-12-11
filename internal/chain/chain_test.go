@@ -253,12 +253,11 @@ const (
 // chainTarget is a target whose gnokey is the fake chain, counting broadcasts in the returned file.
 func chainTarget(
 	t *testing.T, fails int, errText, render string,
-) (tgt *chain.Target, count string) {
+) *chain.Target {
 	t.Helper()
 	t.Setenv(fakeEnv, "chain")
 
-	count = filepath.Join(t.TempDir(), "count")
-	t.Setenv("FAKE_COUNT", count)
+	t.Setenv("FAKE_COUNT", filepath.Join(t.TempDir(), "count"))
 	t.Setenv("FAKE_FAILS", strconv.Itoa(fails))
 	t.Setenv("FAKE_ERROR", errText)
 	t.Setenv("FAKE_RENDER", render)
@@ -269,20 +268,20 @@ func chainTarget(
 		t.Fatal(err)
 	}
 
-	return newTarget(self, "h"), count
+	return newTarget(self, "h")
 }
 
-func broadcasts(t *testing.T, count string) int {
+func broadcasts(t *testing.T) int {
 	t.Helper()
 
-	data, _ := os.ReadFile(count) //nolint:gosec // the test's own temp file
+	data, _ := os.ReadFile(os.Getenv("FAKE_COUNT")) //nolint:gosec // the test's own temp file
 
 	return len(data)
 }
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestResolveFeeIsTwiceTheMinimumRoundedUp(t *testing.T) {
-	tgt, _ := chainTarget(t, 0, "", "")
+	tgt := chainTarget(t, 0, "", "")
 	tgt.GasFee, tgt.GasWanted = "", 100_000_000
 	tgt.ResolveFee(context.Background(), "fallback")
 
@@ -300,7 +299,7 @@ func TestResolveFeeIsTwiceTheMinimumRoundedUp(t *testing.T) {
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestResolveFeeKeepsExplicitFee(t *testing.T) {
-	tgt, _ := chainTarget(t, 0, "", "")
+	tgt := chainTarget(t, 0, "", "")
 	tgt.ResolveFee(context.Background(), "fallback")
 
 	if tgt.GasFee != testGasFee {
@@ -309,7 +308,7 @@ func TestResolveFeeKeepsExplicitFee(t *testing.T) {
 }
 
 func TestResolveFeeFallsBackWhenPriceFails(t *testing.T) {
-	tgt, _ := chainTarget(t, 0, "", "")
+	tgt := chainTarget(t, 0, "", "")
 	t.Setenv("FAKE_PRICE", "")
 
 	tgt.GasFee = ""
@@ -322,35 +321,56 @@ func TestResolveFeeFallsBackWhenPriceFails(t *testing.T) {
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestSendRetriesTransientErrors(t *testing.T) {
-	tgt, count := chainTarget(t, 2, "502 Bad Gateway", "")
+	tgt := chainTarget(t, 2, "502 Bad Gateway", "")
 	waits := []time.Duration{tick, tick, tick}
 
 	hash, err := tgt.SendRetrying(context.Background(), chain.Call{Func: "F"}, "p", waits, nil)
-	if err != nil || hash != fakeHash || broadcasts(t, count) != 3 {
-		t.Fatalf("hash %q, err %v, broadcasts %d", hash, err, broadcasts(t, count))
+	if err != nil || hash != fakeHash || broadcasts(t) != 3 {
+		t.Fatalf("hash %q, err %v, broadcasts %d", hash, err, broadcasts(t))
 	}
 }
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestSendGivesUpAfterThreeRetries(t *testing.T) {
-	tgt, count := chainTarget(t, 99, "dial tcp: connection refused", "")
+	tgt := chainTarget(t, 99, "dial tcp: connection refused", "")
 	waits := []time.Duration{tick, tick, tick}
 
 	_, err := tgt.SendRetrying(context.Background(), chain.Call{Func: "F"}, "p", waits, nil)
-	if err == nil || broadcasts(t, count) != 4 {
-		t.Fatalf("err %v, broadcasts %d, want an error after 4", err, broadcasts(t, count))
+	if err == nil || broadcasts(t) != 4 {
+		t.Fatalf("err %v, broadcasts %d, want an error after 4", err, broadcasts(t))
 	}
 }
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestSendDoesNotRetryRefusedTransactions(t *testing.T) {
-	tgt, count := chainTarget(t, 99, "run is invalid: cases must be positive", "")
+	tgt := chainTarget(t, 99, "run is invalid: cases must be positive", "")
 
 	_, err := tgt.SendRetrying(
 		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick}, nil)
-	if err == nil || broadcasts(t, count) != 1 {
-		t.Fatalf("err %v, broadcasts %d, want one", err, broadcasts(t, count))
+	if err == nil || broadcasts(t) != 1 {
+		t.Fatalf("err %v, broadcasts %d, want one", err, broadcasts(t))
 	}
+}
+
+// retryResult is what a retried send came to.
+type retryResult struct {
+	hash string
+	err  error
+	sent int
+}
+
+// retryWithStore sends the sample report with one timeout failure, the realm showing render.
+func retryWithStore(t *testing.T, render string) retryResult {
+	t.Helper()
+
+	r := readValid(t)
+	tgt := chainTarget(t, 1, "request timed out", render)
+	stored := func(ctx context.Context) (bool, error) { return tgt.Stored(ctx, r) }
+
+	hash, err := tgt.SendRetrying(
+		context.Background(), chain.SubmitCall(r), "p", []time.Duration{tick}, stored)
+
+	return retryResult{hash: hash, err: err, sent: broadcasts(t)}
 }
 
 //nolint:paralleltest // t.Setenv in the helper
@@ -358,25 +378,17 @@ func TestRetrySkipsAReportThatLanded(t *testing.T) {
 	r := readValid(t)
 	row := fmt.Sprintf("| 7 | %s | %s | %s | %d | %d | %d |",
 		r.Mode, r.Gno.Ref, r.Gno.Commit[:8], r.Seed, r.Cases, len(r.Buckets))
-	tgt, count := chainTarget(t, 1, "request timed out", row)
 
-	stored := func(ctx context.Context) (bool, error) { return tgt.Stored(ctx, r) }
-
-	hash, err := tgt.SendRetrying(
-		context.Background(), chain.SubmitCall(r), "p", []time.Duration{tick}, stored)
-	if err != nil || hash != "" || broadcasts(t, count) != 1 {
-		t.Fatalf("hash %q, err %v, broadcasts %d, want one broadcast only", hash, err, broadcasts(t, count))
+	res := retryWithStore(t, row)
+	if res.err != nil || res.hash != "" || res.sent != 1 {
+		t.Fatalf("%+v, want no hash and one broadcast only", res)
 	}
 }
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestRetrySendsAgainWhenReportDidNotLand(t *testing.T) {
-	r := readValid(t)
-	tgt, count := chainTarget(t, 1, "request timed out", "No runs from this address.")
-
-	hash, err := tgt.SendRetrying(context.Background(), chain.SubmitCall(r), "p",
-		[]time.Duration{tick}, func(ctx context.Context) (bool, error) { return tgt.Stored(ctx, r) })
-	if err != nil || hash != fakeHash || broadcasts(t, count) != 2 {
-		t.Fatalf("hash %q, err %v, broadcasts %d", hash, err, broadcasts(t, count))
+	res := retryWithStore(t, "No runs from this address.")
+	if res.err != nil || res.hash != fakeHash || res.sent != 2 {
+		t.Fatalf("%+v, want the hash after two broadcasts", res)
 	}
 }
