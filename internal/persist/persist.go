@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Aureliolo/doppelgopher/internal/report"
@@ -31,6 +32,8 @@ var errOptions = errors.New("invalid options")
 type caseOutcome struct {
 	findings []finding
 	program  string
+	prog     *program // nil when the case did not run
+	failures []opFailure
 	err      error
 }
 
@@ -56,7 +59,12 @@ func Run(opts Options) (*report.Report, error) {
 	for range min(opts.Workers, opts.Cases) {
 		wg.Go(func() {
 			for i := range jobs {
-				outcomes[i] = runWithTimeout(tc, opts.Seed+int64(i), opts.CaseTimeout)
+				seed := opts.Seed + int64(i)
+				outcomes[i] = runWithTimeout(
+					opts.CaseTimeout,
+					func(stop *atomic.Bool) caseOutcome { return runCase(tc, seed, stop) },
+					func() caseOutcome { return timedOut(seed, opts.CaseTimeout) },
+				)
 			}
 		})
 	}
@@ -73,6 +81,8 @@ func Run(opts Options) (*report.Report, error) {
 		return nil, err
 	}
 
+	shrinkExamples(tc, opts.Workers, outcomes, buckets)
+
 	return &report.Report{
 		Tool:    report.Tool,
 		Format:  report.Format,
@@ -84,42 +94,73 @@ func Run(opts Options) (*report.Report, error) {
 	}, nil
 }
 
-// runWithTimeout runs one case. A case that overruns is abandoned: it owns its own keeper, so nothing else is shared.
-func runWithTimeout(tc *toolchain, seed int64, limit time.Duration) caseOutcome {
+// runWithTimeout runs work and returns onTimeout() when it overruns limit. The overrunning work is told to stop and
+// is waited for, so it never runs on beside the next case. The VM's gas limit bounds a call that cannot be told.
+func runWithTimeout(
+	limit time.Duration,
+	work func(stop *atomic.Bool) caseOutcome,
+	onTimeout func() caseOutcome,
+) caseOutcome {
+	var stop atomic.Bool
+
 	done := make(chan caseOutcome, 1)
 
-	go func() { done <- runCase(tc, seed) }()
+	go func() { done <- work(&stop) }()
 
 	select {
 	case out := <-done:
 		return out
 	case <-time.After(limit):
-		return caseOutcome{
-			findings: []finding{{idTimeout, "", fmt.Sprintf("no result after %s", limit)}},
-			program:  programText(generate(seed), shapeMany),
-		}
+		stop.Store(true)
+		<-done
+
+		return onTimeout()
 	}
 }
 
-func runCase(tc *toolchain, seed int64) caseOutcome {
+func timedOut(seed int64, limit time.Duration) caseOutcome {
+	return caseOutcome{
+		findings: []finding{{idTimeout, "", fmt.Sprintf("no result after %s", limit)}},
+		program:  programText(generate(seed), nil),
+	}
+}
+
+func runCase(tc *toolchain, seed int64, stop *atomic.Bool) caseOutcome {
 	c, err := newChain(tc)
 	if err != nil {
 		return caseOutcome{err: err}
 	}
 
 	p := generate(seed)
+	res := execute(c, p, stop)
 
-	return caseOutcome{findings: classify(execute(c, p)), program: programText(p, shapeMany)}
+	return caseOutcome{
+		findings: classify(res),
+		program:  programText(p, res.failures),
+		prog:     &p,
+		failures: res.failures,
+	}
 }
 
 // programText is the realm source and the operation order, which is all it takes to replay a case.
-func programText(p program, pkg string) string {
-	ops := make([]string, len(p.sequence))
-	for i, op := range p.sequence {
-		ops[i] = strconv.Itoa(op)
+// When operations failed on their own, it also lists the operations that the other two shapes ran.
+func programText(p program, failures []opFailure) string {
+	text := p.source(shapeMany) + "\n// operations, in order: " + joinInts(p.sequence) + "\n"
+	if len(failures) > 0 {
+		text += "// run as one transaction and as one crossing call: " +
+			joinInts(survivors(p.sequence, failures)) + "\n"
 	}
 
-	return p.source(pkg) + "\n// operations, in order: " + strings.Join(ops, ",") + "\n"
+	return text
+}
+
+func joinInts(ns []int) string {
+	parts := make([]string, len(ns))
+	for i, n := range ns {
+		parts[i] = strconv.Itoa(n)
+	}
+
+	return strings.Join(parts, ",")
 }
 
 // collect counts each bucket over the cases and keeps the example of the lowest-numbered case in it.

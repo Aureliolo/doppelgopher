@@ -27,6 +27,8 @@ const (
 	chainHeight  = 42
 	callerFunds  = 2_000_000_000_000
 	maxErrorLine = 300
+	// maxGas stops a runaway case in the VM itself, so a timeout does not depend on the machine's load.
+	maxGas = 20_000_000_000
 )
 
 var errPanic = errors.New("panic")
@@ -39,6 +41,8 @@ type chain struct {
 	acck   auth.AccountKeeper
 	bankk  bank.BankKeeper
 	caller crypto.Address
+	// gasLimit is the gas one transaction may use.
+	gasLimit int64
 }
 
 // newChain boots a keeper with the stdlib and the avl package loaded, and one funded caller.
@@ -101,12 +105,13 @@ func boot(tc *toolchain) (*chain, error) {
 	prmk.Register(vm.ModuleName, keeper)
 
 	c := &chain{
-		ctx:    ctx,
-		stores: stores,
-		keeper: keeper,
-		acck:   acck,
-		bankk:  bankk,
-		caller: crypto.AddressFromPreimage([]byte("caller")),
+		ctx:      ctx,
+		stores:   stores,
+		keeper:   keeper,
+		acck:     acck,
+		bankk:    bankk,
+		caller:   crypto.AddressFromPreimage([]byte("caller")),
+		gasLimit: maxGas,
 	}
 
 	err = c.setParams()
@@ -182,9 +187,12 @@ func (c *chain) setParams() error {
 // so every transaction reloads its objects from storage. It commits only when f neither fails nor panics.
 func (c *chain) tx(f func(ctx sdk.Context) (string, error)) (string, error) {
 	cache := c.stores.MultiCacheWrap()
-	ctx := c.keeper.MakeGnoTransactionStore(c.ctx.WithMultiStore(cache))
 
 	return protect(func() (string, error) {
+		ctx := c.keeper.MakeGnoTransactionStore(
+			c.ctx.WithMultiStore(cache).WithGasMeter(store.NewGasMeter(c.gasLimit)),
+		)
+
 		res, err := f(ctx)
 		if err != nil {
 			return "", err

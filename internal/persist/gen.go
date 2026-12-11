@@ -3,7 +3,6 @@ package persist
 import (
 	_ "embed" // the realm skeleton, sink realm and operation templates are data files
 	"math/rand/v2"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -16,17 +15,8 @@ const (
 	keyChoices   = 4
 	valueChoices = 9
 	indexChoices = 10
-	motifEvery   = 8
 	pkgToken     = "@PKG@"
 )
-
-// motif sends a reslice of a freshly grown global slice to another realm. Random sequences rarely line
-// these three operations up, and a run of a few hundred cases has to meet them to see how a crossing call differs.
-var motif = []string{
-	"sl2 = append(sl2, $K, $K)",
-	"if len(sl2) > 0 { sl2 = sl2[1:] }",
-	"sink.PutSlice(cross(cur), sl2)",
-}
 
 var (
 	//go:embed realm.gno
@@ -49,26 +39,14 @@ func generate(seed int64) program {
 	templates := strings.Split(strings.TrimSpace(opTemplates), "\n")
 	r := rand.New(rand.NewPCG(uint64(seed), 0)) //nolint:gosec // reproducible, not security
 
-	ops := make([]string, len(motif)+minOps+r.IntN(extraOps))
+	ops := make([]string, minOps+r.IntN(extraOps))
 	for i := range ops {
-		var template string
-		if i < len(motif) {
-			template = motif[i]
-		} else {
-			template = templates[r.IntN(len(templates))]
-		}
-
-		ops[i] = fill(template, r)
+		ops[i] = fill(templates[r.IntN(len(templates))], r)
 	}
 
 	sequence := make([]int, minSequence+r.IntN(extraSeq))
 	for i := range sequence {
 		sequence[i] = r.IntN(len(ops))
-	}
-
-	if r.IntN(motifEvery) == 0 {
-		at := r.IntN(len(sequence) + 1)
-		sequence = slices.Insert(sequence, at, motifSequence()...)
 	}
 
 	return program{skeleton: realmSkeleton, ops: ops, sequence: sequence}
@@ -86,16 +64,6 @@ func fill(template string, r *rand.Rand) string {
 		"$K", strconv.Itoa(value),
 		"$I", strconv.Itoa(index),
 	).Replace(template)
-}
-
-// motifSequence is the motif operations, which sit at the front of every realm, in order.
-func motifSequence() []int {
-	seq := make([]int, len(motif))
-	for i := range seq {
-		seq[i] = i
-	}
-
-	return seq
 }
 
 // Parts per op: opN, OpN and the runOp case. The extras are the runOp head and the batch tail.

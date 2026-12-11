@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // The three ways the same operations run, each on its own copy of the realm.
@@ -23,6 +24,9 @@ type shapeResult struct {
 type opFailure struct {
 	op  int
 	msg string
+	// checked says the operation was replayed inside one transaction. alone is that run's error, "" if it succeeded.
+	checked bool
+	alone   string
 }
 
 // caseResult is everything one program produced under the three shapes.
@@ -37,31 +41,50 @@ type caseResult struct {
 func realmPath(pkg string) string { return "gno.land/r/" + pkg }
 
 // execute deploys three copies of the program and runs its operations the three ways.
-// Operations that fail on their own are left out of the other two shapes, so all three do the same work.
-func execute(c *chain, p program) *caseResult {
+// Operations that fail on their own are left out of the other two shapes, so all three do the same work,
+// and each kind of failure is replayed once inside one transaction to check that it is not a difference of shape.
+// A set stop ends the case early, and the result is then incomplete.
+func execute(c *chain, p program, stop *atomic.Bool) *caseResult {
 	for _, pkg := range []string{shapeOne, shapeMany, shapeBatch} {
-		err := c.deployRealm(realmPath("s"+pkg), sinkSource(pkg))
-		if err == nil {
-			err = c.deployRealm(realmPath(pkg), p.source(pkg))
+		if stopped(stop) {
+			return &caseResult{}
 		}
 
+		err := deployCopy(c, p, pkg)
 		if err != nil {
 			return &caseResult{deployErr: firstLine(err)}
 		}
 	}
 
 	res := &caseResult{}
-	res.many, res.failures = executeMany(c, p)
+	res.many, res.failures = executeMany(c, p, stop)
 	res.one = executeOne(c, p.sequence, res.failures)
 	res.batch = executeBatch(c, p.sequence, res.failures)
+	replayFailures(c, p, res.failures, stop)
 
 	return res
 }
 
-func executeMany(c *chain, p program) (shapeResult, []opFailure) {
+// deployCopy deploys one copy of the program named pkg, with its sink realm.
+func deployCopy(c *chain, p program, pkg string) error {
+	err := c.deployRealm(realmPath("s"+pkg), sinkSource(pkg))
+	if err != nil {
+		return err
+	}
+
+	return c.deployRealm(realmPath(pkg), p.source(pkg))
+}
+
+func stopped(stop *atomic.Bool) bool { return stop != nil && stop.Load() }
+
+func executeMany(c *chain, p program, stop *atomic.Bool) (shapeResult, []opFailure) {
 	var failures []opFailure
 
 	for i, op := range p.sequence {
+		if stopped(stop) {
+			break
+		}
+
 		_, err := c.call(realmPath(shapeMany), "Op"+strconv.Itoa(op))
 		if err != nil {
 			failures = append(
@@ -80,11 +103,15 @@ func executeMany(c *chain, p program) (shapeResult, []opFailure) {
 const scriptFrame = 4
 
 func executeOne(c *chain, sequence []int, failures []opFailure) shapeResult {
-	ops := survivors(sequence, failures)
+	dump, err := c.run(oneScript(shapeOne, survivors(sequence, failures)))
+
+	return finish(c, shapeOne, dump, err)
+}
+
+// oneScript calls every operation in one transaction on the realm pkg, then dumps it.
+func oneScript(pkg string, ops []int) string {
 	lines := make([]string, 1, len(ops)+scriptFrame)
-	lines[0] = "package main\n\nimport pkg \"" + realmPath(
-		shapeOne,
-	) + "\"\n\nfunc main(cur realm) {"
+	lines[0] = "package main\n\nimport pkg \"" + realmPath(pkg) + "\"\n\nfunc main(cur realm) {"
 
 	for _, op := range ops {
 		lines = append(lines, "\tpkg.Op"+strconv.Itoa(op)+"(cross(cur))")
@@ -92,9 +119,38 @@ func executeOne(c *chain, sequence []int, failures []opFailure) shapeResult {
 
 	lines = append(lines, "\tprintln(pkg.DumpC(cross(cur)))", "}", "")
 
-	dump, err := c.run(strings.Join(lines, "\n"))
+	return strings.Join(lines, "\n")
+}
 
-	return finish(c, shapeOne, dump, err)
+// replayFailures runs the first failure of each cause once more, as the last call of one transaction on a fresh
+// copy of the realm, after the operations before it that did not fail. A copy that cannot be deployed stays unchecked.
+func replayFailures(c *chain, p program, failures []opFailure, stop *atomic.Bool) {
+	seen := map[string]bool{}
+
+	for i := range failures {
+		f := &failures[i]
+
+		id := opFailureID(f.msg)
+		if seen[id] || stopped(stop) {
+			continue
+		}
+
+		seen[id] = true
+		pkg := "td" + strconv.Itoa(i)
+
+		if deployCopy(c, p, pkg) != nil {
+			continue
+		}
+
+		ops := append(survivors(p.sequence[:f.op], failures), p.sequence[f.op])
+
+		_, err := c.run(oneScript(pkg, ops))
+		f.checked = true
+
+		if err != nil {
+			f.alone = firstLine(err)
+		}
+	}
 }
 
 func executeBatch(c *chain, sequence []int, failures []opFailure) shapeResult {

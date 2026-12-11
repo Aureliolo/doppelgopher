@@ -13,13 +13,19 @@ const (
 	idShapeFailure    = "unclassified-shape-failure"
 	idSilentDiffer    = "silent-state-difference"
 	idTimeout         = "timeout"
+	idOpAloneOnly     = "operation-fails-only-as-its-own-transaction"
+	idUnrealOtherOp   = "unreal-object-other-single-op"
 	issueUnrealObject = 5694
 )
 
 const (
 	msgReadonly = "cannot directly modify readonly tainted object"
 	msgUnreal   = "unexpected unreal object"
-	msgNilDeref = "nil pointer dereference"
+	// msgNilDeref is the generator's own nil dereference. The VM's crash reads "invalid memory address or nil
+	// pointer dereference" and must not match.
+	msgNilDeref = "runtime error: nil pointer dereference"
+	msgHeapItem = "type=*gnolang.HeapItemValue"
+	msgOutOfGas = "out of gas"
 )
 
 // finding is one bucket a case landed in, with the evidence that case gives for it.
@@ -47,6 +53,12 @@ func classify(res *caseResult) []finding {
 	}
 
 	for _, f := range res.failures {
+		if f.differsAlone() {
+			add(finding{idOpAloneOnly, "inside one transaction: " + orNoError(f.alone), f.msg})
+
+			continue
+		}
+
 		if id := opFailureID(f.msg); id != "" {
 			add(finding{id, "not run: the operation fails as a transaction of its own", f.msg})
 		}
@@ -70,7 +82,11 @@ func shapeFindings(res *caseResult) []finding {
 	case strings.Contains(one.err, msgUnreal):
 		out = append(out, finding{idUnrealOneTx, one.String(), many.String()})
 	default:
-		out = append(out, finding{idShapeFailure, one.String(), many.String()})
+		out = append(out, finding{shapeFailureID(one.err), one.String(), many.String()})
+	}
+
+	if many.err != "" {
+		out = append(out, finding{shapeFailureID(many.err), one.String(), many.String()})
 	}
 
 	if batch.err != "" {
@@ -91,7 +107,7 @@ func shapeFindings(res *caseResult) []finding {
 func batchFailure(res *caseResult) finding {
 	switch {
 	case !strings.Contains(res.batch.err, msgUnreal):
-		return finding{idShapeFailure, res.batch.String(), res.many.String()}
+		return finding{shapeFailureID(res.batch.err), res.batch.String(), res.many.String()}
 	case res.one.err == "":
 		return finding{idUnrealBatch, res.batch.String(), res.many.String()}
 	default:
@@ -102,15 +118,42 @@ func batchFailure(res *caseResult) finding {
 // opFailureID names the cause of an operation that failed on its own, or "" for the generator's own nil dereference.
 func opFailureID(msg string) string {
 	switch {
+	case strings.Contains(msg, msgOutOfGas):
+		return idTimeout
 	case strings.Contains(msg, msgReadonly):
 		return idForeignWrite
-	case strings.Contains(msg, msgUnreal):
+	case strings.Contains(msg, msgUnreal) && strings.Contains(msg, msgHeapItem):
 		return idUnrealOneOp
+	case strings.Contains(msg, msgUnreal):
+		return idUnrealOtherOp
 	case strings.Contains(msg, msgNilDeref):
 		return ""
 	default:
 		return idOpFailure
 	}
+}
+
+// shapeFailureID is the bucket for a shape that failed with an error that is not an unreal object.
+func shapeFailureID(err string) string {
+	if strings.Contains(err, msgOutOfGas) {
+		return idTimeout
+	}
+
+	return idShapeFailure
+}
+
+func orNoError(s string) string {
+	if s == "" {
+		return "no error"
+	}
+
+	return s
+}
+
+// differsAlone reports whether replaying the operation inside one transaction gave another outcome than its
+// own transaction did.
+func (f opFailure) differsAlone() bool {
+	return f.checked && (f.alone == "" || opFailureID(f.alone) != opFailureID(f.msg))
 }
 
 // agreesWith reports whether both dumps of r equal the first dump of the many-transaction run.
@@ -126,13 +169,15 @@ var (
 
 // titles says in one line what each bucket id means.
 var titles = map[string]string{
-	idDeployError:  "The generated realm failed to deploy",
-	idForeignWrite: "A realm may not write directly to an object owned by another realm",
-	idOpFailure:    "An operation failed on its own with an error that is on neither list",
-	idUnrealOneOp:  "Unexpected unreal object when one operation passes a fresh aliased object to another realm",
-	idUnrealBatch:  "Unexpected unreal object only when the operations run inside one crossing call",
-	idUnrealOneTx:  "Unexpected unreal object when the operations run as one transaction",
-	idShapeFailure: "The operations failed as one transaction or one crossing call with an error that is on neither list",
-	idSilentDiffer: "The final state differs between one transaction, many transactions and one crossing call",
-	idTimeout:      "The case did not finish in time",
+	idDeployError:   "The generated realm failed to deploy",
+	idForeignWrite:  "A realm may not write directly to an object owned by another realm",
+	idOpFailure:     "An operation failed on its own with an error that is on neither list",
+	idOpAloneOnly:   "An operation fails as a transaction of its own but not inside one transaction, or fails differently",
+	idUnrealOtherOp: "Unexpected unreal object in one operation, with a cause other than the known aliasing issue",
+	idUnrealOneOp:   "Unexpected unreal object when one operation passes a fresh aliased object to another realm",
+	idUnrealBatch:   "Unexpected unreal object only when the operations run inside one crossing call",
+	idUnrealOneTx:   "Unexpected unreal object when the operations run as one transaction",
+	idShapeFailure:  "The operations failed as one transaction or one crossing call with an error that is on neither list",
+	idSilentDiffer:  "The final state differs between one transaction, many transactions and one crossing call",
+	idTimeout:       "The case did not finish in time",
 }

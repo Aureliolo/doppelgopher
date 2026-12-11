@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 
 const (
 	okDump = "state"
+	// vmCrash is how a Go runtime panic inside the VM reads, which must not pass for the generator's own nil dereference.
+	vmCrash = "VM call panic: runtime error: invalid memory address or nil pointer dereference"
 	// seedWithFindings is a seed whose first cases land in several buckets.
 	seedWithFindings = 30290
 )
@@ -29,6 +32,22 @@ func ids(fs []finding) []string {
 	slices.Sort(out)
 
 	return out
+}
+
+func testChain(t *testing.T) *chain {
+	t.Helper()
+
+	tc, err := loadToolchain()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := newChain(tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return c
 }
 
 func TestGenerateIsDeterministic(t *testing.T) {
@@ -50,7 +69,15 @@ func shapes(one, many, batch shapeResult) caseResult {
 
 func opFailed(msg string) caseResult {
 	res := shapes(okShape(), okShape(), okShape())
-	res.failures = []opFailure{{1, msg}}
+	res.failures = []opFailure{{op: 1, msg: msg}}
+
+	return res
+}
+
+func opFailedAlone(msg, alone string) caseResult {
+	res := opFailed(msg)
+	res.failures[0].checked = true
+	res.failures[0].alone = alone
 
 	return res
 }
@@ -62,6 +89,10 @@ type classifyCase struct {
 }
 
 func classifyCases() []classifyCase {
+	return slices.Concat(shapeCases(), operationCases())
+}
+
+func shapeCases() []classifyCase {
 	differing := okShape()
 	differing.dump[1] = "other"
 
@@ -69,26 +100,6 @@ func classifyCases() []classifyCase {
 
 	return []classifyCase{
 		{"all agree", shapes(okShape(), okShape(), okShape()), nil},
-		{
-			"direct write to a foreign object",
-			opFailed("Op1: cannot directly modify readonly tainted object"),
-			[]string{idForeignWrite},
-		},
-		{
-			"unreal object in one operation",
-			opFailed("Op1: unexpected unreal object: type=x"),
-			[]string{idUnrealOneOp},
-		},
-		{
-			"the generator's own nil dereference",
-			opFailed("Op1: runtime error: nil pointer dereference"),
-			nil,
-		},
-		{
-			"an unrecognised operation failure",
-			opFailed("Op1: something new"),
-			[]string{idOpFailure},
-		},
 		{
 			"unreal object only in one crossing call",
 			shapes(okShape(), okShape(), unreal),
@@ -110,6 +121,64 @@ func classifyCases() []classifyCase {
 			[]string{idSilentDiffer},
 		},
 		{"deploy error", caseResult{deployErr: "bad"}, []string{idDeployError}},
+		{
+			"the last read fails only in the many-transaction run",
+			shapes(okShape(), failedShape("VM call panic: something broke"), okShape()),
+			[]string{idShapeFailure},
+		},
+	}
+}
+
+func operationCases() []classifyCase {
+	return []classifyCase{
+		{
+			"direct write to a foreign object",
+			opFailed("Op1: cannot directly modify readonly tainted object"),
+			[]string{idForeignWrite},
+		},
+		{
+			"unreal object in one operation",
+			opFailed("Op1: unexpected unreal object: type=*gnolang.HeapItemValue"),
+			[]string{idUnrealOneOp},
+		},
+		{
+			"unreal object of another type in one operation",
+			opFailed("Op1: unexpected unreal object: type=*gnolang.ArrayValue"),
+			[]string{idUnrealOtherOp},
+		},
+		{
+			"a crash of the VM that reads like the generator's nil dereference",
+			opFailed("Op3: " + vmCrash),
+			[]string{idOpFailure},
+		},
+		{
+			"a refused write that works inside one transaction",
+			opFailedAlone("Op1: cannot directly modify readonly tainted object", ""),
+			[]string{idOpAloneOnly},
+		},
+		{
+			"a refused write that is also refused inside one transaction",
+			opFailedAlone(
+				"Op1: cannot directly modify readonly tainted object",
+				"cannot directly modify readonly tainted object",
+			),
+			[]string{idForeignWrite},
+		},
+		{
+			"an operation that runs out of gas",
+			opFailed("Op1: out of gas in location: CPUCycles"),
+			[]string{idTimeout},
+		},
+		{
+			"the generator's own nil dereference",
+			opFailed("Op1: runtime error: nil pointer dereference"),
+			nil,
+		},
+		{
+			"an unrecognised operation failure",
+			opFailed("Op1: something new"),
+			[]string{idOpFailure},
+		},
 	}
 }
 
@@ -199,17 +268,9 @@ func DumpC(cur realm) string { return Dump() }
 
 //nolint:paralleltest // boots keepers, so it runs alone to keep the load down
 func TestUnrealObjectInsideOneCrossingCall(t *testing.T) {
-	tc, err := loadToolchain()
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := testChain(t)
 
-	c, err := newChain(tc)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	res := execute(c, crossingCallProgram())
+	res := execute(c, crossingCallProgram(), nil)
 	if res.deployErr != "" || len(res.failures) != 0 || res.one.err != "" || res.many.err != "" {
 		t.Fatalf("only the crossing call may fail: %+v", res)
 	}
@@ -267,6 +328,83 @@ func TestRunRejectsEmptyOptions(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%+v was accepted", opts)
 		}
+	}
+}
+
+func TestRandomProgramsCarryNoPlantedCase(t *testing.T) {
+	t.Parallel()
+
+	planted := 0
+
+	for seed := range int64(500) {
+		ops := generate(seed).ops
+
+		startsWithAppend := strings.HasPrefix(ops[0], "sl2 = append(sl2,")
+		if startsWithAppend && ops[2] == "sink.PutSlice(cross(cur), sl2)" {
+			planted++
+		}
+	}
+
+	if planted != 0 {
+		t.Fatalf("%d of 500 programs start with the crossing-call case", planted)
+	}
+}
+
+func TestTimedOutCaseIsStoppedAndWaitedFor(t *testing.T) {
+	t.Parallel()
+
+	var running atomic.Int32
+
+	out := runWithTimeout(
+		time.Millisecond,
+		func(stop *atomic.Bool) caseOutcome {
+			running.Add(1)
+			defer running.Add(-1)
+
+			for !stop.Load() {
+				time.Sleep(time.Millisecond)
+			}
+
+			return caseOutcome{}
+		},
+		func() caseOutcome { return caseOutcome{program: "timed out"} },
+	)
+
+	if out.program != "timed out" || running.Load() != 0 {
+		t.Fatalf("outcome %+v, %d cases still running", out, running.Load())
+	}
+}
+
+//nolint:paralleltest // boots keepers, so it runs alone to keep the load down
+func TestRunawayTransactionRunsOutOfGas(t *testing.T) {
+	c := testChain(t)
+
+	c.gasLimit = 1000
+
+	err := c.deployRealm(realmPath("gas"), sinkSource("gas"))
+	if err == nil || opFailureID(firstLine(err)) != idTimeout {
+		t.Fatalf("got %v", err)
+	}
+}
+
+//nolint:paralleltest // boots keepers, so it runs alone to keep the load down
+func TestShrinkKeepsOnlyWhatTheBucketNeeds(t *testing.T) {
+	tc, err := loadToolchain()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := crossingCallProgram()
+	p.ops = append(p.ops, "sl = append(sl, 9)")
+	p.sequence = []int{3, 3, 0, 1, 2, 3}
+
+	small := shrink(tc, p, idUnrealBatch)
+	if small == nil {
+		t.Fatal("the full program did not fire the bucket")
+	}
+
+	if len(small.prog.sequence) > 3 || len(small.prog.ops) > 3 {
+		t.Fatalf("not shrunk: ops %v, sequence %v", small.prog.ops, small.prog.sequence)
 	}
 }
 
