@@ -25,8 +25,9 @@ const (
 
 var (
 	failedTest = regexp.MustCompile(`(?m)^\s*--- FAIL: (\S+)`)
-	// toolFault marks gno output that says the tool failed, not the package's tests.
-	toolFault = regexp.MustCompile(`get rpc url|(?m)^panic:|\[setup failed\]`)
+	// toolFault marks gno output that only the tool can cause: a package fetched from the network. A realm's own
+	// tests can panic or fail to load, so those stay test failures.
+	toolFault = regexp.MustCompile(`get rpc url|\[test system panic\]`)
 )
 
 // Builder checks a package at each ref. For a ref it builds this repository's own binary against that Gno release,
@@ -216,12 +217,12 @@ func workspace(t tools, pkg, ws string) (string, error) {
 
 	root := filepath.Join(ws, "src")
 	dir := filepath.Join(root, filepath.FromSlash(mod.Module))
-	examples := filepath.Join(t.gnoRoot, "examples", "gno.land", "p")
+	examples := filepath.Join(t.gnoRoot, "examples", "gno.land")
 
 	err = errors.Join(
 		os.MkdirAll(root, dirMode),
 		os.WriteFile(filepath.Join(root, "gnowork.toml"), nil, fileMode),
-		copyTree(examples, filepath.Join(root, "gno.land", "p")),
+		copyTree(examples, filepath.Join(root, "gno.land")),
 		copyTree(pkg, dir),
 	)
 	if err != nil {

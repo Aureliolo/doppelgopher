@@ -93,6 +93,8 @@ const (
 	fileProbeTest = "probe_test.gno"
 	filetest      = "package main\n\nimport \"gno.land/r/demo/probe\"\n\nfunc main() {\n" +
 		"\tprintln(probe.Total())\n}\n\n// Output:\n// 4\n"
+	usersImport = "package probe\n\nimport \"gno.land/r/sys/users\"\n\n" +
+		"func Total() bool { return users.IsNameTaken(\"nobodyzzz123\") }\n"
 	importing = "package probe\n\nimport \"gno.land/p/nt/ufmt/v0\"\n\n" +
 		"func Total() string { return ufmt.Sprintf(\"%d\", 3) }\n"
 )
@@ -166,6 +168,25 @@ func realCases(both []releases.Ref) []realCase {
 			map[string]string{
 				fileProbe:     importing,
 				fileProbeTest: testFile("if Total() != \"3\" {\n\t\tt.Fatal(\"bad\")\n\t}"),
+			},
+			both[:1],
+		},
+		{
+			"a panicking test is a test failure", releases.TestsFail,
+			map[string]string{fileProbe: source, fileProbeTest: testFile("panic(\"boom\")")},
+			both[:1],
+		},
+		{
+			"a test file that does not parse is a test failure", releases.TestsFail,
+			map[string]string{fileProbe: source, fileProbeTest: "package probe\n\nfunc (\n"},
+			both[:1],
+		},
+		{
+			"a gno.land/r import resolves from the ref's examples",
+			releases.TestsPass,
+			map[string]string{
+				fileProbe:     usersImport,
+				fileProbeTest: testFile("if Total() {\n\t\tt.Fatal(\"bad\")\n\t}"),
 			},
 			both[:1],
 		},
