@@ -214,7 +214,7 @@ func (lc *localChain) deploy() string {
 			"-pkgdir",
 			"../../realm",
 			"-gas-fee",
-			defaultGasFee,
+			fallbackGasFee,
 			"-gas-wanted",
 			"100000000",
 			"-broadcast",

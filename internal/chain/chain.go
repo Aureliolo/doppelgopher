@@ -3,6 +3,7 @@ package chain
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Aureliolo/doppelgopher/internal/report"
 )
@@ -142,14 +144,9 @@ func Shell(argv []string) string {
 
 // Send runs c through gnokey, giving it password on stdin, and returns the transaction hash.
 func (t *Target) Send(ctx context.Context, c Call, password string) (string, error) {
-	argv := t.Argv(c)
-	//nolint:gosec // the gnokey path is the operator's own flag
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Stdin = strings.NewReader(password + "\n")
-
-	out, err := cmd.CombinedOutput()
+	out, err := run(ctx, password+"\n", t.Argv(c)...)
 	if err != nil {
-		return "", fmt.Errorf("gnokey %s: %w\n%s", c.Func, err, out)
+		return "", err
 	}
 
 	m := hashLine.FindSubmatch(out)
@@ -158,4 +155,155 @@ func (t *Target) Send(ctx context.Context, c Call, password string) (string, err
 	}
 
 	return string(m[1]), nil
+}
+
+var (
+	errNoPrice   = errors.New("no gas price in the chain's answer")
+	errNoAddress = errors.New("key address not found")
+)
+
+var (
+	dataLine  = regexp.MustCompile(`(?m)^data:\s*(\{.*\})\s*$`)
+	priceText = regexp.MustCompile(`^(\d+)([a-z][a-z0-9]*)$`)
+	transient = regexp.MustCompile(
+		`(?i)connection refused|connection reset|\b50[234]\b|bad gateway|service unavailable|` +
+			`timeout|timed out|deadline exceeded`)
+)
+
+const feeMargin = 2
+
+// ResolveFee sets GasFee to twice the chain's minimum for GasWanted, rounded up, unless it is
+// already set. When the price cannot be read it uses fallback.
+func (t *Target) ResolveFee(ctx context.Context, fallback string) {
+	if t.GasFee != "" {
+		return
+	}
+
+	fee, err := t.minimumFee(ctx)
+	if err != nil {
+		fee = fallback
+	}
+
+	t.GasFee = fee
+}
+
+func run(ctx context.Context, stdin string, argv ...string) ([]byte, error) {
+	//nolint:gosec // the gnokey path is the operator's own flag
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Stdin = strings.NewReader(stdin)
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("gnokey %s: %w\n%s", argv[1], err, out)
+	}
+
+	return out, nil
+}
+
+// Stored says whether the realm already lists a run of this key's address like r. A run of the
+// same seed on the same commit is the same report, so it counts.
+func (t *Target) Stored(ctx context.Context, r *report.Report) (bool, error) {
+	args := []string{t.Gnokey, "list"}
+	if t.Home != "" {
+		args = append(args, "-home", t.Home)
+	}
+
+	list, err := run(ctx, "", args...)
+	if err != nil {
+		return false, err
+	}
+
+	m := regexp.MustCompile(`(?m)^\d+\.\s+` + regexp.QuoteMeta(t.Key) + `\s+\(.*?\)\s+-\s+addr:\s+(g1\w+)`).
+		FindSubmatch(list)
+	if m == nil {
+		return false, fmt.Errorf("%w: %s", errNoAddress, t.Key)
+	}
+
+	page, err := run(ctx, "", t.Gnokey, "query", "vm/qrender", "-remote", t.Remote,
+		"-data", t.Realm+":runner/"+string(m[1]))
+	if err != nil {
+		return false, err
+	}
+
+	row := fmt.Sprintf("| %s | %s | %s | %d | %d | %d |",
+		r.Mode, r.Gno.Ref, r.Gno.Commit[:8], r.Seed, r.Cases, len(r.Buckets))
+
+	return strings.Contains(string(page), row), nil
+}
+
+// SendRetrying is Send, repeated after each wait in waits when the failure is a transient RPC
+// error. stored, when not nil, is asked before every repeat, since the broadcast may have landed
+// despite the error. When it says yes the call is not sent again and the hash is empty.
+func (t *Target) SendRetrying(
+	ctx context.Context, c Call, password string, waits []time.Duration,
+	stored func(context.Context) (bool, error),
+) (string, error) {
+	hash, err := t.Send(ctx, c, password)
+
+	for _, wait := range waits {
+		if err == nil || !transient.MatchString(err.Error()) {
+			break
+		}
+
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("retry wait: %w", ctx.Err())
+		case <-time.After(wait):
+		}
+
+		if stored != nil {
+			done, qerr := stored(ctx)
+			if qerr != nil {
+				err = qerr
+
+				continue
+			}
+
+			if done {
+				return "", nil
+			}
+		}
+
+		hash, err = t.Send(ctx, c, password)
+	}
+
+	return hash, err
+}
+
+func (t *Target) minimumFee(ctx context.Context) (string, error) {
+	out, err := run(ctx, "", t.Gnokey, "query", "auth/gasprice", "-remote", t.Remote)
+	if err != nil {
+		return "", err
+	}
+
+	m := dataLine.FindSubmatch(out)
+	if m == nil {
+		return "", fmt.Errorf("%w:\n%s", errNoPrice, out)
+	}
+
+	var p struct {
+		Gas   string `json:"gas"`
+		Price string `json:"price"`
+	}
+
+	err = json.Unmarshal(m[1], &p)
+	if err != nil {
+		return "", fmt.Errorf("gas price: %w", err)
+	}
+
+	gas, err := strconv.ParseInt(p.Gas, 10, 64)
+	pm := priceText.FindStringSubmatch(p.Price)
+
+	if err != nil || gas <= 0 || pm == nil {
+		return "", fmt.Errorf("%w: %s", errNoPrice, m[1])
+	}
+
+	amount, err := strconv.ParseInt(pm[1], 10, 64)
+	if err != nil {
+		return "", fmt.Errorf("gas price: %w", err)
+	}
+
+	perTx := (amount*t.GasWanted + gas - 1) / gas
+
+	return strconv.FormatInt(perTx*feeMargin, 10) + pm[2], nil
 }
