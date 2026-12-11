@@ -9,9 +9,7 @@ import (
 )
 
 const (
-	defaultCases   = 100
-	defaultWorkers = 4
-	reportMode     = 0o600
+	persistCases = 100
 )
 
 // runPersist runs the persist check and writes its report to -out, or to stdout when -out is empty.
@@ -21,7 +19,7 @@ func runPersist(args []string, stdout, stderr io.Writer) int {
 
 	opts := persist.Options{CaseTimeout: persist.DefaultCaseTimeout}
 	out := fs.String("out", "", "report file, stdout when empty")
-	fs.IntVar(&opts.Cases, "cases", defaultCases, "number of cases")
+	fs.IntVar(&opts.Cases, "cases", persistCases, "number of cases")
 	fs.Int64Var(&opts.Seed, "seed", 1, "seed of the first case")
 	fs.IntVar(&opts.Workers, "workers", defaultWorkers, "cases run in parallel")
 

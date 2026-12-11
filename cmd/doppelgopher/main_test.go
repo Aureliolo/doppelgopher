@@ -8,7 +8,10 @@ import (
 	"testing"
 )
 
-const cmdLang = "lang"
+const (
+	cmdLang   = "lang"
+	flagCases = "-cases"
+)
 
 func TestRunExitCodes(t *testing.T) {
 	t.Parallel()
@@ -27,7 +30,7 @@ func TestRunExitCodes(t *testing.T) {
 		{"lang without a gno binary", []string{cmdLang}, 2},
 		{"lang with a bad flag", []string{cmdLang, "-nope"}, 2},
 		{"lang with a ref only", []string{cmdLang, "-gno-ref", "v1"}, 2},
-		{"persist without cases", []string{cmdPersist, "-cases", "0"}, 2},
+		{"persist without cases", []string{cmdPersist, flagCases, "0"}, 2},
 		{"persist unknown flag", []string{cmdPersist, "-nope"}, 2},
 		{"validate good", []string{cmdValidate, testdata + "valid.json"}, 0},
 		{"validate missing file", []string{cmdValidate, "nope.json"}, 1},
@@ -62,7 +65,7 @@ func TestLangWritesAReportThatValidates(t *testing.T) {
 		os.Getenv("DOPPELGOPHER_GNOROOT"),
 		"-gno-ref",
 		os.Getenv("DOPPELGOPHER_GNO_REF"),
-		"-cases",
+		flagCases,
 		"3",
 		"-seed",
 		"5",
@@ -90,7 +93,7 @@ func TestPersistWritesReportThatValidates(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 
-	args := []string{cmdPersist, "-cases", "3", "-seed", "30290", "-workers", "1", "-out", path}
+	args := []string{cmdPersist, flagCases, "3", "-seed", "30290", "-workers", "1", "-out", path}
 
 	got := run(args, &out, &errOut)
 	if got != 0 {
