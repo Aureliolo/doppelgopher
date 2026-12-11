@@ -18,7 +18,9 @@ echo "== golangci-lint"
 go tool golangci-lint run ./...
 
 echo "== gno cli"
-eval "$(bash scripts/gno.sh)"
+gno_env="$(bash scripts/gno.sh)"
+eval "$gno_env"
+: "${DOPPELGOPHER_GNO:?gno cli did not build}"
 
 echo "== go test"
 go test ./...
