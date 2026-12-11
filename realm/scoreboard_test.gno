@@ -1,0 +1,165 @@
+package scoreboard
+
+import (
+	"strings"
+	"testing"
+
+	"gno.land/p/nt/avl/v0"
+	"gno.land/p/nt/uassert/v0"
+)
+
+const (
+	commit = "0123456789abcdef0123456789abcdef01234567"
+	alice  = address("g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5")
+	bob    = address("g1u7y667z64x2h7vc6fmpcprgey4ck233jaww9zq")
+	carol  = address("g1w4ek2u3jta047h6lta047h6lta047h6l9huexc")
+)
+
+func reset() {
+	deployer, official = "", ""
+	runs, byRunner, latest = avl.NewTree(), avl.NewTree(), avl.NewTree()
+	refOrder, refSeen, catalogue = avl.NewTree(), avl.NewTree(), avl.NewTree()
+}
+
+func TestSubmitStoresRunForCaller(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	id := Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 42, 100, "a-b:3;c:100")
+	uassert.Equal(t, 1, id)
+	run := runs.Get(padID(1)).(*Run)
+	uassert.Equal(t, alice, run.Runner)
+	uassert.Equal(t, "lang", run.Mode)
+	uassert.Equal(t, "v1.8.1", run.GnoRef)
+	uassert.Equal(t, commit, run.GnoCommit)
+	uassert.Equal(t, "go1.27.4", run.GoVersion)
+	uassert.Equal(t, int64(42), run.Seed)
+	uassert.Equal(t, 100, run.Cases)
+	uassert.Equal(t, 2, run.Buckets.Size())
+	uassert.Equal(t, 3, run.Buckets.Get("a-b").(int))
+	uassert.Equal(t, 100, run.Buckets.Get("c").(int))
+}
+
+func TestSubmitAcceptsRunWithoutBuckets(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "persist", "master", commit, "", -7, 1, "")
+	uassert.Equal(t, 0, runs.Get(padID(1)).(*Run).Buckets.Size())
+}
+
+func TestSubmitIsAppendOnly(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1")
+	testing.SetRealm(testing.NewUserRealm(bob))
+	id := Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 2, 10, "b:2")
+	uassert.Equal(t, 2, id)
+	uassert.Equal(t, 2, runs.Size())
+	first := runs.Get(padID(1)).(*Run)
+	uassert.Equal(t, alice, first.Runner)
+	uassert.Equal(t, int64(1), first.Seed)
+	uassert.Equal(t, 1, first.Buckets.Get("a").(int))
+}
+
+func TestSubmitRefusesBadShapeWhole(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	many := make([]string, 201)
+	for i := range many {
+		many[i] = "b" + padID(i) + ":1"
+	}
+	long := strings.Repeat("a", 65)
+	cases := []struct {
+		name, mode, ref, commit, goVer string
+		cases                          int
+		buckets, want                  string
+	}{
+		{"mode", "other", "v1", commit, "", 5, "", "mode must be lang or persist"},
+		{"empty ref", "lang", "", commit, "", 5, "", "gnoRef must be 1 to 64 characters of letters, digits and . _ + -"},
+		{"ref with slash", "lang", "a/b", commit, "", 5, "", "gnoRef must be 1 to 64 characters of letters, digits and . _ + -"},
+		{"long ref", "lang", long, commit, "", 5, "", "gnoRef must be 1 to 64 characters of letters, digits and . _ + -"},
+		{"short commit", "lang", "v1", commit[:39], "", 5, "", "gnoCommit must be 40 lowercase hex characters"},
+		{"upper commit", "lang", "v1", strings.ToUpper(commit), "", 5, "", "gnoCommit must be 40 lowercase hex characters"},
+		{"non-hex commit", "lang", "v1", strings.Repeat("g", 40), "", 5, "", "gnoCommit must be 40 lowercase hex characters"},
+		{"bad go version", "lang", "v1", commit, "go 1.27", 5, "", "goVersion must be at most 32 characters of letters, digits and . _ + -"},
+		{"zero cases", "lang", "v1", commit, "", 0, "", "cases must be above zero"},
+		{"negative cases", "lang", "v1", commit, "", -1, "", "cases must be above zero"},
+		{"count zero", "lang", "v1", commit, "", 5, "a:0", "bucket count must be between 1 and cases"},
+		{"count above cases", "lang", "v1", commit, "", 5, "a:6", "bucket count must be between 1 and cases"},
+		{"count not a number", "lang", "v1", commit, "", 5, "a:x", "bucket count must be a plain number"},
+		{"count signed", "lang", "v1", commit, "", 5, "a:+1", "bucket count must be a plain number"},
+		{"count empty", "lang", "v1", commit, "", 5, "a:", "bucket count must be a plain number"},
+		{"count huge", "lang", "v1", commit, "", 5, "a:99999999999", "bucket count must be a plain number"},
+		{"no colon", "lang", "v1", commit, "", 5, "a", "bucket must look like id:count"},
+		{"unsorted", "lang", "v1", commit, "", 5, "b:1;a:1", "bucket ids must be unique and sorted"},
+		{"duplicate", "lang", "v1", commit, "", 5, "a:1;a:2", "bucket ids must be unique and sorted"},
+		{"upper id", "lang", "v1", commit, "", 5, "A:1", "bucket id must be kebab-case, 1 to 64 characters"},
+		{"leading dash", "lang", "v1", commit, "", 5, "-a:1", "bucket id must be kebab-case, 1 to 64 characters"},
+		{"trailing dash", "lang", "v1", commit, "", 5, "a-:1", "bucket id must be kebab-case, 1 to 64 characters"},
+		{"double dash", "lang", "v1", commit, "", 5, "a--b:1", "bucket id must be kebab-case, 1 to 64 characters"},
+		{"underscore id", "lang", "v1", commit, "", 5, "a_b:1", "bucket id must be kebab-case, 1 to 64 characters"},
+		{"empty id", "lang", "v1", commit, "", 5, ":1", "bucket id must be kebab-case, 1 to 64 characters"},
+		{"trailing semicolon", "lang", "v1", commit, "", 5, "a:1;", "bucket must look like id:count"},
+		{"long id", "lang", "v1", commit, "", 5, long + ":1", "bucket id must be kebab-case, 1 to 64 characters"},
+		{"too many buckets", "lang", "v1", commit, "", 5, strings.Join(many, ";"), "too many buckets"},
+		{"buckets string too long", "lang", "v1", commit, "", 5, strings.Repeat("a", 16001), "buckets string is too long"},
+	}
+	for _, c := range cases {
+		uassert.AbortsWithMessage(t, cur, c.want, func() {
+			Submit(cross(cur), c.mode, c.ref, c.commit, c.goVer, 1, c.cases, c.buckets)
+		}, c.name)
+	}
+	uassert.Equal(t, 0, runs.Size())
+	uassert.Equal(t, 0, byRunner.Size())
+	uassert.Equal(t, 0, latest.Size())
+	uassert.Equal(t, 0, refSeen.Size())
+}
+
+func TestSetBucketIsDeployerOnly(cur realm, t *testing.T) {
+	reset()
+	deployer = alice
+	testing.SetRealm(testing.NewUserRealm(bob))
+	uassert.AbortsWithMessage(t, cur, "only the deployer may do this", func() {
+		SetBucket(cross(cur), "a", "T", "new", 0, "p", "l", "r")
+	})
+	uassert.Equal(t, 0, catalogue.Size())
+
+	testing.SetRealm(testing.NewUserRealm(alice))
+	SetBucket(cross(cur), "a", "Title", "known", 12, "prog", "left", "right")
+	info := catalogue.Get("a").(*BucketInfo)
+	uassert.Equal(t, "Title", info.Title)
+	uassert.Equal(t, "known", info.Verdict)
+	uassert.Equal(t, 12, info.Issue)
+	uassert.Equal(t, "prog", info.Program)
+	uassert.Equal(t, "left", info.Left)
+	uassert.Equal(t, "right", info.Right)
+}
+
+func TestSetBucketRefusesBadShape(cur realm, t *testing.T) {
+	reset()
+	deployer = alice
+	testing.SetRealm(testing.NewUserRealm(alice))
+	huge := strings.Repeat("x", 4001)
+	uassert.AbortsContains(t, cur, "kebab-case", func() { SetBucket(cross(cur), "Bad_Id", "T", "new", 0, "", "", "") })
+	uassert.AbortsContains(t, cur, "verdict", func() { SetBucket(cross(cur), "a", "T", "maybe", 0, "", "", "") })
+	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", "T\nx", "new", 0, "", "", "") })
+	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", strings.Repeat("t", 121), "new", 0, "", "", "") })
+	uassert.AbortsContains(t, cur, "issue", func() { SetBucket(cross(cur), "a", "T", "new", -1, "", "", "") })
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, huge, "", "") })
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, "", "l\x00", "") })
+	uassert.Equal(t, 0, catalogue.Size())
+}
+
+func TestSetOfficialIsDeployerOnlyAndOnce(cur realm, t *testing.T) {
+	reset()
+	deployer = alice
+	testing.SetRealm(testing.NewUserRealm(bob))
+	uassert.AbortsWithMessage(t, cur, "only the deployer may do this", func() { SetOfficial(cross(cur), bob) })
+	uassert.Equal(t, address(""), official)
+
+	testing.SetRealm(testing.NewUserRealm(alice))
+	uassert.AbortsWithMessage(t, cur, "invalid address", func() { SetOfficial(cross(cur), address("nope")) })
+	SetOfficial(cross(cur), bob)
+	uassert.Equal(t, bob, official)
+	uassert.AbortsWithMessage(t, cur, "official runner is already set", func() { SetOfficial(cross(cur), carol) })
+	uassert.Equal(t, bob, official)
+}
