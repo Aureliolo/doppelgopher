@@ -38,5 +38,7 @@ pkg2="$work/ws/gno.land/r/g1probe/doppelgopher"
 mkdir -p "$pkg2"
 cp -r "$root/realm/." "$pkg2/"
 rm -rf "$pkg2/filetests"
+# gno takes the package path from gnomod.toml, so without this the copy still tests the first path.
+sed -i 's|^module = .*|module = "gno.land/r/g1probe/doppelgopher"|' "$pkg2/gnomod.toml"
 cd "$pkg2"
 "$gno" test -p 4 .
