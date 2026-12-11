@@ -1,0 +1,10 @@
+{
+  "path": ["cmd", "internal"],
+  "format": ["go"],
+  "minLines": 5,
+  "minTokens": 50,
+  "threshold": 0,
+  "gitignore": true,
+  "absolute": false,
+  "reporters": ["console"]
+}

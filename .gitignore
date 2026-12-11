@@ -1,0 +1,7 @@
+*.exe
+*.test
+*.out
+/doppelgopher
+/bin/
+.env
+.DS_Store

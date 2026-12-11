@@ -1,0 +1,21 @@
+version: "2"
+linters:
+  default: all
+  enable:
+    - gomodguard_v2
+  disable:
+    - gomodguard # deprecated, gomodguard_v2 replaces it
+    - depguard # no import allow-list is defined for this small repo
+    - exhaustruct # requiring every struct field to be set adds noise
+    - gochecknoglobals # the compiled regexps and fixed sets are read-only package values
+    - nlreturn # wsl_v5 already governs blank lines
+    - wsl # superseded by wsl_v5
+    - varnamelen # short names like r, p, t are idiomatic in small scopes
+formatters:
+  enable:
+    - gofmt
+    - goimports
+    - gofumpt
+    - gci
+    - golines
+    - swaggo

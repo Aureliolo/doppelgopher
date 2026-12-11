@@ -1,0 +1,13 @@
+{
+  "tool": "doppelgopher",
+  "format": 1,
+  "mode": "fuzz",
+  "gno": {
+    "ref": "master",
+    "commit": "0123456789abcdef0123456789abcdef01234567"
+  },
+  "go": "",
+  "seed": 1,
+  "cases": 0,
+  "buckets": []
+}

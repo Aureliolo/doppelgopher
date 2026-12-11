@@ -1,0 +1,38 @@
+{
+  "tool": "doppelgopher",
+  "format": 1,
+  "mode": "lang",
+  "gno": {
+    "ref": "master",
+    "commit": "0123456789abcdef0123456789abcdef01234567"
+  },
+  "go": "go1.27.4",
+  "seed": 42,
+  "cases": 100,
+  "buckets": [
+    {
+      "id": "map-iteration-order",
+      "count": 7,
+      "verdict": "intended",
+      "issue": 0,
+      "title": "Map iteration order differs",
+      "example": {
+        "program": "package main\n",
+        "left": "a b\n",
+        "right": "b a\n"
+      }
+    },
+    {
+      "id": "timeout",
+      "count": 2,
+      "verdict": "new",
+      "issue": 0,
+      "title": "Case timed out",
+      "example": {
+        "program": "package main\n",
+        "left": "ok\n",
+        "right": ""
+      }
+    }
+  ]
+}
