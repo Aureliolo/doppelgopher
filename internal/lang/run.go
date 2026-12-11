@@ -117,8 +117,17 @@ func (r *runner) goEnv() []string {
 		"GOTMPDIR=" + filepath.Join(r.root, "gotmp"),
 		"CGO_ENABLED=0",
 		"GOFLAGS=",
+		"GOOS=" + runtime.GOOS,
+		"GOARCH=" + runtime.GOARCH,
+		"GOAMD64=",
+		"GOEXPERIMENT=",
+		"GODEBUG=",
+		"GOTOOLCHAIN=local",
 	}
 }
+
+// programEnv pins what a built program reads at run time, so the caller's settings cannot change its output.
+func programEnv() []string { return []string{"GODEBUG=", "GOTRACEBACK=single"} }
 
 // execute runs src under Go and under Gno in a free slot.
 func (r *runner) execute(ctx context.Context, src string) Outcome {
@@ -163,7 +172,7 @@ func (r *runner) runGo(ctx context.Context, dir, src string, limit time.Duration
 		return build, false
 	}
 
-	return r.command(ctx, limit, dir, nil, exe), true
+	return r.command(ctx, limit, dir, programEnv(), exe), true
 }
 
 func (r *runner) runGno(ctx context.Context, dir, src string) Output {
@@ -199,7 +208,9 @@ func (r *runner) command(
 	text := buf.String()[:min(buf.Len(), maxOutput)]
 
 	for _, p := range []string{r.root, filepath.ToSlash(r.root), r.cfg.GnoRoot} {
-		text = strings.ReplaceAll(text, p, ".")
+		if p != "" {
+			text = strings.ReplaceAll(text, p, ".")
+		}
 	}
 
 	return Output{
