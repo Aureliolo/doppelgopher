@@ -33,7 +33,7 @@ var (
 	realmSkeleton string
 	//go:embed sink.gno
 	sinkSkeleton string
-	//go:embed ops.txt
+	//go:embed ops.tmpl
 	opTemplates string
 )
 
