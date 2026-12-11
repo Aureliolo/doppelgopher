@@ -1,7 +1,7 @@
-// Package scoreboard keeps Doppelgopher runs and shows them as gnoweb pages.
+// Package doppelgopher keeps Doppelgopher runs and shows them as gnoweb pages.
 // Runs are append-only. Only the deployer sets the bucket catalogue and the
 // one official runner.
-package scoreboard
+package doppelgopher
 
 import (
 	"strings"

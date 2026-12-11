@@ -197,11 +197,11 @@ func (lc *localChain) gnokeyArgs(args ...string) []string {
 	return append(args, "-home", lc.home, "-remote", lc.rpc)
 }
 
-// deploy adds the realm at gno.land/r/<address>/scoreboard.
+// deploy adds the realm at gno.land/r/<address>/doppelgopher.
 func (lc *localChain) deploy() string {
 	lc.t.Helper()
 
-	path := "gno.land/r/" + lc.address + "/scoreboard"
+	path := "gno.land/r/" + lc.address + "/doppelgopher"
 	mustRun(
 		lc.t,
 		localPassword+"\n",

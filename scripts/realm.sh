@@ -17,7 +17,7 @@ fi
 GNOROOT="$(cd "$root" && go mod download -json "github.com/gnolang/gno@$GNO_VERSION" | sed -n 's/.*"Dir": "\(.*\)".*/\1/p' | sed 's/\\\\/\//g')"
 export GNOROOT GNOHOME="$work/gnohome"
 
-pkg="$work/ws/gno.land/r/doppelgopher/scoreboard"
+pkg="$work/ws/gno.land/r/doppelgopher/doppelgopher"
 mkdir -p "$pkg" "$work/ws/gno.land"
 : >"$work/ws/gnowork.toml"
 cp -r "$GNOROOT/examples/gno.land/p" "$work/ws/gno.land/p"

@@ -6,6 +6,24 @@
 
 A ref whose Gno does not build is written to the job summary as unsupported. Any other failure, such as the network, a clone or a module download, fails the step. The other refs carry on. A check that builds and then fails fails its job, and still does not stop the others. The `persist` report names the ref, not the module version it was built with.
 
+## Deploying the realm
+
+Onyx requires the package name to equal the last element of the path, so the realm is the package `doppelgopher` at `gno.land/r/<address>/doppelgopher`. The deployer is the key's address. `realm/gnomod.toml` names `gno.land/r/doppelgopher/doppelgopher`, so rewrite its module line to your path in a copy before you deploy:
+
+```
+cp -r realm "$TMPDIR/realm"
+sed -i 's|^module = .*|module = "gno.land/r/<address>/doppelgopher"|' "$TMPDIR/realm/gnomod.toml"
+gnokey maketx addpkg -pkgpath gno.land/r/<address>/doppelgopher -pkgdir "$TMPDIR/realm" \
+  -gas-fee 1000000ugnot -gas-wanted 100000000 -broadcast -chainid onyx-1 \
+  -remote https://rpc.onyx.testnets.gno.land:443 <key name>
+gnokey maketx call -pkgpath gno.land/r/<address>/doppelgopher -func SetOfficial -args <runner address> \
+  -gas-fee 1000000ugnot -gas-wanted 10000000 -broadcast -chainid onyx-1 \
+  -remote https://rpc.onyx.testnets.gno.land:443 <key name>
+doppelgopher catalogue -realm gno.land/r/<address>/doppelgopher -remote https://rpc.onyx.testnets.gno.land:443 -chainid onyx-1 -key <key name>
+```
+
+`SetOfficial` names the one official runner, once, and only the deployer may call it. Then `catalogue` fills the bucket titles. For the nightly submit job, set the secrets `GNO_KEY_ARMOR` and `GNO_KEY_PASSWORD` and the variable `GNO_REALM` (the package path above).
+
 ## Sending the reports to the chain
 
 The `submit` job runs only when the secret `GNO_KEY_ARMOR` (an armored private key) and the variable `GNO_REALM` (the realm's package path) are set. The secret `GNO_KEY_PASSWORD` is the key's passphrase. The job imports the key into a temporary keybase and sends each report to Onyx (chain id `onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`).
