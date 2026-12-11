@@ -139,7 +139,7 @@ func TestClassify(t *testing.T) {
 			outcome(one+two, one+"panic running expression main()\n"),
 			[]string{idBeta},
 		},
-		{"gno prints nothing", outcome(one+two, "panic: refused\n"), []string{"alpha"}},
+		{"gno prints nothing", outcome(one+two, "panic: x\n"), []string{idRejected}},
 		{
 			"two labels differ",
 			outcome(one+two, "@alpha: 9 \n@beta: 9 \n"),
@@ -174,6 +174,7 @@ const (
 	idPanicText     = "panic-message-text"
 	idTimeout       = "timeout"
 	idBeta          = "beta"
+	idRejected      = "gno-rejects-program"
 	verdictKnown    = "known"
 	verdictIntended = "intended"
 	verdictNew      = "new"
@@ -203,6 +204,17 @@ func TestJudge(t *testing.T) {
 				t.Fatalf("got %+v, want %s %d and a title", j, tc.verdict, tc.issue)
 			}
 		})
+	}
+}
+
+func TestRunNeedsGnoRoot(t *testing.T) {
+	t.Parallel()
+
+	cfg := lang.Config{Gno: "gno", Ref: "v1", Cases: 1, Workers: 1}
+
+	_, err := lang.Run(t.Context(), &cfg)
+	if err == nil {
+		t.Fatal("a run without GnoRoot was accepted")
 	}
 }
 

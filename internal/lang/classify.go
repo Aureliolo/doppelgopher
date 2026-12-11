@@ -12,6 +12,7 @@ const (
 	idExitStatus   = "exit-status"
 	idGoBuild      = "go-build-failure"
 	idLongerOutput = "gno-output-longer"
+	idRejected     = "gno-rejects-program"
 	panicPrefix    = "panic: "
 	panicValue     = "PANIC "
 )
@@ -82,6 +83,8 @@ func Classify(o Outcome) []string {
 // endingID names how the two runs ended apart: Gno stopping early is blamed on the statement it stopped at.
 func endingID(o Outcome, goLines, gnoLines []line) string {
 	switch {
+	case len(gnoLines) == 0 && len(goLines) > 0:
+		return idRejected
 	case len(gnoLines) < len(goLines):
 		return goLines[len(gnoLines)].label
 	case len(gnoLines) > len(goLines):

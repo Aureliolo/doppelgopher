@@ -60,9 +60,9 @@ type bucket struct {
 
 // Run generates the cases, runs each under Go and Gno, buckets the differences and reduces each bucket's example.
 func Run(ctx context.Context, cfg *Config) (*report.Report, error) {
-	if cfg.Cases <= 0 || cfg.Workers <= 0 || cfg.Gno == "" || cfg.Ref == "" {
+	if cfg.Cases <= 0 || cfg.Workers <= 0 || cfg.Gno == "" || cfg.Ref == "" || cfg.GnoRoot == "" {
 		return nil, fmt.Errorf(
-			"%w: need cases and workers above 0, a gno binary and a ref",
+			"%w: need cases and workers above 0, a gno binary, its GNOROOT and a ref",
 			errConfig,
 		)
 	}
@@ -75,7 +75,7 @@ func Run(ctx context.Context, cfg *Config) (*report.Report, error) {
 
 	ids := make([][]string, cfg.Cases)
 	forEach(cfg.Cases, cfg.Workers, func(i int) {
-		ids[i] = Classify(run.execute(ctx, Render(Case(cfg.Seed, i))))
+		ids[i] = run.classify(ctx, Case(cfg.Seed, i))
 	})
 
 	buckets := collect(ids)
@@ -135,11 +135,47 @@ func collect(ids [][]string) []bucket {
 	return out
 }
 
+// classify buckets one program. A program Gno rejects whole is blamed on the units it rejects alone,
+// since the rejection message names none of them.
+func (r *runner) classify(ctx context.Context, units []Unit) []string {
+	ids := Classify(r.execute(ctx, Render(units)))
+	if !slices.Contains(ids, idRejected) {
+		return ids
+	}
+
+	rejected := ids[:0:0]
+
+	for _, u := range units {
+		alone := len(units) == 1 || slices.Contains(r.classifyOne(ctx, u), idRejected)
+		if alone {
+			rejected = append(rejected, u.Label)
+		}
+	}
+
+	if len(rejected) == 0 {
+		return ids
+	}
+
+	for _, id := range ids {
+		if id != idRejected {
+			rejected = append(rejected, id)
+		}
+	}
+
+	slices.Sort(rejected)
+
+	return slices.Compact(rejected)
+}
+
+func (r *runner) classifyOne(ctx context.Context, u Unit) []string {
+	return Classify(r.execute(ctx, Render([]Unit{u})))
+}
+
 // example cuts the units down while the program still lands in bucket id, then shows both outputs.
 func (r *runner) example(ctx context.Context, id string, units []Unit) report.Example {
 	if id != idTimeout {
 		units = reduce.Slice(units, func(us []Unit) bool {
-			return slices.Contains(Classify(r.execute(ctx, Render(us))), id)
+			return slices.Contains(r.classify(ctx, us), id)
 		})
 	}
 
@@ -150,7 +186,7 @@ func (r *runner) example(ctx context.Context, id string, units []Unit) report.Ex
 }
 
 // summary is the part of an output that matters: the checked lines and the panic line, else its head.
-// summary keeps the lines that name the difference. Go's "panic({0x..})" lines hold raw addresses that change per run.
+// It keeps the lines that name the difference. Go's "panic({0x..})" lines hold raw addresses that change per run.
 func summary(o Output) string {
 	var parts []string
 
