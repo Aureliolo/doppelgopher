@@ -12,12 +12,16 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Aureliolo/doppelgopher/internal/report"
 )
 
 const (
 	localPassword = "local-test-password"
 	localTimeout  = 3 * time.Minute
 	localChainID  = "dev"
+	// requireEnv makes a missing tool a failure, so a gate run cannot pass on a skip.
+	requireEnv = "DOPPELGOPHER_REQUIRE_CHAIN"
 )
 
 // localChain is a throwaway gnoland node with one funded key, all inside a temp dir.
@@ -33,6 +37,10 @@ func envOrSkip(t *testing.T, name string) string {
 	t.Helper()
 
 	v := os.Getenv(name)
+	if v == "" && os.Getenv(requireEnv) != "" {
+		t.Fatalf("%s is not set, and %s demands the local chain test to run", name, requireEnv)
+	}
+
 	if v == "" {
 		t.Skipf("%s is not set: run scripts/chain.sh to build gnoland and gnokey", name)
 	}
@@ -268,5 +276,75 @@ func TestLocalChain(t *testing.T) {
 
 	if bucket := lc.render(realm, "bucket/timeout"); !strings.Contains(bucket, "Case timed out") {
 		t.Fatalf("bucket page does not show the catalogue entry:\n%s", bucket)
+	}
+
+	lc.submitPersist(realm)
+}
+
+// submitPersist sends a persist report, whose go version is the empty string, and reads it back.
+func (lc *localChain) submitPersist(realm string) {
+	lc.t.Helper()
+
+	r, err := report.ReadFile(validReport)
+	if err != nil {
+		lc.t.Fatal(err)
+	}
+
+	r.Mode, r.Go, r.Seed = cmdPersist, "", 43
+
+	data, err := r.Marshal()
+	if err != nil {
+		lc.t.Fatal(err)
+	}
+
+	path := filepath.Join(lc.t.TempDir(), "persist.json")
+
+	err = os.WriteFile(path, data, 0o600)
+	if err != nil {
+		lc.t.Fatal(err)
+	}
+
+	var out, errOut bytes.Buffer
+
+	args := append([]string{cmdSubmit, flagReport, path}, lc.flags(realm)...)
+	if got := run(args, &out, &errOut); got != 0 {
+		lc.t.Fatalf("persist submit exit %d, stderr %q", got, errOut.String())
+	}
+
+	runner := lc.render(realm, "runner/"+lc.address)
+	if !strings.Contains(runner, "| 2 | persist | master | 01234567 | 43 | 100 | 2 |") {
+		lc.t.Fatalf("runner page does not show the persist run:\n%s", runner)
+	}
+}
+
+// TestLocalChainDemandsItsToolsWhenRequired runs TestLocalChain in a child process with no tools:
+// it skips by default and must fail when the gate demands it.
+func TestLocalChainDemandsItsToolsWhenRequired(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		require string
+		wantOK  bool
+	}{{"", true}, {"1", false}} {
+		//nolint:gosec // the test binary itself
+		cmd := exec.CommandContext(
+			t.Context(),
+			os.Args[0],
+			"-test.run=^TestLocalChain$",
+			"-test.count=1",
+		)
+
+		cmd.Env = append(
+			os.Environ(),
+			"DOPPELGOPHER_GNOKEY=",
+			"DOPPELGOPHER_GNOLAND=",
+			"DOPPELGOPHER_GNOROOT=",
+			requireEnv+"="+tc.require,
+		)
+
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != tc.wantOK {
+			t.Errorf("require %q: err %v, want ok %v\n%s", tc.require, err, tc.wantOK, out)
+		}
 	}
 }

@@ -254,10 +254,6 @@ func (r *Report) validateHeader() []string {
 		add("mode must be lang or persist, got %q", r.Mode)
 	}
 
-	if r.Gno.Ref == "" {
-		add("gno.ref must not be empty")
-	}
-
 	if !sha40.MatchString(r.Gno.Commit) {
 		add("gno.commit must be 40 lowercase hex digits, got %q", r.Gno.Commit)
 	}
@@ -270,6 +266,39 @@ func (r *Report) validateHeader() []string {
 		add("cases must be greater than 0, got %d", r.Cases)
 	}
 
+	return append(p, r.validateLimits()...)
+}
+
+// validateLimits mirrors the realm's size and charset limits on the header.
+func (r *Report) validateLimits() []string {
+	var p []string
+
+	if !validToken(r.Gno.Ref, MaxRef) {
+		p = append(
+			p,
+			fmt.Sprintf(
+				"gno.ref must be 1 to %d of letters, digits and . _ + -, got %q",
+				MaxRef,
+				r.Gno.Ref,
+			),
+		)
+	}
+
+	if r.Go != "" && !validToken(r.Go, MaxGoVersion) {
+		p = append(
+			p,
+			fmt.Sprintf(
+				"go must be at most %d of letters, digits and . _ + -, got %q",
+				MaxGoVersion,
+				r.Go,
+			),
+		)
+	}
+
+	if len(r.Buckets) > MaxBuckets {
+		p = append(p, fmt.Sprintf("%d buckets, over the cap of %d", len(r.Buckets), MaxBuckets))
+	}
+
 	return p
 }
 
@@ -279,8 +308,8 @@ func (b *Bucket) validate(i int, prev *Bucket, cases int) []string {
 
 	add := func(format string, a ...any) { p = append(p, fmt.Sprintf(format, a...)) }
 
-	if !kebab.MatchString(b.ID) {
-		add("bucket %d: id %q is not kebab-case", i, b.ID)
+	if !kebab.MatchString(b.ID) || len(b.ID) > MaxBucketID {
+		add("bucket %d: id %q is not kebab-case of at most %d bytes", i, b.ID, MaxBucketID)
 	}
 
 	if prev != nil && b.ID <= prev.ID {
@@ -299,11 +328,33 @@ func (b *Bucket) validate(i int, prev *Bucket, cases int) []string {
 		add("bucket %q: issue must not be negative, got %d", b.ID, b.Issue)
 	}
 
+	return append(p, b.validateTexts()...)
+}
+
+// validateTexts mirrors the realm's title and example checks.
+func (b *Bucket) validateTexts() []string {
+	var p []string
+
+	if !validText(b.Title, MaxTitle, "") {
+		p = append(
+			p,
+			fmt.Sprintf(
+				"bucket %q: title must be one line of at most %d bytes, no control characters",
+				b.ID,
+				MaxTitle,
+			),
+		)
+	}
+
 	for _, text := range []string{b.Example.Program, b.Example.Left, b.Example.Right} {
-		if len(text) > MaxExample {
-			add(
-				"bucket %q: an example text is %d bytes, over the cap of %d",
-				b.ID, len(text), MaxExample,
+		if !validText(text, MaxExample, "\n\t") {
+			p = append(
+				p,
+				fmt.Sprintf(
+					"bucket %q: an example text is over %d bytes or has a control character",
+					b.ID,
+					MaxExample,
+				),
 			)
 		}
 	}

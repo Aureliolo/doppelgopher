@@ -18,7 +18,9 @@ done
 
 gnoroot="$(cd "$root" && go mod download -json "github.com/gnolang/gno@$GNO_VERSION" | sed -n 's/.*"Dir": "\(.*\)".*/\1/p' | sed 's/\\\\/\//g')"
 
+: "${gnoroot:?could not find the gno module directory}"
+
 echo "== local chain"
 cd "$root"
-DOPPELGOPHER_GNOLAND="$bin/gnoland$exe" DOPPELGOPHER_GNOKEY="$bin/gnokey$exe" DOPPELGOPHER_GNOROOT="$gnoroot" \
+DOPPELGOPHER_REQUIRE_CHAIN=1 DOPPELGOPHER_GNOLAND="$bin/gnoland$exe" DOPPELGOPHER_GNOKEY="$bin/gnokey$exe" DOPPELGOPHER_GNOROOT="$gnoroot" \
 	go test ./cmd/doppelgopher -run TestLocalChain -count=1

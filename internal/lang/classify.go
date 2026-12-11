@@ -1,7 +1,9 @@
 package lang
 
 import (
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -15,7 +17,59 @@ const (
 	idRejected     = "gno-rejects-program"
 	panicPrefix    = "panic: "
 	panicValue     = "PANIC "
+	idMathLog      = "math-log"
+	idMathLogNorm  = "math-log-normal-input"
 )
+
+// minNormal is the smallest positive normal float64. Go 1.27's math.Log is wrong below it, and
+// Gno's is right, so only a difference on such an input is intended.
+const minNormal = 2.2250738585072014e-308
+
+// subnormalInput reports whether a math-log unit's input is a literal subnormal float64.
+func subnormalInput(u Unit) bool {
+	_, lit, ok := strings.Cut(u.Body, "var a float64 = ")
+	if !ok {
+		return false
+	}
+
+	lit, _, _ = strings.Cut(lit, ";")
+
+	v, err := strconv.ParseFloat(strings.TrimSpace(lit), 64)
+
+	return err == nil && v != 0 && math.Abs(v) < minNormal
+}
+
+// splitMathLog replaces the math-log id by idMathLogNorm when a math-log unit that differs has a
+// normal input, so that only subnormal inputs keep the intended id. differs tells whether a unit
+// alone differs.
+func splitMathLog(ids []string, units []Unit, differs func(Unit) bool) []string {
+	var sub, norm bool
+
+	for _, u := range units {
+		if u.Label != idMathLog || !differs(u) {
+			continue
+		}
+
+		if subnormalInput(u) {
+			sub = true
+		} else {
+			norm = true
+		}
+	}
+
+	out := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == idMathLog })
+	if sub {
+		out = append(out, idMathLog)
+	}
+
+	if norm || !sub {
+		out = append(out, idMathLogNorm)
+	}
+
+	slices.Sort(out)
+
+	return out
+}
 
 // line is one checked statement's output: the label and what it printed.
 type line struct{ label, value string }

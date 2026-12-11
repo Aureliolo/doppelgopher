@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	maxJobMinutes = 20
+	maxJobMinutes = 40
 	tagFirst      = "v1.7.0"
 )
 
@@ -106,6 +106,8 @@ type step struct {
 	If   string         `yaml:"if"`
 	Uses string         `yaml:"uses"`
 	With map[string]any `yaml:"with"`
+
+	TimeoutMinutes int `yaml:"timeout-minutes"` //nolint:tagliatelle // GitHub's own key
 }
 
 type job struct {
@@ -198,4 +200,155 @@ func TestNightlySubmitNeedsKeyAndRealm(t *testing.T) {
 			t.Errorf("step %q submits without checking the key and the realm", s.Name)
 		}
 	}
+}
+
+// TestNightlyCheckKeepsFinishedReports checks that the check job's steps fit inside its limit and that
+// each check's report is uploaded on its own, whatever happens to a later step or to the job.
+func TestNightlyCheckKeepsFinishedReports(t *testing.T) {
+	t.Parallel()
+
+	check := readWorkflow(t).Jobs["check"]
+	total, uploads := 0, 0
+
+	for _, s := range check.Steps {
+		if s.TimeoutMinutes == 0 {
+			t.Errorf("step %q has no timeout-minutes", s.Name+s.Uses)
+		}
+
+		total += s.TimeoutMinutes
+
+		if strings.HasPrefix(s.Uses, "actions/upload-artifact") {
+			uploads++
+
+			if !strings.Contains(s.If, "always()") {
+				t.Errorf("upload %v must run with always(), got %q", s.With["name"], s.If)
+			}
+		}
+	}
+
+	if total > check.TimeoutMinutes {
+		t.Errorf(
+			"steps add up to %d minutes, over the job limit of %d",
+			total,
+			check.TimeoutMinutes,
+		)
+	}
+
+	if uploads != 2 {
+		t.Errorf("%d report uploads, want one after each of lang and persist", uploads)
+	}
+}
+
+// fakeDG stands in for the built check: it writes a report to the -out path.
+const fakeDG = `#!/bin/sh
+while [ $# -gt 0 ]; do [ "$1" = -out ] && o="$2"; shift; done
+printf '{\n  "gno": {\n    "ref": "x"\n  }\n}\n' >"$o"`
+
+const fakeGo = `#!/bin/sh
+# Stands in for go. FAKE_FAIL names the step that fails.
+case "$1 $2" in
+"mod download") [ "$FAKE_FAIL" = download ] && { echo "dial tcp: network is unreachable" >&2; exit 1; } ;;
+"get "*) [ "$FAKE_FAIL" = get ] && { echo "proxy unreachable" >&2; exit 1; } ;;
+"build "*)
+	for last; do :; done
+	[ "$FAKE_FAIL" = gno-build ] && [ "$last" = ./gnovm/cmd/gno ] && { echo "compile error" >&2; exit 1; }
+	[ "$FAKE_FAIL" = dg-build ] && [ "$last" = ./cmd/doppelgopher ] && { echo "compile error" >&2; exit 1; }
+	[ "$FAKE_FAIL" = persist-build ] && [ "$last" = ./cmd/doppelgopher ] && { echo "compile error" >&2; exit 1; }
+	printf '%s\n' "$FAKE_DG" >"$3"
+	chmod +x "$3"
+	;;
+esac
+exit 0
+`
+
+// TestNightlyRunSeparatesUnsupportedFromFailed runs the script with a fake go: only a Gno that does not
+// build is unsupported. A network, module or own-build failure fails the step.
+func TestNightlyRunSeparatesUnsupportedFromFailed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, mode, fail string
+		wantOK           bool
+		wantUnsupported  bool
+	}{
+		{"lang ok", cmdLang, "", true, false},
+		{"lang gno does not build", cmdLang, "gno-build", true, true},
+		{"lang download fails", cmdLang, "download", false, false},
+		{"lang own build fails", cmdLang, "dg-build", false, false},
+		{"persist ok", cmdPersist, "", true, false},
+		{"persist does not build", cmdPersist, "persist-build", true, true},
+		{"persist get fails", cmdPersist, "get", false, false},
+		{"persist download fails", cmdPersist, "download", false, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			res := runNightly(t, tc.mode, tc.fail)
+			out, text, err := res.out, res.summary, res.err
+
+			if (err == nil) != tc.wantOK {
+				t.Fatalf("err %v, want ok %v\n%s\nsummary: %s", err, tc.wantOK, out, text)
+			}
+
+			if got := strings.Contains(string(text), "unsupported"); got != tc.wantUnsupported {
+				t.Fatalf(
+					"unsupported %v, want %v\nsummary: %s\n%s",
+					got,
+					tc.wantUnsupported,
+					text,
+					out,
+				)
+			}
+		})
+	}
+}
+
+// runNightly runs nightly-run.sh with a fake go and returns its output, its job summary and its error.
+type nightlyRun struct {
+	out, summary []byte
+	err          error
+}
+
+func runNightly(t *testing.T, mode, fail string) nightlyRun {
+	t.Helper()
+
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+
+	err := os.MkdirAll(bin, 0o750)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	//nolint:gosec // a script the test must be able to run
+	err = os.WriteFile(filepath.Join(bin, "go"), []byte(fakeGo), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	summary := filepath.Join(dir, "summary.md")
+
+	//nolint:gosec // a repo script and a temp dir
+	cmd := exec.CommandContext(t.Context(), "bash", "../../scripts/nightly-run.sh", mode)
+
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"FAKE_FAIL="+fail,
+		"FAKE_DG="+fakeDG,
+		"REF=master",
+		"SEED=20260101",
+		"CASES=1",
+		"COMMIT=0123456789abcdef0123456789abcdef01234567",
+		"GNO_SRC="+dir,
+		"REPORT_DIR="+filepath.Join(dir, "reports"),
+		"GITHUB_STEP_SUMMARY="+summary,
+	)
+
+	out, err := cmd.CombinedOutput()
+	text, _ := os.ReadFile(summary) //nolint:gosec // the test's own file
+
+	return nightlyRun{out, text, err}
 }

@@ -41,6 +41,8 @@ type runner struct {
 	root      string
 	slots     chan string
 	goVersion string
+	// stub replaces execute in tests that need no toolchain.
+	stub func(ctx context.Context, src string) Outcome
 }
 
 var errToolchain = errors.New("toolchain")
@@ -141,6 +143,10 @@ func programEnv() []string { return []string{"GODEBUG=", "GOTRACEBACK=single"} }
 
 // execute runs src under Go and under Gno in a free slot.
 func (r *runner) execute(ctx context.Context, src string) Outcome {
+	if r.stub != nil {
+		return r.stub(ctx, src)
+	}
+
 	dir := <-r.slots
 	defer func() { r.slots <- dir }()
 
