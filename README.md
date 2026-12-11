@@ -1,5 +1,93 @@
 # Doppelgopher
 
-A differential tester for the GnoVM. The full README comes later.
+Doppelgopher is a differential tester for the GnoVM. It runs the same program under Go and under Gno, and the same realm operations as one transaction and as many, and reports every difference.
 
-Cases 0 to 5 of every run are six fixed hand-written probes, one construct each, four of which repeat differences already on the verdict lists. They count in `cases` and in the buckets like any generated program. The other cases are random programs.
+Gno aims to run Go code with the same meaning, and realms must keep state across transactions. A difference in either is a bug, an intended gap or a known issue. Doppelgopher finds them with random inputs, sorts them into buckets and says which are new, so a Gno developer can see what a release changed.
+
+## Quick start
+
+You need Linux or macOS, `git`, `bash`, and Go 1.27 or newer. The first run needs network access, to fetch Go modules and to clone Gno v1.8.1. Allow a few minutes, mostly for building Gno.
+
+```
+git clone https://github.com/Aureliolo/doppelgopher.git
+cd doppelgopher
+go build -o doppelgopher ./cmd/doppelgopher
+eval "$(bash scripts/gno.sh)"
+./doppelgopher lang -gno "$DOPPELGOPHER_GNO" -gnoroot "$DOPPELGOPHER_GNOROOT" \
+  -gno-ref "$DOPPELGOPHER_GNO_REF" -cases 40 -seed 1 -out lang.json
+./doppelgopher persist -cases 12 -seed 2 -out persist.json
+./doppelgopher validate lang.json
+./doppelgopher validate persist.json
+```
+
+`scripts/gno.sh` clones Gno v1.8.1 into `.cache` in the repo, checks its commit and builds the `gno` binary. It prints the three `export` lines that the `eval` runs. Nothing is installed globally.
+
+Each check prints `wrote lang.json` (`persist` prints nothing), and `validate` prints `ok` for each report. With these seeds you get 9 buckets from `lang.json` and 1 from `persist.json`. The output depends on the Go version too, so a different Go release can change the `lang` buckets.
+
+## The two checks
+
+**lang** generates random Go programs that are valid in both languages. It builds and runs each one with real Go and with `gno run`, and compares the output, the panic text and the exit status. Cases 0 to 5 are six fixed hand-written probes, one construct each, and they count in `cases` like any other.
+
+Example: `-cases 40 -seed 1` found this in the bucket `append-capacity-growth`, seen in 4 of 40 cases. The program is shown here without its small output helpers.
+
+```go
+x := []int{1, 2, 3}
+y := append(x, 4)
+y[0] = 9
+// prints length, capacity and values of x and y
+```
+
+```
+Go:  @append-capacity-growth: [3/3:1,2,3,][4/6:9,2,3,4,]
+Gno: @append-capacity-growth: [3/3:1,2,3,][4/4:9,2,3,4,]
+```
+
+Go grows the capacity to 6 and Gno to 4. The verdict is `new`, because the id is on neither list.
+
+**persist** generates a random realm with tangled state: maps, slices, pointers and values shared between objects. It runs a list of operations three ways: as one transaction, as one transaction per operation, and as one crossing call. The final state, the panics and the errors must agree. The Gno version is the one in `go.mod`, linked as a Go module.
+
+Example: `-cases 12 -seed 2` found the bucket `foreign-object-direct-write` in 1 of 12 cases. The realm `tb` hands its map to a second realm with `sink.PutMap(cross(cur), mo)` in operation 0. Operation 1 then calls `sink.MutMap(cross(cur))`, which writes to that map. The report's `left` and `right` texts are:
+
+```
+left:  not run: the operation fails as a transaction of its own
+right: Op1: cannot directly modify readonly tainted object (use a method or crossing function): m<VPBlock(2,0)>[(const ("sink" string))]
+```
+
+The verdict is `intended`, because Gno forbids a realm to write directly into an object that another realm owns.
+
+Flags that both checks share: `-cases`, `-seed`, `-workers` (default 4) and `-out`. `persist` runs on the Gno version linked in `go.mod`. `lang` can test any Gno build that you give it with `-gno`, and `-gno-commit` names its commit if the binary cannot say. The same seed, case count and Gno commit give the same buckets and counts. A case that times out goes into its own bucket, `timeout`.
+
+## Buckets and verdicts
+
+A bucket is a group of cases with one cause. Its id names the cause, never a seed, so the same cause keeps its id across runs and releases. The report stores the count and one minimal example for each bucket. The file format is in [docs/report-format.md](docs/report-format.md).
+
+Each bucket gets one verdict:
+
+- `intended`: Gno differs from Go on purpose. The entry links to Gno's compatibility notes.
+- `known`: a Gno issue is open for it. The entry holds the issue number.
+- `new`: the id is on neither list. This is what a developer should look at.
+
+## Adding a known or intended difference
+
+For `lang`, edit one of two files and add one entry with the bucket id and a title.
+
+- `internal/lang/data/intended.json`: `{"id": "...", "title": "...", "link": "..."}`, with a link to Gno's compatibility documentation.
+- `internal/lang/data/known.json`: `{"id": "...", "title": "...", "issue": 1234}`, with the number of the issue in gnolang/gno.
+
+The lists are embedded in the binary, so rebuild after a change. For `persist`, the two lists are the `intended` and `known` variables in `internal/persist/classify.go`, and each bucket id needs a line in `titles` there.
+
+## Scoreboard and nightly runs
+
+`realm/` is a Gno realm that stores run reports and shows them on gnoweb pages: a home page with the latest run for each check and release, a page for each release, a page for each bucket with a chart of its count across releases, and a page for each runner. Anyone can submit a run, and the caller's address is the runner. Runs cannot be edited or deleted. The realm checks the shape of every run and refuses a bad one whole. Only the deployer can set a bucket's title, verdict, issue and example. Results from the official runner are charted. Results from other runners show under their own address.
+
+Live scoreboard: added at deploy
+
+A GitHub Actions workflow runs both checks every night against Gno's `master` and every release from v1.7.0, and sends the reports to the realm. [docs/nightly.md](docs/nightly.md) has the setup, the `submit` and `catalogue` commands and the local chain test.
+
+## The gate
+
+`bash gate.sh` is the one check before a change. It runs gofmt, `go vet`, golangci-lint, the Go tests, a copy check (jscpd, through `npx`, so it needs Node), the realm tests and a throwaway local Gno chain that deploys the realm and submits a report to it. It builds Gno v1.8.1 on the first run. Nothing is sent to a public chain.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
