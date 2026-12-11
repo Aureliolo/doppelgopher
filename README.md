@@ -24,6 +24,51 @@ eval "$(bash scripts/gno.sh)"
 
 Each check prints `wrote lang.json` (`persist` prints nothing), and `validate` prints `ok` for each report. With these seeds you get 9 buckets from `lang.json` and 1 from `persist.json`. The output depends on the Go version too, so a different Go release can change the `lang` buckets.
 
+## Check your own realm
+
+Two commands check a realm of your own. `releases` asks whether it still deploys and works on the next Gno release. `shapes` asks whether it behaves the same as separate calls and as one transaction.
+
+### Across Gno releases
+
+From a clone of this repository, point `releases` at the directory of your package:
+
+```
+./doppelgopher releases -pkg ../myrealm [-refs v1.7.0,v1.8.1,master] [-summary summary.md]
+```
+
+For each ref it builds that Gno release, deploys the package through the release's keeper (the deploy gate, as a deploy transaction does) and runs the package's `gno test` with that release. Without `-refs` it checks every ref that `scripts/gno-refs.sh` lists. It also shows the `gno` field of your `gnomod.toml`. Allow a few minutes: each ref is built from source with a private Go cache, which is deleted afterwards. `-summary` writes the same table as Markdown, for a GitHub job summary.
+
+Example, for a realm with a local variable named `cur`:
+
+```
+gnomod.toml gno: 0.9
+
+ref     deploy                                                                                                                                          tests
+v1.7.0  ok                                                                                                                                              none
+v1.8.1  ok                                                                                                                                              none
+master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  none
+
+First break: master
+```
+
+The exit code is 0 when the package works at every ref, 1 when one breaks, and 2 when the tool itself fails. The tests column says `pass`, `fail` with the first failing test, or `none`.
+
+### As separate calls and as one transaction
+
+`doppelgopher shapes -pkg DIR -calls FILE` deploys the realm in DIR on one fresh local chain and runs the calls as one transaction each. It then does the same on another fresh chain with all the calls as the messages of one transaction, called by the same user, so `IsUserCall` and origin gates behave as in real use. It prints each call whose result or panic differs, and any difference in `Render("")` after the last call. Exit 0 means the shapes agree, 1 a difference, 2 a tool error.
+
+FILE has one call per line: the function name, then its arguments as `gnokey maketx call` takes them. An argument with spaces goes in double quotes. A `#` at the start of a word starts a comment.
+
+```
+# function  arguments
+Register "Alice Smith" 7
+Bump
+```
+
+As on a real chain, the first failing call aborts the one transaction, so later calls show as not run. The tool also says which call aborted it and how many earlier calls that undid, even when `Render` hides the change.
+
+The realm is deployed at `gno.land/r/<package name>`. It can import the standard library and `gno.land/p/nt/avl/v0`, and no other package, so a realm that imports more fails to deploy.
+
 ## The two checks
 
 **lang** generates random Go programs that are valid in both languages. It builds and runs each one with real Go and with `gno run`, and compares the output, the panic text and the exit status. Cases 0 to 5 are six fixed hand-written probes, one construct each, and they count in `cases` like any other.
@@ -56,22 +101,6 @@ right: Op1: cannot directly modify readonly tainted object (use a method or cros
 The verdict is `intended`, because Gno forbids a realm to write directly into an object that another realm owns.
 
 Flags that both checks share: `-cases`, `-seed`, `-workers` (default 4) and `-out`. `persist` runs on the Gno version linked in `go.mod`. `lang` can test any Gno build that you give it with `-gno`, and `-gno-commit` names its commit if the binary cannot say. The same seed, case count and Gno commit give the same buckets and counts. A case that times out goes into its own bucket, `timeout`.
-
-## Check your own realm
-
-`doppelgopher shapes -pkg DIR -calls FILE` deploys the realm in DIR on one fresh local chain and runs the calls as one transaction each. It then does the same on another fresh chain with all the calls as the messages of one transaction, called by the same user, so `IsUserCall` and origin gates behave as in real use. It prints each call whose result or panic differs, and any difference in `Render("")` after the last call. Exit 0 means the shapes agree, 1 a difference, 2 a tool error.
-
-FILE has one call per line: the function name, then its arguments as `gnokey maketx call` takes them. An argument with spaces goes in double quotes. A `#` at the start of a word starts a comment.
-
-```
-# function  arguments
-Register "Alice Smith" 7
-Bump
-```
-
-As on a real chain, the first failing call aborts the one transaction, so later calls show as not run. The tool also says which call aborted it and how many earlier calls that undid, even when `Render` hides the change.
-
-The realm is deployed at `gno.land/r/<package name>`. It can import the standard library and `gno.land/p/nt/avl/v0`, and no other package, so a realm that imports more fails to deploy.
 
 ## Buckets and verdicts
 

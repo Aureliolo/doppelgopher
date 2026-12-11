@@ -1,0 +1,198 @@
+package releases_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Aureliolo/doppelgopher/internal/releases"
+	"github.com/Aureliolo/doppelgopher/internal/testrealm"
+)
+
+type fake map[string]releases.Result
+
+var errBuild = errors.New("does not build")
+
+func (f fake) Check(_ string, ref releases.Ref) (releases.Result, error) {
+	r, ok := f[ref.Name]
+	if !ok {
+		return releases.Result{}, errBuild
+	}
+
+	r.Ref = ref.Name
+
+	return r, nil
+}
+
+func TestATestFailureAtOneRefIsNotADeployFailure(t *testing.T) {
+	t.Parallel()
+
+	refs := []releases.Ref{{Name: refOld}, {Name: refMaster}}
+	checker := fake{
+		refOld:    {Tests: releases.TestsPass},
+		refMaster: {Tests: releases.TestsFail, FirstFailure: "TestTotal"},
+	}
+
+	got, err := releases.CheckAll(checker, "pkg", refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got[1].Refused != "" || !got[1].Broken() || releases.FirstBreak(got) != refMaster {
+		t.Fatalf("results %+v", got)
+	}
+
+	table := releases.Table("0.9", got)
+	wants := []string{
+		"gnomod.toml gno: 0.9",
+		"v1.8.1  ok      pass",
+		"master  ok      fail: TestTotal",
+		"First break: master",
+	}
+
+	for _, want := range wants {
+		if !strings.Contains(table, want) {
+			t.Errorf("table lacks %q:\n%s", want, table)
+		}
+	}
+}
+
+func TestMarkdownEscapesPipes(t *testing.T) {
+	t.Parallel()
+
+	results := []releases.Result{{Ref: refMaster, Refused: "a | b", Tests: releases.TestsNone}}
+	md := releases.Markdown("0.9", results)
+
+	wants := []string{
+		"| ref | deploy | tests |",
+		"| master | refused: a \\| b | none |",
+		"First break: master",
+	}
+	for _, want := range wants {
+		if !strings.Contains(md, want) {
+			t.Errorf("markdown lacks %q:\n%s", want, md)
+		}
+	}
+}
+
+func TestCheckAllStopsOnAToolError(t *testing.T) {
+	t.Parallel()
+
+	_, err := releases.CheckAll(fake{}, "pkg", []releases.Ref{{Name: "v9"}})
+	if !errors.Is(err, errBuild) || !strings.Contains(err.Error(), "v9") {
+		t.Fatalf("error %v", err)
+	}
+}
+
+const (
+	refOld        = "v1.8.1"
+	refMaster     = "master"
+	fileProbe     = "probe.gno"
+	fileProbeTest = "probe_test.gno"
+	filetest      = "package main\n\nimport \"gno.land/r/demo/probe\"\n\nfunc main() {\n" +
+		"\tprintln(probe.Total())\n}\n\n// Output:\n// 4\n"
+	usersImport = "package probe\n\nimport \"gno.land/r/sys/users\"\n\n" +
+		"func Total() bool { return users.IsNameTaken(\"nobodyzzz123\") }\n"
+	importing = "package probe\n\nimport \"gno.land/p/nt/ufmt/v0\"\n\n" +
+		"func Total() string { return ufmt.Sprintf(\"%d\", 3) }\n"
+)
+
+// TestRealRefs builds Gno v1.8.1 and master, which takes a few minutes.
+func TestRealRefs(t *testing.T) {
+	t.Parallel()
+
+	if os.Getenv("DOPPELGOPHER_GNO") == "" {
+		t.Skip("DOPPELGOPHER_GNO is not set, run: eval \"$(bash scripts/gno.sh)\"")
+	}
+
+	src, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b := &releases.Builder{Src: src, Work: t.TempDir()}
+	both := []releases.Ref{{Name: refOld, Version: refOld}, {Name: refMaster, Version: refMaster}}
+
+	for _, tc := range realCases(both) {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := releases.CheckAll(b, testrealm.Write(t, tc.files), tc.refs)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, r := range got {
+				if r.Refused != "" || r.Tests != tc.want {
+					t.Fatalf("results %+v", got)
+				}
+			}
+		})
+	}
+}
+
+type realCase struct {
+	name, want string
+	files      map[string]string
+	refs       []releases.Ref
+}
+
+func realCases(both []releases.Ref) []realCase {
+	source := "package probe\n\nfunc Total() int { return 3 }\n"
+
+	return []realCase{
+		{
+			"clean realm works everywhere",
+			releases.TestsPass,
+			map[string]string{
+				fileProbe:     source,
+				fileProbeTest: testFile("if Total() != 3 {\n\t\tt.Fatal(\"bad\")\n\t}"),
+			},
+			both,
+		},
+		{
+			"a failing test is a test failure", releases.TestsFail,
+			map[string]string{fileProbe: source, fileProbeTest: testFile("t.Fatal(\"bad\")")},
+			both[:1],
+		},
+		{
+			"a failing filetest is a test failure", releases.TestsFail,
+			map[string]string{fileProbe: source, "z_total_filetest.gno": filetest},
+			both[:1],
+		},
+		{
+			"a gno.land import resolves from the ref's examples",
+			releases.TestsPass,
+			map[string]string{
+				fileProbe:     importing,
+				fileProbeTest: testFile("if Total() != \"3\" {\n\t\tt.Fatal(\"bad\")\n\t}"),
+			},
+			both[:1],
+		},
+		{
+			"a panicking test is a test failure", releases.TestsFail,
+			map[string]string{fileProbe: source, fileProbeTest: testFile("panic(\"boom\")")},
+			both[:1],
+		},
+		{
+			"a test file that does not parse is a test failure", releases.TestsFail,
+			map[string]string{fileProbe: source, fileProbeTest: "package probe\n\nfunc (\n"},
+			both[:1],
+		},
+		{
+			"a gno.land/r import resolves from the ref's examples",
+			releases.TestsPass,
+			map[string]string{
+				fileProbe:     usersImport,
+				fileProbeTest: testFile("if Total() {\n\t\tt.Fatal(\"bad\")\n\t}"),
+			},
+			both[:1],
+		},
+	}
+}
+
+func testFile(body string) string {
+	return "package probe\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n\t" + body + "\n}\n"
+}

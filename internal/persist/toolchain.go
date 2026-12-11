@@ -24,10 +24,11 @@ var errNoGno = errors.New("binary was built without the " + gnoModulePath + " mo
 
 // toolchain is the linked Gno module: its release, and the stdlib and package sources it ships.
 type toolchain struct {
-	ref       string
-	commit    string
-	stdlibDir string
-	avl       []*std.MemFile
+	ref         string
+	commit      string
+	stdlibDir   string
+	examplesDir string
+	avl         []*std.MemFile
 }
 
 // loadToolchain reads the linked Gno release from the build info and finds its sources in the module cache.
@@ -76,10 +77,11 @@ func toolchainFor(version string) (*toolchain, error) {
 	}
 
 	return &toolchain{
-		ref:       version,
-		commit:    commit,
-		stdlibDir: filepath.Join(dir, "gnovm", "stdlibs"),
-		avl:       avl.Files,
+		ref:         version,
+		commit:      commit,
+		stdlibDir:   filepath.Join(dir, "gnovm", "stdlibs"),
+		examplesDir: filepath.Join(dir, "examples"),
+		avl:         avl.Files,
 	}, nil
 }
 

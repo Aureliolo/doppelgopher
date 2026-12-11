@@ -15,6 +15,7 @@ import (
 const (
 	maxJobMinutes = 40
 	tagFirst      = "v1.7.0"
+	refMaster     = "master"
 )
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -66,7 +67,7 @@ func TestGnoRefs(t *testing.T) {
 
 	git(t, repo, "branch", "side")
 
-	commits["master"] = commits["not-a-release"]
+	commits[refMaster] = commits["not-a-release"]
 
 	//nolint:gosec // a repo script and a temp dir
 	out, err := exec.CommandContext(t.Context(), "bash", "../../scripts/gno-refs.sh", repo).Output()
@@ -91,7 +92,7 @@ func TestGnoRefs(t *testing.T) {
 		}
 	}
 
-	if want := []string{"master", tagFirst, "v1.7.1", "v1.10.0"}; !slices.Equal(refs, want) {
+	if want := []string{refMaster, tagFirst, "v1.7.1", "v1.10.0"}; !slices.Equal(refs, want) {
 		t.Fatalf("refs %v, want %v", refs, want)
 	}
 }

@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	usage     = "usage: doppelgopher lang|persist|shapes|validate <report.json>|submit|catalogue"
+	usage     = "usage: doppelgopher lang|persist|shapes|validate <report.json>|submit|catalogue|releases|deploy"
 	exitFound = 1
 	exitUsage = 2
 )
@@ -25,30 +25,26 @@ func say(w io.Writer, s string) {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		say(stderr, usage)
-
-		return exitUsage
+	commands := map[string]func([]string, io.Writer, io.Writer) int{
+		"lang":      langCmd,
+		"persist":   runPersist,
+		"shapes":    shapesCmd,
+		"validate":  validate,
+		"submit":    submitCmd,
+		"catalogue": catalogueCmd,
+		"releases":  releasesCmd,
+		"deploy":    deployCmd,
 	}
 
-	switch args[0] {
-	case "lang":
-		return langCmd(args[1:], stdout, stderr)
-	case "persist":
-		return runPersist(args[1:], stdout, stderr)
-	case "shapes":
-		return shapesCmd(args[1:], stdout, stderr)
-	case "validate":
-		return validate(args[1:], stdout, stderr)
-	case "submit":
-		return submitCmd(args[1:], stdout, stderr)
-	case "catalogue":
-		return catalogueCmd(args[1:], stdout, stderr)
-	default:
-		say(stderr, usage)
-
-		return exitUsage
+	if len(args) > 0 {
+		if cmd, ok := commands[args[0]]; ok {
+			return cmd(args[1:], stdout, stderr)
+		}
 	}
+
+	say(stderr, usage)
+
+	return exitUsage
 }
 
 func validate(args []string, stdout, stderr io.Writer) int {
