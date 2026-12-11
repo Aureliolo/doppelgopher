@@ -21,7 +21,8 @@ jobs:
   check:
     needs: refs
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The step limits below fit inside the job limit, so a late step cannot cancel the job and lose a finished report.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.refs.outputs.matrix) }}
@@ -31,32 +32,46 @@ jobs:
       REPORT_DIR: ${{ github.workspace }}/reports
     steps:
       - uses: actions/checkout@v6
+        timeout-minutes: 2
       - uses: actions/setup-go@v6
+        timeout-minutes: 2
         with:
           go-version-file: go.mod
           cache: false
       - run: echo "SEED=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+        timeout-minutes: 1
       - name: Fetch Gno at the listed commit
+        timeout-minutes: 3
         run: |
           git init --quiet "$RUNNER_TEMP/gno"
           git -C "$RUNNER_TEMP/gno" fetch --quiet --depth 1 https://github.com/gnolang/gno "$COMMIT"
           git -C "$RUNNER_TEMP/gno" checkout --quiet FETCH_HEAD
       - name: lang
+        timeout-minutes: 14
         run: bash scripts/nightly-run.sh lang
         env:
           CASES: ${{ env.LANG_CASES }}
           GNO_SRC: ${{ runner.temp }}/gno
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        timeout-minutes: 2
+        with:
+          name: reports-${{ matrix.ref }}-lang
+          path: reports/lang-*.json
+          if-no-files-found: ignore
       - name: persist
         if: ${{ !cancelled() }}
+        timeout-minutes: 14
         run: bash scripts/nightly-run.sh persist
         env:
           CASES: ${{ env.PERSIST_CASES }}
           GNO_SRC: ${{ runner.temp }}/gno
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
+        timeout-minutes: 2
         with:
-          name: reports-${{ matrix.ref }}
-          path: reports
+          name: reports-${{ matrix.ref }}-persist
+          path: reports/persist-*.json
           if-no-files-found: ignore
   submit:
     needs: check
