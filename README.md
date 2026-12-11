@@ -24,6 +24,31 @@ eval "$(bash scripts/gno.sh)"
 
 Each check prints `wrote lang.json` (`persist` prints nothing), and `validate` prints `ok` for each report. With these seeds you get 9 buckets from `lang.json` and 1 from `persist.json`. The output depends on the Go version too, so a different Go release can change the `lang` buckets.
 
+## Check your own realm
+
+Will your realm still deploy and work on the next Gno release? From a clone of this repository, point `releases` at the directory of your package:
+
+```
+./doppelgopher releases -pkg ../myrealm [-refs v1.7.0,v1.8.1,master] [-summary summary.md]
+```
+
+For each ref it builds that Gno release, deploys the package through the release's keeper (the deploy gate, as a deploy transaction does) and runs the package's `gno test` with that release. Without `-refs` it checks every ref that `scripts/gno-refs.sh` lists. It also shows the `gno` field of your `gnomod.toml`. Allow a few minutes: each ref is built from source with a private Go cache, which is deleted afterwards. `-summary` writes the same table as Markdown, for a GitHub job summary.
+
+Example, for a realm with a local variable named `cur`:
+
+```
+gnomod.toml gno: 0.9
+
+ref     deploy                                                                                                                                          tests
+v1.7.0  ok                                                                                                                                              none
+v1.8.1  ok                                                                                                                                              none
+master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  none
+
+First break: master
+```
+
+The exit code is 0 when the package works at every ref, 1 when one breaks, and 2 when the tool itself fails. The tests column says `pass`, `fail` with the first failing test, or `none`.
+
 ## The two checks
 
 **lang** generates random Go programs that are valid in both languages. It builds and runs each one with real Go and with `gno run`, and compares the output, the panic text and the exit status. Cases 0 to 5 are six fixed hand-written probes, one construct each, and they count in `cases` like any other.

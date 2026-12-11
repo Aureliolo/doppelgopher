@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	usage     = "usage: doppelgopher lang|persist|validate <report.json>|submit|catalogue"
+	usage     = "usage: doppelgopher lang|persist|validate <report.json>|submit|catalogue|releases|deploy"
 	exitFound = 1
 	exitUsage = 2
 )
@@ -42,6 +42,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return submitCmd(args[1:], stdout, stderr)
 	case "catalogue":
 		return catalogueCmd(args[1:], stdout, stderr)
+	case "releases":
+		return releasesCmd(args[1:], stdout, stderr)
+	case "deploy":
+		return deployCmd(args[1:], stdout, stderr)
 	default:
 		say(stderr, usage)
 

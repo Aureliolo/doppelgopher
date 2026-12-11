@@ -1,0 +1,151 @@
+// Package releases checks one package against several Gno releases: does it deploy, and do its tests pass.
+package releases
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+)
+
+// Test outcomes.
+const (
+	TestsPass = "pass"
+	TestsFail = "fail"
+	TestsNone = "none"
+)
+
+// MaxWorkers is how many refs are checked at once.
+const MaxWorkers = 4
+
+// Ref is a Gno release to check: its name, and the module version that selects it (a commit, or the name itself).
+type Ref struct {
+	Name    string
+	Version string
+}
+
+// Result is what one ref says about the package.
+type Result struct {
+	Ref string
+	// Refused is the first line of the deploy gate's reason, empty when the package deployed.
+	Refused string
+	Tests   string
+	// FirstFailure names the first failing test, or the first line of the output when none is named.
+	FirstFailure string
+}
+
+// Broken reports whether the package does not deploy or its tests fail.
+func (r Result) Broken() bool { return r.Refused != "" || r.Tests == TestsFail }
+
+// Checker checks the package in a directory at one ref.
+type Checker interface {
+	Check(pkg string, ref Ref) (Result, error)
+}
+
+// CheckAll runs the checker on every ref, at most MaxWorkers at once, and returns the results in the order of refs.
+func CheckAll(checker Checker, pkg string, refs []Ref) ([]Result, error) {
+	results := make([]Result, len(refs))
+	errs := make([]error, len(refs))
+	sem := make(chan struct{}, MaxWorkers)
+
+	var wg sync.WaitGroup
+
+	for i, ref := range refs {
+		wg.Go(func() {
+			sem <- struct{}{}
+
+			defer func() { <-sem }()
+
+			results[i], errs[i] = checker.Check(pkg, ref)
+		})
+	}
+
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", refs[i].Name, err)
+		}
+	}
+
+	return results, nil
+}
+
+// FirstBreak names the first ref that breaks the package, or returns "" when none does.
+func FirstBreak(results []Result) string {
+	for _, r := range results {
+		if r.Broken() {
+			return r.Ref
+		}
+	}
+
+	return ""
+}
+
+type cells struct{ deploy, tests string }
+
+func (r Result) cells() cells {
+	c := cells{deploy: "ok", tests: r.Tests}
+	if r.Refused != "" {
+		c.deploy = "refused: " + r.Refused
+	}
+
+	if r.Tests == TestsFail {
+		c.tests = "fail: " + r.FirstFailure
+	}
+
+	return c
+}
+
+func verdict(results []Result) string {
+	if ref := FirstBreak(results); ref != "" {
+		return "First break: " + ref
+	}
+
+	return "Works at every ref."
+}
+
+// Table is the plain-text table. gno is the gno field of gnomod.toml.
+func Table(gno string, results []Result) string {
+	rows := make([][3]string, 0, len(results)+1)
+	rows = append(rows, [3]string{"ref", "deploy", "tests"})
+
+	refWidth, deployWidth := len(rows[0][0]), len(rows[0][1])
+
+	for _, r := range results {
+		c := r.cells()
+		rows = append(rows, [3]string{r.Ref, c.deploy, c.tests})
+		refWidth, deployWidth = max(refWidth, len(r.Ref)), max(deployWidth, len(c.deploy))
+	}
+
+	lines := []string{"gnomod.toml gno: " + gno, ""}
+	for _, row := range rows {
+		lines = append(
+			lines,
+			fmt.Sprintf("%-*s  %-*s  %s", refWidth, row[0], deployWidth, row[1], row[2]),
+		)
+	}
+
+	return strings.Join(append(lines, "", verdict(results), ""), "\n")
+}
+
+// Markdown is the same table for a GitHub job summary.
+func Markdown(gno string, results []Result) string {
+	lines := []string{
+		"gnomod.toml gno: " + escape(gno),
+		"",
+		"| ref | deploy | tests |",
+		"| --- | --- | --- |",
+	}
+
+	for _, r := range results {
+		c := r.cells()
+		lines = append(
+			lines,
+			fmt.Sprintf("| %s | %s | %s |", escape(r.Ref), escape(c.deploy), escape(c.tests)),
+		)
+	}
+
+	return strings.Join(append(lines, "", verdict(results), ""), "\n")
+}
+
+func escape(s string) string { return strings.ReplaceAll(s, "|", "\\|") }
