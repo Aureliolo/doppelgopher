@@ -4,10 +4,22 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
+	"strings"
+)
+
+var (
+	errTrailing  = errors.New("data after the report")
+	errNull      = errors.New("must not be null")
+	errUnknown   = errors.New("unknown field")
+	errDuplicate = errors.New("duplicate field")
+	errMissing   = errors.New("missing field")
 )
 
 // Tool and Format identify the report schema.
@@ -73,19 +85,125 @@ func (r *Report) Validate() []string {
 	return p
 }
 
-// Read parses a report from JSON, rejecting unknown fields.
+// Read parses a report from JSON. Every field must be present exactly once under its exact
+// lowercase name, null is refused, and nothing may follow the report.
 func Read(data []byte) (*Report, error) {
+	err := checkShape(json.NewDecoder(bytes.NewReader(data)), reflect.TypeFor[Report](), "report")
+	if err != nil {
+		return nil, fmt.Errorf("parse report: %w", err)
+	}
+
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 
 	var r Report
 
-	err := dec.Decode(&r)
+	err = dec.Decode(&r)
 	if err != nil {
 		return nil, fmt.Errorf("parse report: %w", err)
 	}
 
 	return &r, nil
+}
+
+// checkShape walks one JSON value against typ, then requires end of input. Plain decoding
+// would take other-case keys, repeated keys and absent keys silently.
+func checkShape(dec *json.Decoder, typ reflect.Type, name string) error {
+	err := checkValue(dec, typ, name)
+	if err != nil {
+		return err
+	}
+
+	_, err = dec.Token()
+	if !errors.Is(err, io.EOF) {
+		return errTrailing
+	}
+
+	return nil
+}
+
+func checkValue(dec *json.Decoder, typ reflect.Type, name string) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+
+	if tok == nil {
+		return fmt.Errorf("%s %w", name, errNull)
+	}
+
+	switch typ.Kind() { //nolint:exhaustive // every other kind is a scalar that Decode type-checks
+	case reflect.Struct:
+		return checkObject(dec, typ, name)
+	case reflect.Slice:
+		for i := 0; dec.More(); i++ {
+			err = checkValue(dec, typ.Elem(), fmt.Sprintf("%s[%d]", name, i))
+			if err != nil {
+				return err
+			}
+		}
+
+		_, err = dec.Token()
+
+		return err //nolint:wrapcheck // a syntax error from the decoder reads fine as it is
+	default:
+		return nil
+	}
+}
+
+func jsonFields(typ reflect.Type) map[string]reflect.Type {
+	fields := make(map[string]reflect.Type, typ.NumField())
+	for f := range typ.Fields() {
+		fields[strings.Split(f.Tag.Get("json"), ",")[0]] = f.Type
+	}
+
+	return fields
+}
+
+func checkObject(dec *json.Decoder, typ reflect.Type, name string) error {
+	fields := jsonFields(typ)
+	seen := make(map[string]bool, len(fields))
+
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+
+		key, isString := tok.(string)
+		if !isString {
+			return fmt.Errorf("%s: %w", name, errUnknown)
+		}
+
+		ft, ok := fields[key]
+		if !ok {
+			return fmt.Errorf("%s: %w %q", name, errUnknown, key)
+		}
+
+		if seen[key] {
+			return fmt.Errorf("%s: %w %q", name, errDuplicate, key)
+		}
+
+		seen[key] = true
+
+		err = checkValue(dec, ft, name+"."+key)
+		if err != nil {
+			return err
+		}
+	}
+
+	_, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+
+	for key := range fields {
+		if !seen[key] {
+			return fmt.Errorf("%s: %w %q", name, errMissing, key)
+		}
+	}
+
+	return nil
 }
 
 // ReadFile reads and parses the report at path.
@@ -100,12 +218,23 @@ func ReadFile(path string) (*Report, error) {
 
 // Marshal writes the canonical form: two-space indent and a final newline.
 func (r *Report) Marshal() ([]byte, error) {
-	data, err := json.MarshalIndent(r, "", "  ")
+	out := *r
+	if out.Buckets == nil {
+		out.Buckets = []Bucket{}
+	}
+
+	var buf bytes.Buffer
+
+	enc := json.NewEncoder(&buf)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+
+	err := enc.Encode(&out)
 	if err != nil {
 		return nil, fmt.Errorf("marshal report: %w", err)
 	}
 
-	return append(data, '\n'), nil
+	return buf.Bytes(), nil
 }
 
 func (r *Report) validateHeader() []string {

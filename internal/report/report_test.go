@@ -1,6 +1,7 @@
 package report_test
 
 import (
+	"bytes"
 	"os"
 	"strings"
 	"testing"
@@ -37,7 +38,7 @@ func TestValidReportRoundTripsByteForByte(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if string(got) != string(want) {
+	if !bytes.Equal(got, want) {
 		t.Fatalf("round trip differs:\n%s\nwant:\n%s", got, want)
 	}
 }
@@ -95,6 +96,85 @@ func TestValidateRejects(t *testing.T) {
 				t.Fatalf("want one problem containing %q, got %v", tc.want, p)
 			}
 		})
+	}
+}
+
+func TestReadRejectsMalformedShape(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("testdata/valid.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	good := string(raw)
+
+	tests := []struct{ name, in string }{
+		{"missing seed", strings.Replace(good, "\"seed\": 42,", "", 1)},
+		{"missing bucket title", strings.Replace(good, "\"title\": \"Case timed out\",", "", 1)},
+		{"missing buckets", "{\"tool\":\"doppelgopher\",\"format\":1,\"mode\":\"persist\"}"},
+		{"null buckets", regexpBuckets(good, "null")},
+		{"trailing garbage", good + "garbage {"},
+		{"two documents", good + good},
+		{"upper-case key", strings.Replace(good, "\"tool\"", "\"TOOL\"", 1)},
+		{"duplicate key", strings.Replace(good, "\"seed\": 42,", "\"seed\": 42, \"seed\": 43,", 1)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := report.Read([]byte(tc.in))
+			if err == nil {
+				t.Fatal("want error")
+			}
+		})
+	}
+}
+
+func regexpBuckets(good, repl string) string {
+	head, _, _ := strings.Cut(good, "\"buckets\":")
+
+	return head + "\"buckets\": " + repl + "\n}\n"
+}
+
+func TestMarshalEmptyBucketsIsList(t *testing.T) {
+	t.Parallel()
+
+	r := valid(t)
+	r.Buckets = nil
+
+	got, err := r.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(got), "\"buckets\": []") {
+		t.Fatalf("want an empty list, got %s", got)
+	}
+
+	back, err := report.Read(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if p := back.Validate(); p != nil {
+		t.Fatalf("empty run should validate: %v", p)
+	}
+}
+
+func TestMarshalKeepsProgramTextReadable(t *testing.T) {
+	t.Parallel()
+
+	r := valid(t)
+	r.Buckets[0].Example.Program = "x := <-ch && a > b"
+
+	got, err := r.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(got), "x := <-ch && a > b") {
+		t.Fatalf("program text was escaped: %s", got)
 	}
 }
 
