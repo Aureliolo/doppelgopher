@@ -76,20 +76,23 @@ func executeMany(c *chain, p program) (shapeResult, []opFailure) {
 	return finish(c, shapeMany, dump, err), failures
 }
 
+// scriptFrame is the head, dump, closing brace and final newline around the op calls.
+const scriptFrame = 4
+
 func executeOne(c *chain, sequence []int, failures []opFailure) shapeResult {
-	var sb strings.Builder
+	ops := survivors(sequence, failures)
+	lines := make([]string, 1, len(ops)+scriptFrame)
+	lines[0] = "package main\n\nimport pkg \"" + realmPath(
+		shapeOne,
+	) + "\"\n\nfunc main(cur realm) {"
 
-	sb.WriteString(
-		"package main\n\nimport pkg \"" + realmPath(shapeOne) + "\"\n\nfunc main(cur realm) {\n",
-	)
-
-	for _, op := range survivors(sequence, failures) {
-		sb.WriteString("\tpkg.Op" + strconv.Itoa(op) + "(cross(cur))\n")
+	for _, op := range ops {
+		lines = append(lines, "\tpkg.Op"+strconv.Itoa(op)+"(cross(cur))")
 	}
 
-	sb.WriteString("\tprintln(pkg.DumpC(cross(cur)))\n}\n")
+	lines = append(lines, "\tprintln(pkg.DumpC(cross(cur)))", "}", "")
 
-	dump, err := c.run(sb.String())
+	dump, err := c.run(strings.Join(lines, "\n"))
 
 	return finish(c, shapeOne, dump, err)
 }

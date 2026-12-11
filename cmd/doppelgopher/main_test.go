@@ -47,11 +47,11 @@ func TestPersistWritesReportThatValidates(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "report.json")
 
 	var out, errOut bytes.Buffer
-	if got := run(
-		[]string{cmdPersist, "-cases", "3", "-seed", "30290", "-workers", "1", "-out", path},
-		&out,
-		&errOut,
-	); got != 0 {
+
+	args := []string{cmdPersist, "-cases", "3", "-seed", "30290", "-workers", "1", "-out", path}
+
+	got := run(args, &out, &errOut)
+	if got != 0 {
 		t.Fatalf("persist exit %d (stderr %q)", got, errOut.String())
 	}
 

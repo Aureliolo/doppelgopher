@@ -36,6 +36,8 @@ type chain struct {
 	ctx    sdk.Context
 	stores store.MultiStore
 	keeper *vm.VMKeeper
+	acck   auth.AccountKeeper
+	bankk  bank.BankKeeper
 	caller crypto.Address
 }
 
@@ -98,21 +100,23 @@ func boot(tc *toolchain) (*chain, error) {
 	prmk.Register(bank.ModuleName, bankk)
 	prmk.Register(vm.ModuleName, keeper)
 
-	err = setParams(ctx, acck, bankk, keeper)
-	if err != nil {
-		return nil, err
-	}
-
-	loadStdlib(ctx, stores, keeper, tc.stdlibDir)
-
 	c := &chain{
 		ctx:    ctx,
 		stores: stores,
 		keeper: keeper,
+		acck:   acck,
+		bankk:  bankk,
 		caller: crypto.AddressFromPreimage([]byte("caller")),
 	}
 
-	err = c.fund(acck, bankk)
+	err = c.setParams()
+	if err != nil {
+		return nil, err
+	}
+
+	c.loadStdlib(tc.stdlibDir)
+
+	err = c.fund()
 	if err != nil {
 		return nil, err
 	}
@@ -125,22 +129,26 @@ func boot(tc *toolchain) (*chain, error) {
 	return c, nil
 }
 
-func loadStdlib(ctx sdk.Context, stores store.MultiStore, keeper *vm.VMKeeper, dir string) {
-	boot := stores.MultiCacheWrap()
-	keeper.Initialize(log.NewNoopLogger(), boot)
+func (c *chain) loadStdlib(dir string) {
+	boot := c.stores.MultiCacheWrap()
+	c.keeper.Initialize(log.NewNoopLogger(), boot)
 
-	stdlibCtx := keeper.MakeGnoTransactionStore(ctx.WithMultiStore(boot))
-	keeper.LoadStdlibCached(stdlibCtx, dir)
-	keeper.CommitGnoTransactionStore(stdlibCtx)
+	stdlibCtx := c.keeper.MakeGnoTransactionStore(c.ctx.WithMultiStore(boot))
+	c.keeper.LoadStdlibCached(stdlibCtx, dir)
+	c.keeper.CommitGnoTransactionStore(stdlibCtx)
 	boot.MultiWrite()
-	keeper.PopulateStdlibCache()
+	c.keeper.PopulateStdlibCache()
 }
 
-func (c *chain) fund(acck auth.AccountKeeper, bankk bank.BankKeeper) error {
+func (c *chain) fund() error {
 	_, err := c.tx(func(ctx sdk.Context) (string, error) {
-		acck.SetAccount(ctx, acck.NewAccountWithAddress(ctx, c.caller))
+		c.acck.SetAccount(ctx, c.acck.NewAccountWithAddress(ctx, c.caller))
 
-		return "", bankk.SetCoins(ctx, c.caller, std.MustParseCoins(ugnot.ValueString(callerFunds)))
+		return "", c.bankk.SetCoins(
+			ctx,
+			c.caller,
+			std.MustParseCoins(ugnot.ValueString(callerFunds)),
+		)
 	})
 	if err != nil {
 		return fmt.Errorf("fund caller: %w", err)
@@ -149,23 +157,20 @@ func (c *chain) fund(acck auth.AccountKeeper, bankk bank.BankKeeper) error {
 	return nil
 }
 
-func setParams(
-	ctx sdk.Context,
-	acck auth.AccountKeeper,
-	bankk bank.BankKeeper,
-	keeper *vm.VMKeeper,
-) error {
-	err := acck.SetParams(ctx, auth.DefaultParams())
+func (c *chain) setParams() error {
+	ctx := c.ctx
+
+	err := c.acck.SetParams(ctx, auth.DefaultParams())
 	if err != nil {
 		return fmt.Errorf("auth params: %w", err)
 	}
 
-	err = bankk.SetParams(ctx, bank.DefaultParams())
+	err = c.bankk.SetParams(ctx, bank.DefaultParams())
 	if err != nil {
 		return fmt.Errorf("bank params: %w", err)
 	}
 
-	err = keeper.SetParams(ctx, vm.DefaultParams())
+	err = c.keeper.SetParams(ctx, vm.DefaultParams())
 	if err != nil {
 		return fmt.Errorf("vm params: %w", err)
 	}

@@ -83,6 +83,14 @@ func toolchainFor(version string) (*toolchain, error) {
 	}, nil
 }
 
+type moduleInfo struct {
+	Origin moduleOrigin `json:"origin"`
+}
+
+type moduleOrigin struct {
+	Hash string `json:"hash"`
+}
+
 // moduleCommit returns the git commit the module version was resolved to, as recorded by the Go module cache.
 func moduleCommit(modCache, version string) (string, error) {
 	path := filepath.Join(
@@ -99,11 +107,7 @@ func moduleCommit(modCache, version string) (string, error) {
 		return "", fmt.Errorf("read module origin: %w", err)
 	}
 
-	var info struct {
-		Origin struct {
-			Hash string `json:"hash"`
-		} `json:"origin"`
-	}
+	var info moduleInfo
 
 	err = json.Unmarshal(data, &info)
 	if err != nil {

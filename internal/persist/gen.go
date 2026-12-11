@@ -98,32 +98,47 @@ func motifSequence() []int {
 	return seq
 }
 
+// Parts per op: opN, OpN and the runOp case. The extras are the runOp head and the batch tail.
+const (
+	perOp      = 3
+	extraParts = 2
+)
+
 // source is the realm text for one deployed copy of the program, named pkg.
 func (p program) source(pkg string) string {
-	var sb strings.Builder
-
-	sb.WriteString(p.skeleton)
+	parts := make([]string, 1, len(p.ops)*perOp+extraParts)
+	parts[0] = p.skeleton
 
 	for i, op := range p.ops {
 		n := strconv.Itoa(i)
-		sb.WriteString("\nfunc op" + n + "(cur realm) {\n\t" + op + "\n}\n")
-		sb.WriteString("\nfunc Op" + n + "(cur realm) { op" + n + "(cur) }\n")
+		parts = append(parts,
+			"\nfunc op"+n+"(cur realm) {\n\t"+op+"\n}\n",
+			"\nfunc Op"+n+"(cur realm) { op"+n+"(cur) }\n",
+		)
 	}
 
-	sb.WriteString("\nfunc runOp(cur realm, n int) {\n\tswitch n {\n")
+	parts = append(parts, "\nfunc runOp(cur realm, n int) {\n\tswitch n {\n")
 
 	for i := range p.ops {
 		n := strconv.Itoa(i)
-		sb.WriteString("\tcase " + n + ":\n\t\top" + n + "(cur)\n")
+		parts = append(parts, "\tcase "+n+":\n\t\top"+n+"(cur)\n")
 	}
 
-	sb.WriteString("\t}\n}\n\nfunc Batch(cur realm, seq string) {\n")
-	sb.WriteString(
-		"\tfor _, p := range strings.Split(seq, \",\") {\n\t\tn, _ := strconv.Atoi(p)\n\t\trunOp(cur, n)\n\t}\n}\n",
-	)
+	parts = append(parts, batchFunc)
 
-	return strings.ReplaceAll(sb.String(), pkgToken, pkg)
+	return strings.ReplaceAll(strings.Join(parts, ""), pkgToken, pkg)
 }
+
+const batchFunc = `	}
+}
+
+func Batch(cur realm, seq string) {
+	for _, p := range strings.Split(seq, ",") {
+		n, _ := strconv.Atoi(p)
+		runOp(cur, n)
+	}
+}
+`
 
 func sinkSource(pkg string) string {
 	return strings.ReplaceAll(sinkSkeleton, pkgToken, pkg)
