@@ -11,6 +11,36 @@ linters:
     - nlreturn # wsl_v5 already governs blank lines
     - wsl # superseded by wsl_v5
     - varnamelen # short names like r, p, t are idiomatic in small scopes
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # struct order is the documented JSON field order
+    gocritic:
+      enable-all: true
+    revive:
+      enable-all-rules: true
+      rules:
+        - name: line-length-limit
+          disabled: true # golines already wraps at its own limit
+        - name: add-constant
+          disabled: true # flags every literal in tests and messages, with no signal
+        - name: cognitive-complexity
+          disabled: true # cyclop and gocognit already cover it
+        - name: cyclomatic
+          disabled: true # cyclop already covers it
+        - name: max-public-structs
+          disabled: true # the report format is a set of small public structs
+        - name: function-length
+          disabled: true # funlen already covers it
+        - name: banned-characters
+          disabled: true # needs a list to ban, and none applies
+        - name: file-header
+          disabled: true # needs a header text, and none is wanted
+        - name: comment-spacings
+          disabled: true # nolint directives have no space by design
+    staticcheck:
+      checks: ["all"]
 formatters:
   enable:
     - gofmt
