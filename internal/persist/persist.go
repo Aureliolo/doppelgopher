@@ -83,6 +83,10 @@ func Run(opts Options) (*report.Report, error) {
 
 	shrinkExamples(tc, opts.Workers, outcomes, buckets)
 
+	for i := range buckets {
+		buckets[i].Example = buckets[i].Example.Capped()
+	}
+
 	return &report.Report{
 		Tool:    report.Tool,
 		Format:  report.Format,

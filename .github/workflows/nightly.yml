@@ -1,0 +1,88 @@
+name: nightly
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  LANG_CASES: 200
+  PERSIST_CASES: 100
+jobs:
+  refs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.refs.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: refs
+        run: echo "matrix=$(bash scripts/gno-refs.sh)" >> "$GITHUB_OUTPUT"
+  check:
+    needs: refs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.refs.outputs.matrix) }}
+    env:
+      REF: ${{ matrix.ref }}
+      COMMIT: ${{ matrix.commit }}
+      REPORT_DIR: ${{ github.workspace }}/reports
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: echo "SEED=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: Fetch Gno at the listed commit
+        run: |
+          git init --quiet "$RUNNER_TEMP/gno"
+          git -C "$RUNNER_TEMP/gno" fetch --quiet --depth 1 https://github.com/gnolang/gno "$COMMIT"
+          git -C "$RUNNER_TEMP/gno" checkout --quiet FETCH_HEAD
+      - name: lang
+        run: bash scripts/nightly-run.sh lang
+        env:
+          CASES: ${{ env.LANG_CASES }}
+          GNO_SRC: ${{ runner.temp }}/gno
+      - name: persist
+        if: ${{ !cancelled() }}
+        run: bash scripts/nightly-run.sh persist
+        env:
+          CASES: ${{ env.PERSIST_CASES }}
+          GNO_SRC: ${{ runner.temp }}/gno
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: reports-${{ matrix.ref }}
+          path: reports
+          if-no-files-found: ignore
+  submit:
+    needs: check
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HAS_KEY: ${{ secrets.GNO_KEY_ARMOR != '' }}
+      GNO_REALM: ${{ vars.GNO_REALM }}
+    steps:
+      - uses: actions/checkout@v6
+        if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
+      - uses: actions/setup-go@v6
+        if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@v8
+        if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
+        with:
+          path: reports
+          pattern: reports-*
+          merge-multiple: true
+      - name: Submit to Onyx
+        if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
+        run: bash scripts/nightly-submit.sh
+        env:
+          GNO_KEY_ARMOR: ${{ secrets.GNO_KEY_ARMOR }}
+          DOPPELGOPHER_KEY_PASSWORD: ${{ secrets.GNO_KEY_PASSWORD }}

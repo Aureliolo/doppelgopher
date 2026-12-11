@@ -29,4 +29,5 @@ echo "== jscpd"
 npx --yes jscpd@5.4.3 --config .jscpd.json
 
 bash scripts/realm.sh
+bash scripts/chain.sh
 echo "gate passed"

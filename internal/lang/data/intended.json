@@ -4,5 +4,6 @@
   {"id": "panic-nil-recover", "title": "panic(nil) recovers as nil, as in the Go 1.17 target", "link": "https://docs.gno.land/resources/go-gno-compatibility"},
   {"id": "zero-size-pointer-equality", "title": "Pointers to distinct zero-size variables are never equal", "link": "https://docs.gno.land/resources/go-gno-compatibility#pointer-equality-for-zero-sized-types"},
   {"id": "builtin-min-max", "title": "The min and max builtins are rejected, as they are after Go 1.17", "link": "https://docs.gno.land/resources/go-gno-compatibility"},
-  {"id": "shadowed-builtin-name", "title": "Shadowing a predeclared name is rejected", "link": "https://docs.gno.land/resources/go-gno-compatibility#reserved-identifiers"}
+  {"id": "shadowed-builtin-name", "title": "Shadowing a predeclared name is rejected", "link": "https://docs.gno.land/resources/go-gno-compatibility#reserved-identifiers"},
+  {"id": "math-log", "title": "Go 1.27 math.Log is wrong on subnormal inputs and Gno is right", "link": "https://docs.gno.land/resources/go-gno-compatibility"}
 ]

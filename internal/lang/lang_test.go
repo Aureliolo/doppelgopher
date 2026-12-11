@@ -192,6 +192,7 @@ func TestJudge(t *testing.T) {
 		{"interface-method-expression", verdictKnown, 5787},
 		{"rune-slice-capacity", verdictIntended, 0},
 		{"panic-nil-recover", verdictIntended, 0},
+		{"math-log", verdictIntended, 0},
 		{"append-capacity-growth", verdictNew, 0},
 		{"timeout", verdictNew, 0},
 	}

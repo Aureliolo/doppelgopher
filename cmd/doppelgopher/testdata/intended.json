@@ -1,0 +1,3 @@
+[
+  {"id": "rune-slice-capacity", "title": "String to []rune conversion gives cap equal to len", "link": "https://docs.gno.land/resources/go-gno-compatibility#builtin-types"}
+]

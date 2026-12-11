@@ -2,8 +2,9 @@ package lang
 
 import (
 	_ "embed" // the verdict lists are data files
-	"encoding/json"
 	"strings"
+
+	"github.com/Aureliolo/doppelgopher/internal/report"
 )
 
 //go:embed data/intended.json
@@ -12,25 +13,15 @@ var intendedJSON []byte
 //go:embed data/known.json
 var knownJSON []byte
 
-// entry is one line of a verdict list. Link is the compatibility doc section, Issue the gnolang/gno number.
-type entry struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Link  string `json:"link"`
-	Issue int    `json:"issue"`
-}
-
 var intended, known = mustList(intendedJSON), mustList(knownJSON)
 
-func mustList(data []byte) map[string]entry {
-	var entries []entry
-
-	err := json.Unmarshal(data, &entries)
+func mustList(data []byte) map[string]report.ListEntry {
+	entries, err := report.ParseList(data)
 	if err != nil {
 		panic("verdict list: " + err.Error())
 	}
 
-	byID := make(map[string]entry, len(entries))
+	byID := make(map[string]report.ListEntry, len(entries))
 	for _, e := range entries {
 		byID[e.ID] = e
 	}
