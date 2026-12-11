@@ -232,15 +232,15 @@ func shortCommit(run *Run) string {
 
 // codeBlock fences s with more backticks than any run inside it.
 func codeBlock(s string) string {
-	longest, cur := 0, 0
+	longest, run := 0, 0
 	for i := 0; i < len(s); i++ {
 		if s[i] == '`' {
-			cur++
-			if cur > longest {
-				longest = cur
+			run++
+			if run > longest {
+				longest = run
 			}
 		} else {
-			cur = 0
+			run = 0
 		}
 	}
 	n := 3

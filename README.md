@@ -2,13 +2,13 @@
 
 **Will your realm still deploy and work on the next Gno release?**
 
-Doppelgopher deploys your realm through the keeper of each Gno release and of `master`, runs its tests with that release, and tells you the first ref that refuses it. A second check asks why a realm breaks: it runs your calls as separate transactions and as one transaction and shows any difference.
+Doppelgopher deploys your realm through the keeper of each Gno release and of `master`, runs its tests with that release, and tells you the first ref that refuses it. A second check, `shapes`, runs your calls as separate transactions and as one transaction on the Gno version linked in `go.mod`, and shows any difference.
 
 ```
-doppelgopher releases -pkg DIR
+./doppelgopher releases -pkg DIR
 ```
 
-Output for a small realm with a local variable named `cur`:
+Output for a small realm with a local variable named `cur`, shortened to three of the five refs:
 
 ```
 gnomod.toml gno: 0.9
@@ -23,7 +23,7 @@ First break: master
 
 The name `cur` is now reserved, and `gno test` and a deploy on `master` check it. The realm deploys on every release and is refused by `master`.
 
-Evidence: of 15 public realm repositories from this hackathon, 4 deploy on every Gno release from v1.7.0 to v1.8.1 and are refused by `master`, because of a local variable named `cur`. The other 11 pass at all three refs.
+Evidence: a separate pass over 15 public realm repositories checked v1.7.0, v1.8.1 and `master`. 4 deployed at v1.7.0 and v1.8.1 and were refused by `master`, because of a local variable named `cur`. The other 11 passed at all three refs. That pass deployed each repository's own `p/` packages first. `releases` does not, so a realm that imports its own `p/` package shows as refused at every ref.
 
 ## Quick start
 
@@ -55,22 +55,11 @@ From a clone of this repository, point `releases` at the directory of your packa
 
 For each ref it builds that Gno release, deploys the package through the release's keeper (the deploy gate, as a deploy transaction does) and runs the package's `gno test` with that release. Without `-refs` it checks every ref that `scripts/gno-refs.sh` lists. It also shows the `gno` field of your `gnomod.toml`. Allow a few minutes: each ref is built from source with a private Go cache, which is deleted afterwards. `-summary` writes the same table as Markdown, for a GitHub job summary.
 
-Example, for a realm with a local variable named `cur`. This is the output of the command at the top:
-
-```
-gnomod.toml gno: 0.9
-
-ref     deploy                                                                                                                                          tests
-v1.7.0  ok                                                                                                                                              none
-v1.8.1  ok                                                                                                                                              none
-master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  none
-
-First break: master
-```
+The output looks like the example at the top, with one row for each ref.
 
 The exit code is 0 when the package works at every ref, 1 when one breaks, and 2 when the tool itself fails. The tests column says `pass`, `fail` with the first failing test, or `none`.
 
-## Why does it break: separate transactions against one transaction
+## Separate transactions against one transaction
 
 `doppelgopher shapes -pkg DIR -calls FILE` deploys the realm in DIR on one fresh local chain and runs the calls as one transaction each. It then does the same on another fresh chain with all the calls as the messages of one transaction, called by the same user, so `IsUserCall` and origin gates behave as in real use. It prints each call whose result or panic differs, and any difference in `Render("")` after the last call. Exit 0 means the shapes agree, 1 a difference, 2 a tool error.
 
@@ -166,19 +155,8 @@ Other projects cover nearby ground. Doppelgopher differs in what it points at.
 | Project | What it does | How Doppelgopher differs |
 |---|---|---|
 | gnodiff (gnolang/gno PR 6539) | Differential testing of Go against Gno | The `lang` check also compares Go and Gno. Doppelgopher runs it against every release and charts the buckets over time. |
-| Gno breaking-change ledger (gnolang/gno issue 6344) | A list of changes that break existing Gno code | `releases` tests your own package against each release and names the first ref that refuses it. |
+| Go test corpus as Gno conformance ledger (gnolang/gno issue 6344) | Runs Go's own tests as filetests to check Gno's type checker | `releases` tests your own package against each release and names the first ref that refuses it. |
 | gnoreplay (gnoverse) | Replays recorded chain transactions against a Gno build | Doppelgopher does not replay chain history. It deploys your package and runs its tests, and `shapes` runs generated or listed calls in two shapes. |
-
-## Gno bugs found
-
-Doppelgopher runs found these Gno bugs.
-
-| Title | Status |
-|---|---|
-| A nil dereference through a pointer to an unnamed struct cannot be recovered | TODO: issue link |
-| `io.ReadAll` and `append` loops cost quadratic gas, because `append` grows to cap == len | TODO: issue link |
-| Out of order keys in a `[...]T` array literal are rejected | TODO: issue link |
-| A new trigger for the unreal object panic in issue 5694 | TODO: issue link |
 
 ## Buckets and verdicts
 
