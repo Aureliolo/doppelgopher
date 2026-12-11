@@ -114,6 +114,77 @@ func TestSubmitRefusesBadShapeWhole(cur realm, t *testing.T) {
 	uassert.Equal(t, 0, refSeen.Size())
 }
 
+func TestSubmitSizeLimitsAreExact(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	tokenMsg := "gnoRef must be 1 to 64 characters of letters, digits and . _ + -"
+	goMsg := "goVersion must be at most 32 characters of letters, digits and . _ + -"
+	idMsg := "bucket id must be kebab-case, 1 to 64 characters"
+	countMsg := "bucket count must be a plain number"
+
+	Submit(cross(cur), "lang", strings.Repeat("r", 64), commit, "", 1, 5, "")
+	uassert.AbortsWithMessage(t, cur, tokenMsg, func() { Submit(cross(cur), "lang", strings.Repeat("r", 65), commit, "", 1, 5, "") })
+	Submit(cross(cur), "lang", "v1", commit, strings.Repeat("g", 32), 1, 5, "")
+	uassert.AbortsWithMessage(t, cur, goMsg, func() { Submit(cross(cur), "lang", "v1", commit, strings.Repeat("g", 33), 1, 5, "") })
+
+	Submit(cross(cur), "lang", "v1", commit, "", 1, 5, strings.Repeat("a", 64)+":1")
+	uassert.AbortsWithMessage(t, cur, idMsg, func() { Submit(cross(cur), "lang", "v1", commit, "", 1, 5, strings.Repeat("a", 65)+":1") })
+
+	// Submit with a string of exactly 16000 characters passes the length check and fails later on shape.
+	uassert.AbortsWithMessage(t, cur, "bucket must look like id:count", func() {
+		Submit(cross(cur), "lang", "v1", commit, "", 1, 5, strings.Repeat("a", 16000))
+	})
+	uassert.AbortsWithMessage(t, cur, "buckets string is too long", func() {
+		Submit(cross(cur), "lang", "v1", commit, "", 1, 5, strings.Repeat("a", 16001))
+	})
+
+	two, one := make([]string, 200), make([]string, 201)
+	for i := range one {
+		one[i] = "b" + padID(i) + ":1"
+	}
+	copy(two, one)
+	id := Submit(cross(cur), "lang", "v1", commit, "", 1, 5, strings.Join(two, ";"))
+	uassert.Equal(t, 200, runs.Get(padID(id)).(*Run).Buckets.Size())
+	uassert.AbortsWithMessage(t, cur, "too many buckets", func() {
+		Submit(cross(cur), "lang", "v1", commit, "", 1, 5, strings.Join(one, ";"))
+	})
+
+	id = Submit(cross(cur), "lang", "v1", commit, "", 1, 999999999, "a:999999999")
+	uassert.Equal(t, 999999999, runs.Get(padID(id)).(*Run).Buckets.Get("a").(int))
+	uassert.AbortsWithMessage(t, cur, countMsg, func() {
+		Submit(cross(cur), "lang", "v1", commit, "", 1, 2000000000, "a:1000000000")
+	})
+}
+
+func TestSetBucketSizeLimitsAreExact(cur realm, t *testing.T) {
+	reset()
+	deployer = alice
+	testing.SetRealm(testing.NewUserRealm(alice))
+	SetBucket(cross(cur), "a", strings.Repeat("t", 120), "new", 0, "", "", "")
+	uassert.Equal(t, 120, len(catalogue.Get("a").(*BucketInfo).Title))
+	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", strings.Repeat("t", 121), "new", 0, "", "", "") })
+	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", "T\tx", "new", 0, "", "", "") })
+
+	full, over := strings.Repeat("x", 4000), strings.Repeat("x", 4001)
+	SetBucket(cross(cur), "a", "T", "new", 0, full, full, full)
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, over, "", "") })
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, "", over, "") })
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, "", "", over) })
+	SetBucket(cross(cur), "a", "T", "new", 0, "a\n\tb", "", "")
+
+	SetBucket(cross(cur), strings.Repeat("a", 64), "T", "new", 0, "", "", "")
+	uassert.AbortsContains(t, cur, "kebab-case", func() { SetBucket(cross(cur), strings.Repeat("a", 65), "T", "new", 0, "", "", "") })
+}
+
+func TestSetBucketRefusesDeleteCharacter(cur realm, t *testing.T) {
+	reset()
+	deployer = alice
+	testing.SetRealm(testing.NewUserRealm(alice))
+	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", "T\x7f", "new", 0, "", "", "") })
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, "p\x7f", "", "") })
+	uassert.Equal(t, 0, catalogue.Size())
+}
+
 func TestSetBucketIsDeployerOnly(cur realm, t *testing.T) {
 	reset()
 	deployer = alice

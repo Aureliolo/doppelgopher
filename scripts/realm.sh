@@ -30,3 +30,13 @@ echo "== gno lint"
 "$gno" lint ./...
 echo "== gno test"
 "$gno" test -p 4 ./...
+
+# The realm derives its links from its deploy path. The same tests at another
+# path fail on any link tied to the first one. Filetests import the first path.
+echo "== gno test at a second path"
+pkg2="$work/ws/gno.land/r/g1probe/doppelgopher"
+mkdir -p "$pkg2"
+cp -r "$root/realm/." "$pkg2/"
+rm -rf "$pkg2/filetests"
+cd "$pkg2"
+"$gno" test -p 4 .
