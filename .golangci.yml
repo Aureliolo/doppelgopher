@@ -7,6 +7,7 @@ linters:
     - gomodguard # deprecated, gomodguard_v2 replaces it
     - depguard # no import allow-list is defined for this small repo
     - exhaustruct # requiring every struct field to be set adds noise
+    - exhaustruct_v5 # same reason as exhaustruct, which this version of the linter supersedes
     - gochecknoglobals # the compiled regexps and fixed sets are read-only package values
     - nlreturn # wsl_v5 already governs blank lines
     - wsl # superseded by wsl_v5
