@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -26,7 +27,8 @@ func TestRunExitCodes(t *testing.T) {
 		{"lang without a gno binary", []string{cmdLang}, 2},
 		{"lang with a bad flag", []string{cmdLang, "-nope"}, 2},
 		{"lang with a ref only", []string{cmdLang, "-gno-ref", "v1"}, 2},
-		{"persist not built", []string{"persist"}, 2},
+		{"persist without cases", []string{cmdPersist, "-cases", "0"}, 2},
+		{"persist unknown flag", []string{cmdPersist, "-nope"}, 2},
 		{"validate good", []string{cmdValidate, testdata + "valid.json"}, 0},
 		{"validate missing file", []string{cmdValidate, "nope.json"}, 1},
 		{"validate bad report", []string{cmdValidate, testdata + "bad.json"}, 1},
@@ -77,5 +79,32 @@ func TestLangWritesAReportThatValidates(t *testing.T) {
 
 	if got := run([]string{"validate", out}, &stdout, &stderr); got != 0 {
 		t.Fatalf("validate exit %d: %s", got, stderr.String())
+	}
+}
+
+const cmdPersist = "persist"
+
+//nolint:paralleltest // boots keepers, so it runs alone to keep the load down
+func TestPersistWritesReportThatValidates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.json")
+
+	var out, errOut bytes.Buffer
+
+	args := []string{cmdPersist, "-cases", "3", "-seed", "30290", "-workers", "1", "-out", path}
+
+	got := run(args, &out, &errOut)
+	if got != 0 {
+		t.Fatalf("persist exit %d (stderr %q)", got, errOut.String())
+	}
+
+	out.Reset()
+	errOut.Reset()
+
+	if got := run([]string{"validate", path}, &out, &errOut); got != 0 {
+		t.Fatalf("validate exit %d (stderr %q)", got, errOut.String())
+	}
+
+	if !strings.HasPrefix(out.String(), "ok") {
+		t.Fatalf("validate said %q", out.String())
 	}
 }

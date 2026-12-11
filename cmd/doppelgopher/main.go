@@ -35,9 +35,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "lang":
 		return langCmd(args[1:], stdout, stderr)
 	case "persist":
-		say(stderr, "not built yet")
-
-		return exitUsage
+		return runPersist(args[1:], stdout, stderr)
 	case "validate":
 		return validate(args[1:], stdout, stderr)
 	default:
