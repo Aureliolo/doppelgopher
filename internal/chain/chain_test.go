@@ -84,11 +84,11 @@ func TestSubmitCall(t *testing.T) {
 func TestCatalogueCalls(t *testing.T) {
 	t.Parallel()
 
-	intended := []chain.ListEntry{
+	intended := []report.ListEntry{
 		{ID: "map-iteration-order", Title: "listed", Link: "", Issue: 0},
 		{ID: "a-first", Title: "A", Link: "", Issue: 0},
 	}
-	known := []chain.ListEntry{{ID: "z-last", Title: "Z", Link: "", Issue: 12}}
+	known := []report.ListEntry{{ID: "z-last", Title: "Z", Link: "", Issue: 12}}
 	calls := chain.CatalogueCalls(intended, known, readValid(t))
 	ids, verdicts := make([]string, len(calls)), make([]string, len(calls))
 
@@ -114,7 +114,7 @@ func TestCatalogueCalls(t *testing.T) {
 func TestCatalogueKeepsReportExample(t *testing.T) {
 	t.Parallel()
 
-	listed := []chain.ListEntry{{ID: timeoutID, Title: "listed", Link: "", Issue: 0}}
+	listed := []report.ListEntry{{ID: timeoutID, Title: "listed", Link: "", Issue: 0}}
 
 	for _, c := range chain.CatalogueCalls(listed, nil, readValid(t)) {
 		if c.Args[0] == timeoutID && (c.Args[1] != "Case timed out" || c.Args[5] != "ok\n") {

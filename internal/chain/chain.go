@@ -2,9 +2,7 @@
 package chain
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -39,14 +37,6 @@ type Target struct {
 	GasWanted int64
 }
 
-// ListEntry is one line of the intended or known verdict list.
-type ListEntry struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Link  string `json:"link"`
-	Issue int    `json:"issue"`
-}
-
 // SubmitCall is the Submit call that stores report r. Buckets are encoded as "id:count;id:count".
 func SubmitCall(r *report.Report) Call {
 	parts := make([]string, len(r.Buckets))
@@ -61,20 +51,15 @@ func SubmitCall(r *report.Report) Call {
 }
 
 // ReadList reads a verdict list file.
-func ReadList(path string) ([]ListEntry, error) {
+func ReadList(path string) ([]report.ListEntry, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // the list path is an operator flag
 	if err != nil {
 		return nil, fmt.Errorf("read list: %w", err)
 	}
 
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-
-	var list []ListEntry
-
-	err = dec.Decode(&list)
+	list, err := report.ParseList(data)
 	if err != nil {
-		return nil, fmt.Errorf("parse list %s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 
 	return list, nil
@@ -85,7 +70,7 @@ var noExample = report.Example{Program: "", Left: "", Right: ""}
 // CatalogueCalls are the SetBucket calls for every listed bucket, then for every bucket of r
 // (which may be nil), sorted by id. A bucket of r replaces the list entry of the same id, so
 // its example is kept.
-func CatalogueCalls(intended, known []ListEntry, r *report.Report) []Call {
+func CatalogueCalls(intended, known []report.ListEntry, r *report.Report) []Call {
 	byID := map[string]Call{}
 
 	for _, e := range intended {
