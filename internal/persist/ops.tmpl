@@ -1,0 +1,147 @@
+pi.ID += $K
+ptrs = append(ptrs, &Item{ID: $K, Name: "n$K"})
+if len(ptrs) > 0 { ptrs[$I%len(ptrs)].Name += "x" }
+items["$KEY"] = &Item{ID: $K, Name: "$KEY"}
+if v, ok := items["$KEY"]; ok { items["$KEY2"] = v }
+if v, ok := items["$KEY"]; ok { v.ID += $K }
+delete(items, "$KEY")
+items["$KEY2"] = pi
+v := vals["$KEY"]; v.ID += $K; v.Tags = append(v.Tags, "t$K"); vals["$KEY"] = v
+sl1 = append(sl1, $K)
+if len(sl2) > 0 { sl2[$I%len(sl2)] = $K }
+if len(sl1) > 0 { sl1 = sl1[:len(sl1)-1] }
+if len(sl2) > 0 { sl2 = sl2[1:] }
+sl2 = append(sl2, $K)
+arr[$I%4] += $K
+*pa += $K
+pa = &arr[$I%4]
+iface = &Sq{N: $K, P: pi}
+iface = Circ{R: $K}
+if iface != nil { iface.Bump($K) }
+box.V = iface
+if box.V != nil { box.V.Bump($K) }
+box.Arr[$I%3] = $K; b2 := box; b2.Arr[0] = 99; _ = b2
+pbox.Cnt += $K; *pbv += 1
+lg = append(lg, "fn"+strconv.Itoa(fn()))
+fn = func() int { ctr += $K; return ctr }
+fn2 = mk($K)
+lg = append(lg, "fn2:"+strconv.Itoa(fn2()))
+m := nested["$KEY"]; if m == nil { m = map[string]int{}; nested["$KEY"] = m }; m["$KEY2"] += $K
+delete(nested["$KEY"], "$KEY2")
+if len(ptrs) > 0 { tree.Set("$KEY", ptrs[$I%len(ptrs)]) }
+if v := tree.Get("$KEY"); v != nil { v.(*Item).ID += $K }
+tree.Remove("$KEY")
+*pf = $K
+strct.Tags = append(strct.Tags, "$KEY")
+ptrs = append(ptrs, &strct)
+if len(ptrs) > 1 { ptrs[0], ptrs[1] = ptrs[1], ptrs[0] }
+if len(ptrs) > 0 { pi = ptrs[$I%len(ptrs)] }
+if len(row) > 0 { row[$I%len(row)] = $K }
+grid[0], grid[1] = grid[1], grid[0]
+grid = append(grid, row)
+copy(sl1, sl2)
+str += "$KEY"
+it := &Item{ID: $K, Name: "c"}; it.Next = pi; pi.Next = it
+items["$KEY"] = items["$KEY2"]
+strct = *pi
+*pi = strct
+ptrs = ptrs[:0]
+sl1 = base[:1+$I%4]
+sl2 = base[$I%3:]
+pi.Tags = append(pi.Tags, "z")
+pi.Next = pi
+if s, ok := iface.(*Sq); ok && len(ptrs) > 0 { s.P = ptrs[$I%len(ptrs)] }
+if len(ptrs) > 0 { *ppi = ptrs[$I%len(ptrs)] }
+ms["$KEY"] = append(ms["$KEY"], $K)
+if s := ms["$KEY"]; len(s) > 0 { s[0] = $K }
+ap[$I%3] = pi
+sl1 = nil
+cn.Inc()
+pcn.Inc(); *pcn += $K
+ids.Add($K)
+ids = append(ids, $K)
+emb.ID += $K
+pemb.ID += $K
+emb.Item = *pi
+emb.Tags = append(emb.Tags, "$KEY")
+ss = append(ss, Item{ID: $K, Name: "s$K"})
+ss[$I%len(ss)].ID += $K
+pss.ID += $K
+pss = &ss[$I%len(ss)]
+if len(ss) > 1 { ss = ss[:1+$I%2] }
+as[$I%3].ID += $K
+pas.ID += $K
+pas = &as[$I%3]
+as[0] = as[1]
+as[$I%3] = *pi
+bs = append(bs, 'x')
+if len(bs) > 0 { bs[$I%len(bs)] = byte('a' + $K) }
+bs2 = bs[1:3]
+bs2 = append(bs2, 'q')
+pm[pi] = "$KEY"
+delete(pm, pi)
+if len(ptrs) > 0 { pm[ptrs[$I%len(ptrs)]] = "$KEY2" }
+mk3[[2]int{$K, $I}] = "$KEY"
+delete(mk3, [2]int{1, 2})
+mst[KS{$K % 3, "$KEY"}] += $I
+fm["$KEY"] = mk($K)
+fm["$KEY"] = func() int { ctr += $K; return ctr }
+if f := fm["$KEY"]; f != nil { lg = append(lg, strconv.Itoa(f())) }
+mv = pi.Inc
+if mv != nil { lg = append(lg, "mv"+strconv.Itoa(mv($K))) }
+anyv = pi
+anyv = &strct
+anyv = box
+anyv = arr
+anyv = Cnt($K)
+anyv = &arr
+if p, ok := anyv.(*Item); ok { p.ID += $K }
+if p, ok := anyv.(*[4]int); ok { p[$I%4] += $K }
+anys = append(anys, pi)
+anys[$I%len(anys)] = &arr
+anys[$I%len(anys)] = pi
+if p, ok := anys[$I%len(anys)].(*Item); ok { p.ID += $K }
+mo["$KEY"] += $K
+delete(mo, "$KEY")
+mo["$KEY"] = $K
+ts[$I%2][$K%2] = $K
+pts = &ts[$I%2]
+pts[0] += $K
+pts2 = &ts[$I%2][$K%2]; *pts2 += 1
+ts[0], ts[1] = ts[1], ts[0]
+strs = append(strs, "$KEY")
+*pstrs += "!"
+pstrs = &strs[$I%len(strs)]
+for i := 0; i < 40; i++ { big = append(big, i+$K) }
+for i := 0; i < 30; i++ { ptrs = append(ptrs, &Item{ID: i}) }
+pc = &ctr; *pc += $K
+*pstr += "$KEY"
+for k := range items { if k == "$KEY" { delete(items, k) } }
+for i, p := range ptrs { p.ID += i }
+if nilm == nil { nilm = map[string]int{} }; nilm["$KEY"]++
+sink.PutAny(cross(cur), pi)
+sink.PutAny(cross(cur), items["$KEY"])
+sink.PutAny(cross(cur), &strct)
+sink.PutAny(cross(cur), ptrs)
+sink.PutAny(cross(cur), ss)
+sink.PutShape(cross(cur), iface)
+sink.PutShape(cross(cur), box.V)
+sink.PutIntPtr(cross(cur), pa)
+sink.PutIntPtr(cross(cur), &ctr)
+sink.PutIntPtr(cross(cur), pf)
+sink.PutIntPtr(cross(cur), &arr[$I%4])
+sink.PutSlice(cross(cur), sl1)
+sink.PutSlice(cross(cur), sl2)
+sink.PutSlice(cross(cur), row)
+sink.PutMap(cross(cur), nested["$KEY"])
+sink.PutMap(cross(cur), mo)
+sink.PutFn(cross(cur), fn)
+sink.PutFn(cross(cur), fn2)
+sink.BumpAll(cross(cur), $K)
+sink.MutSlice(cross(cur))
+sink.MutMap(cross(cur))
+sink.MutPtr(cross(cur))
+sink.CallFns(cross(cur))
+e := &Item{ID: $K, Name: "e"}; items["$KEY"] = e; pi = e; sink.PutAny(cross(cur), e)
+e := &Item{ID: $K, Name: "e"}; ptrs = append(ptrs, e); tree.Set("$KEY", e); sink.PutAny(cross(cur), e); e.ID++
+e := &Sq{N: $K, P: pi}; iface = e; box.V = e; sink.PutShape(cross(cur), e)
