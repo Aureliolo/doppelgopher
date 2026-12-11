@@ -7,6 +7,7 @@ import (
 	"go/format"
 	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -35,15 +36,17 @@ type Unit struct {
 }
 
 var (
-	placeholder    = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9]*)\}`)
-	helperName     = regexp.MustCompile(`^func (\w+)`)
-	normal, finals = parseTemplates(templatesText)
-	probes, _      = parseTemplates(probesText)
+	placeholder = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9]*)\}`)
+	helperName  = regexp.MustCompile(`^func (\w+)`)
+	all         = parseTemplates(templatesText)
+	normal      = ofKind(all, false)
+	finals      = ofKind(all, true)
+	probes      = ofKind(parseTemplates(probesText), false)
 )
 
 // parseTemplates splits the data file into checked templates and final statements.
-func parseTemplates(text string) ([]Unit, []Unit) {
-	var checked, final []Unit
+func parseTemplates(text string) []Unit {
+	var all []Unit
 
 	for line := range strings.SplitSeq(text, "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -57,17 +60,16 @@ func parseTemplates(text string) ([]Unit, []Unit) {
 			u.Top = fields[2]
 		}
 
-		if label, ok := strings.CutPrefix(u.Label, "!"); ok {
-			u.Label, u.Final = label, true
-			final = append(final, u)
-
-			continue
-		}
-
-		checked = append(checked, u)
+		u.Label, u.Final = strings.CutPrefix(u.Label, "!")
+		all = append(all, u)
 	}
 
-	return checked, final
+	return all
+}
+
+// ofKind keeps the checked templates, or the final statements.
+func ofKind(units []Unit, final bool) []Unit {
+	return slices.DeleteFunc(slices.Clone(units), func(u Unit) bool { return u.Final != final })
 }
 
 // ProbeCount is the number of single-construct probes that open every run.
@@ -128,11 +130,11 @@ func Render(units []Unit) string {
 		if u.Top != "" && !seen[u.Top] {
 			seen[u.Top] = true
 
-			tops.WriteString(u.Top + "\n\n")
+			fmt.Fprintf(&tops, "%s\n\n", u.Top)
 		}
 
 		if u.Final {
-			calls.WriteString("\t" + u.Body + "\n")
+			fmt.Fprintf(&calls, "\t%s\n", u.Body)
 		} else {
 			fmt.Fprintf(&calls, "\ttry(%q, func() string { %s })\n", u.Label, u.Body)
 		}
@@ -187,17 +189,13 @@ func neededHelpers(text string) []string {
 
 // imports returns the package clause and import block for the packages the text mentions.
 func imports(text string) string {
-	var sb strings.Builder
-
-	sb.WriteString("package main\n\nimport (\n")
+	lines := []string{"package main", "", "import ("}
 
 	for _, p := range []string{"math", "strconv", "strings", "unicode/utf8"} {
 		if strings.Contains(text, p[strings.LastIndex(p, "/")+1:]+".") {
-			sb.WriteString("\t\"" + p + "\"\n")
+			lines = append(lines, fmt.Sprintf("\t%q", p))
 		}
 	}
 
-	sb.WriteString(")\n\n")
-
-	return sb.String()
+	return strings.Join(append(lines, ")", "", ""), "\n")
 }

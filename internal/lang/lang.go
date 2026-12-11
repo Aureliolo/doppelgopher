@@ -59,7 +59,7 @@ type bucket struct {
 }
 
 // Run generates the cases, runs each under Go and Gno, buckets the differences and reduces each bucket's example.
-func Run(ctx context.Context, cfg Config) (*report.Report, error) {
+func Run(ctx context.Context, cfg *Config) (*report.Report, error) {
 	if cfg.Cases <= 0 || cfg.Workers <= 0 || cfg.Gno == "" || cfg.Ref == "" {
 		return nil, fmt.Errorf(
 			"%w: need cases and workers above 0, a gno binary and a ref",
@@ -150,12 +150,15 @@ func (r *runner) example(ctx context.Context, id string, units []Unit) report.Ex
 }
 
 // summary is the part of an output that matters: the checked lines and the panic line, else its head.
+// summary keeps the lines that name the difference. Go's "panic({0x..})" lines hold raw addresses that change per run.
 func summary(o Output) string {
 	var parts []string
 
 	for l := range strings.Lines(o.Text) {
 		l = strings.TrimRight(l, "\r\n")
-		if strings.HasPrefix(l, "@") || strings.HasPrefix(l, "panic") {
+
+		isPanic := strings.HasPrefix(l, "panic") && !strings.HasPrefix(l, "panic({")
+		if strings.HasPrefix(l, "@") || isPanic {
 			parts = append(parts, l)
 		}
 	}

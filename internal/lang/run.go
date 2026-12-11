@@ -37,7 +37,7 @@ type Outcome struct {
 
 // runner runs programs in private slot directories under one temporary root.
 type runner struct {
-	cfg       Config
+	cfg       *Config
 	root      string
 	slots     chan string
 	goVersion string
@@ -51,7 +51,7 @@ var warmUnit = Unit{
 	Body:  "return pF(1) + strings.ToUpper(\"a\") + strconv.Itoa(utf8.RuneLen('a'))",
 }
 
-func newRunner(ctx context.Context, cfg Config) (*runner, error) {
+func newRunner(ctx context.Context, cfg *Config) (*runner, error) {
 	root, err := os.MkdirTemp(cfg.TempDir, "doppelgopher-lang-")
 	if err != nil {
 		return nil, fmt.Errorf("make work dir: %w", err)

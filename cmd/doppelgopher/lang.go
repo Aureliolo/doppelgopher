@@ -58,10 +58,10 @@ func langCmd(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	return writeLangReport(cfg, out, stdout, stderr)
+	return writeLangReport(&cfg, out, stdout, stderr)
 }
 
-func writeLangReport(cfg lang.Config, out string, stdout, stderr io.Writer) int {
+func writeLangReport(cfg *lang.Config, out string, stdout, stderr io.Writer) int {
 	if cfg.Commit == "" {
 		commit, err := lang.BinaryCommit(cfg.Gno)
 		if err != nil {

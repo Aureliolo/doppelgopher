@@ -1,6 +1,7 @@
 package lang_test
 
 import (
+	"bytes"
 	"os"
 	"strings"
 	"sync"
@@ -53,7 +54,7 @@ func TestRunIsRepeatableAndBucketsWhatItFinds(t *testing.T) {
 	)
 
 	for i := range things {
-		wg.Go(func() { runs[i], errs[i] = lang.Run(t.Context(), things[i]) })
+		wg.Go(func() { runs[i], errs[i] = lang.Run(t.Context(), &things[i]) })
 	}
 
 	wg.Wait()
@@ -67,7 +68,7 @@ func TestRunIsRepeatableAndBucketsWhatItFinds(t *testing.T) {
 	a, _ := runs[0].Marshal()
 	b, _ := runs[1].Marshal()
 
-	if string(a) != string(b) {
+	if !bytes.Equal(a, b) {
 		t.Fatalf("two runs with one seed differ:\n%s\n%s", a, b)
 	}
 
