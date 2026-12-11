@@ -15,8 +15,10 @@ const (
 	okDump = "state"
 	// vmCrash is how a Go runtime panic inside the VM reads, which must not pass for the generator's own nil dereference.
 	vmCrash = "VM call panic: runtime error: invalid memory address or nil pointer dereference"
-	// seedWithFindings is a seed whose first cases land in several buckets.
+	// seedWithFindings is a seed whose first 12 cases land in a bucket, so there is an example to measure.
 	seedWithFindings = 30290
+	// maxExample is the longest example text, in bytes, that the scoreboard realm accepts.
+	maxExample = 4000
 )
 
 func okShape() shapeResult { return shapeResult{dump: [2]string{okDump, okDump}} }
@@ -129,6 +131,15 @@ func shapeCases() []classifyCase {
 	}
 }
 
+func secondFailureWorksAlone() caseResult {
+	const refused = "cannot directly modify readonly tainted object"
+
+	res := opFailedAlone("Op1: "+refused, refused)
+	res.failures = append(res.failures, opFailure{op: 4, msg: "Op2: " + refused, checked: true})
+
+	return res
+}
+
 func operationCases() []classifyCase {
 	return []classifyCase{
 		{
@@ -163,6 +174,11 @@ func operationCases() []classifyCase {
 				"cannot directly modify readonly tainted object",
 			),
 			[]string{idForeignWrite},
+		},
+		{
+			"a second failure of the same cause that works inside one transaction",
+			secondFailureWorksAlone(),
+			[]string{idForeignWrite, idOpAloneOnly},
 		},
 		{
 			"an operation that runs out of gas",
@@ -280,6 +296,23 @@ func TestUnrealObjectInsideOneCrossingCall(t *testing.T) {
 	}
 }
 
+func checkExampleSizes(t *testing.T, r *report.Report) {
+	t.Helper()
+
+	for _, b := range r.Buckets {
+		for _, text := range []string{b.Example.Program, b.Example.Left, b.Example.Right} {
+			if len(text) > maxExample {
+				t.Fatalf(
+					"bucket %s has an example of %d bytes, the cap is %d",
+					b.ID,
+					len(text),
+					maxExample,
+				)
+			}
+		}
+	}
+}
+
 //nolint:paralleltest // boots keepers, so it runs alone to keep the load down
 func TestRunReportIsValidAndIndependentOfWorkers(t *testing.T) {
 	var reports [2][]byte
@@ -287,7 +320,7 @@ func TestRunReportIsValidAndIndependentOfWorkers(t *testing.T) {
 	for i, workers := range []int{1, 2} {
 		r, err := Run(
 			Options{
-				Cases:       6,
+				Cases:       12,
 				Seed:        seedWithFindings,
 				Workers:     workers,
 				CaseTimeout: DefaultCaseTimeout,
@@ -305,6 +338,8 @@ func TestRunReportIsValidAndIndependentOfWorkers(t *testing.T) {
 			t.Fatalf("unexpected report header or no buckets: %+v", r)
 		}
 
+		checkExampleSizes(t, r)
+
 		reports[i], err = r.Marshal()
 		if err != nil {
 			t.Fatal(err)
@@ -313,6 +348,58 @@ func TestRunReportIsValidAndIndependentOfWorkers(t *testing.T) {
 
 	if !bytes.Equal(reports[0], reports[1]) {
 		t.Fatal("the same seed and cases gave different reports")
+	}
+}
+
+//nolint:paralleltest // boots keepers, so it runs alone to keep the load down
+func TestEveryFailedOperationIsReplayed(t *testing.T) {
+	p := crossingCallProgram()
+	p.ops = []string{"sl = append(sl, 1)", "panic(\"boom\")"}
+	p.sequence = []int{0, 1, 1, 0, 1}
+
+	res := execute(testChain(t), p, nil)
+	if res.deployErr != "" || len(res.failures) != 3 {
+		t.Fatalf("want three failed operations: %+v", res)
+	}
+
+	for _, f := range res.failures {
+		if !f.checked || f.alone == "" {
+			t.Fatalf("failure of position %d was not replayed: %+v", f.op, f)
+		}
+	}
+}
+
+func TestProgramTextOmitsTheEmptyReplayLine(t *testing.T) {
+	t.Parallel()
+
+	p := crossingCallProgram()
+	p.sequence = []int{0}
+
+	text := programText(p, []opFailure{{op: 0, msg: "Op0: boom"}})
+	if strings.Contains(text, "run as one transaction") {
+		t.Fatalf("empty line printed:\n%s", text)
+	}
+}
+
+func TestPruneKeepsOnlyWhatTheOperationsReach(t *testing.T) {
+	t.Parallel()
+
+	p := generate(seedWithFindings)
+	p.ops = []string{"pi.ID += 1"}
+	p.sequence = []int{0}
+
+	small, ok := pruned(p)
+	if !ok {
+		t.Fatal("the source did not parse")
+	}
+
+	text := small.source("x")
+	if len(text) > maxExample/2 || strings.Contains(text, "sink") || strings.Contains(text, "avl") {
+		t.Fatalf("not pruned (%d bytes):\n%s", len(text), text)
+	}
+
+	if !strings.Contains(text, "func op0(") || !strings.Contains(text, "pi.ID += 1") {
+		t.Fatalf("the operation is gone:\n%s", text)
 	}
 }
 

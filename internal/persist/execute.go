@@ -2,6 +2,7 @@ package persist
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -122,35 +123,48 @@ func oneScript(pkg string, ops []int) string {
 	return strings.Join(lines, "\n")
 }
 
-// replayFailures runs the first failure of each cause once more, as the last call of one transaction on a fresh
-// copy of the realm, after the operations before it that did not fail. A copy that cannot be deployed stays unchecked.
+// replayFailures runs every failed operation once more, as the last call of one transaction on a fresh copy of the
+// realm, after the operations before it that did not fail. A replay that cannot be judged stays unchecked: a copy
+// that does not deploy, or operations before the replayed one that fail in one transaction themselves.
 func replayFailures(c *chain, p program, failures []opFailure, stop *atomic.Bool) {
-	seen := map[string]bool{}
-
 	for i := range failures {
-		f := &failures[i]
-
-		id := opFailureID(f.msg)
-		if seen[id] || stopped(stop) {
-			continue
+		if stopped(stop) {
+			return
 		}
 
-		seen[id] = true
+		f := &failures[i]
+		prefix := survivors(p.sequence[:f.op], failures)
 		pkg := "td" + strconv.Itoa(i)
 
 		if deployCopy(c, p, pkg) != nil {
 			continue
 		}
 
-		ops := append(survivors(p.sequence[:f.op], failures), p.sequence[f.op])
+		_, err := c.run(oneScript(pkg, append(slices.Clone(prefix), p.sequence[f.op])))
+		if err == nil {
+			f.checked = true
 
-		_, err := c.run(oneScript(pkg, ops))
-		f.checked = true
-
-		if err != nil {
-			f.alone = firstLine(err)
+			continue
 		}
+
+		if prefixFails(c, p, prefix, "te"+strconv.Itoa(i)) {
+			continue
+		}
+
+		f.checked = true
+		f.alone = firstLine(err)
 	}
+}
+
+// prefixFails runs the operations alone in one transaction, and is true when they fail or cannot be tried.
+func prefixFails(c *chain, p program, ops []int, pkg string) bool {
+	if deployCopy(c, p, pkg) != nil {
+		return true
+	}
+
+	_, err := c.run(oneScript(pkg, ops))
+
+	return err != nil
 }
 
 func executeBatch(c *chain, sequence []int, failures []opFailure) shapeResult {

@@ -28,6 +28,7 @@ var (
 )
 
 // program is a realm of tangled package-level state, its operations and the order they run in.
+// A program without operations is a pruned one, and its skeleton is the whole realm source.
 type program struct {
 	skeleton string
 	ops      []string
@@ -74,6 +75,10 @@ const (
 
 // source is the realm text for one deployed copy of the program, named pkg.
 func (p program) source(pkg string) string {
+	if p.ops == nil {
+		return strings.ReplaceAll(p.skeleton, pkgToken, pkg)
+	}
+
 	parts := make([]string, 1, len(p.ops)*perOp+extraParts)
 	parts[0] = p.skeleton
 

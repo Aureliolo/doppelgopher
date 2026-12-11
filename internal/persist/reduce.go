@@ -2,6 +2,7 @@ package persist
 
 import (
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/Aureliolo/doppelgopher/internal/report"
@@ -78,11 +79,20 @@ type shrinker struct {
 
 // try runs q and returns it with its evidence when it still fires the bucket, or nil.
 func (s *shrinker) try(q program) *shrunk {
-	if s.trials >= maxTrials || len(q.sequence) == 0 {
+	if s.trials >= maxTrials {
 		return nil
 	}
 
 	s.trials++
+
+	return s.run(q)
+}
+
+// run is try without the limit on trials.
+func (s *shrinker) run(q program) *shrunk {
+	if len(q.sequence) == 0 {
+		return nil
+	}
 
 	c, err := newChain(s.tc)
 	if err != nil {
@@ -131,7 +141,26 @@ func shrink(tc *toolchain, p program, id string) *shrunk {
 		}
 	}
 
+	if q, ok := pruned(best.prog); ok {
+		if next := s.run(q); next != nil {
+			best = next
+		}
+	}
+
 	return best
+}
+
+// pruned is p with the realm source cut down to what its operations reach.
+func pruned(p program) (program, bool) {
+	text, err := pruneSource(p.source(pruneName))
+	if err != nil {
+		return p, false
+	}
+
+	p.skeleton = strings.ReplaceAll(text, pruneName, pkgToken)
+	p.ops = nil
+
+	return p, true
 }
 
 // compact keeps only the operations the sequence calls, renumbered in order of first use.

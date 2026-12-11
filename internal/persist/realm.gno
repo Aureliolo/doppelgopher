@@ -320,28 +320,49 @@ func Dump() string {
 	}
 	out += "big=" + strconv.Itoa(len(big)) + ":" + strconv.Itoa(sum) + " nilm=" + strconv.Itoa(len(nilm)) + ":" + strconv.Itoa(nilm["a"]) + "\n"
 	id := ""
-	id += b(pss == &ss[0]) + b(pas == &as[1]) + b(pemb == &emb.Item) + b(pcn == &cn) + b(pc == &ctr) + b(pstr == &str)
-	id += b(pts == &ts[1]) + b(pts2 == &ts[1][0]) + b(pstrs == &strs[1]) + b(anyv == any(pi)) + b(pss == &ss[len(ss)-1])
+	id += b(pss == &ss[0])
+	id += b(pas == &as[1])
+	id += b(pemb == &emb.Item)
+	id += b(pcn == &cn)
+	id += b(pc == &ctr)
+	id += b(pstr == &str)
+	id += b(pts == &ts[1])
+	id += b(pts2 == &ts[1][0])
+	id += b(pstrs == &strs[1])
+	id += b(anyv == any(pi))
+	id += b(pss == &ss[len(ss)-1])
 	if len(bs2) > 0 && len(bs) > 1 {
 		id += b(&bs2[0] == &bs[1])
 	}
 	for i := range as {
 		id += b(pas == &as[i])
 	}
-	id += b(pi == items["a"]) + b(pi == items["b"]) + b(items["a"] == items["b"]) + b(ppi == &pi) + b(*ppi == pi)
+	id += b(pi == items["a"])
+	id += b(pi == items["b"])
+	id += b(items["a"] == items["b"])
+	id += b(ppi == &pi)
+	id += b(*ppi == pi)
 	if len(ptrs) > 0 {
-		id += b(pi == ptrs[0]) + b(ptrs[0] == &strct)
+		id += b(pi == ptrs[0])
+		id += b(ptrs[0] == &strct)
 	}
 	if len(ptrs) > 1 {
-		id += b(pi == ptrs[1]) + b(ptrs[1] == &strct)
+		id += b(pi == ptrs[1])
+		id += b(ptrs[1] == &strct)
 	}
-	id += b(pf == &strct.ID) + b(pbv == &box.Cnt) + b(pbox == &box)
-	id += b(pa == &arr[0]) + b(pa == &arr[1]) + b(pa == &arr[2]) + b(pa == &arr[3])
+	id += b(pf == &strct.ID)
+	id += b(pbv == &box.Cnt)
+	id += b(pbox == &box)
+	id += b(pa == &arr[0])
+	id += b(pa == &arr[1])
+	id += b(pa == &arr[2])
+	id += b(pa == &arr[3])
 	if len(sl1) > 0 {
 		id += b(&sl1[0] == &base[0])
 	}
 	if len(sl2) > 0 {
-		id += b(&sl2[0] == &base[1]) + b(&sl2[0] == &base[2])
+		id += b(&sl2[0] == &base[1])
+		id += b(&sl2[0] == &base[2])
 	}
 	if len(sl1) > 1 && len(sl2) > 0 {
 		id += b(&sl1[1] == &sl2[0])
@@ -350,7 +371,8 @@ func Dump() string {
 		id += b(&sl1[2] == &sl2[1])
 	}
 	if sq, ok := iface.(*Sq); ok {
-		id += b(sq.P == pi) + b(sq.P == items["a"])
+		id += b(sq.P == pi)
+		id += b(sq.P == items["a"])
 	}
 	if len(grid) > 1 && len(row) > 0 && len(grid[1]) > 0 {
 		id += b(&row[0] == &grid[1][0])

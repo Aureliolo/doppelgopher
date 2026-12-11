@@ -146,9 +146,8 @@ func runCase(tc *toolchain, seed int64, stop *atomic.Bool) caseOutcome {
 // When operations failed on their own, it also lists the operations that the other two shapes ran.
 func programText(p program, failures []opFailure) string {
 	text := p.source(shapeMany) + "\n// operations, in order: " + joinInts(p.sequence) + "\n"
-	if len(failures) > 0 {
-		text += "// run as one transaction and as one crossing call: " +
-			joinInts(survivors(p.sequence, failures)) + "\n"
+	if kept := survivors(p.sequence, failures); len(kept) > 0 && len(failures) > 0 {
+		text += "// run as one transaction and as one crossing call: " + joinInts(kept) + "\n"
 	}
 
 	return text
