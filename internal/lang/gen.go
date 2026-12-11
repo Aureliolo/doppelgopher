@@ -11,13 +11,13 @@ import (
 	"strings"
 )
 
-//go:embed data/templates.txt
+//go:embed data/templates.tpl
 var templatesText string
 
-//go:embed data/probes.txt
+//go:embed data/probes.tpl
 var probesText string
 
-//go:embed data/prelude.txt
+//go:embed data/prelude.tpl
 var preludeText string
 
 const (
