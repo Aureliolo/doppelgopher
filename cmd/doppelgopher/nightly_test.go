@@ -101,15 +101,18 @@ type strategy struct {
 }
 
 type step struct {
-	Name string `yaml:"name"`
-	Run  string `yaml:"run"`
-	If   string `yaml:"if"`
+	Name string         `yaml:"name"`
+	Run  string         `yaml:"run"`
+	If   string         `yaml:"if"`
+	Uses string         `yaml:"uses"`
+	With map[string]any `yaml:"with"`
 }
 
 type job struct {
-	TimeoutMinutes int      `yaml:"timeout-minutes"` //nolint:tagliatelle // GitHub's own key
-	Strategy       strategy `yaml:"strategy"`
-	Steps          []step   `yaml:"steps"`
+	TimeoutMinutes int               `yaml:"timeout-minutes"` //nolint:tagliatelle // GitHub's own key
+	Strategy       strategy          `yaml:"strategy"`
+	Steps          []step            `yaml:"steps"`
+	Env            map[string]string `yaml:"env"`
 }
 
 type workflow struct {
@@ -162,12 +165,35 @@ func TestNightlyRuns(t *testing.T) {
 	}
 }
 
+// TestNightlyKeepsSecretsFromBuiltCode checks that code built from Gno cannot reach the key through
+// a shared Go cache, and that the key is only in the environment of the submitting step.
+func TestNightlyKeepsSecretsFromBuiltCode(t *testing.T) {
+	t.Parallel()
+
+	wf := readWorkflow(t)
+
+	for name, j := range wf.Jobs {
+		for k, v := range j.Env {
+			if strings.Contains(v, "secrets.") && !strings.Contains(v, "!= ''") {
+				t.Errorf("job %s: %s passes a secret in the job env, want it on one step", name, k)
+			}
+		}
+
+		for _, s := range j.Steps {
+			cache, isBool := s.With["cache"].(bool)
+			if strings.HasPrefix(s.Uses, "actions/setup-go") && (!isBool || cache) {
+				t.Errorf("job %s: setup-go must set cache: false", name)
+			}
+		}
+	}
+}
+
 // TestNightlySubmitNeedsKeyAndRealm checks that, without the key and the realm, nothing is sent.
 func TestNightlySubmitNeedsKeyAndRealm(t *testing.T) {
 	t.Parallel()
 
 	for _, s := range readWorkflow(t).Jobs["submit"].Steps {
-		gated := strings.Contains(s.If, "GNO_KEY_ARMOR") && strings.Contains(s.If, "GNO_REALM")
+		gated := strings.Contains(s.If, "HAS_KEY") && strings.Contains(s.If, "GNO_REALM")
 		if strings.Contains(s.Run, "submit") && !gated {
 			t.Errorf("step %q submits without checking the key and the realm", s.Name)
 		}

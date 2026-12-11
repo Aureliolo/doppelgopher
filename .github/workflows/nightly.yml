@@ -34,6 +34,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache: false
       - run: echo "SEED=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
       - name: Fetch Gno at the listed commit
         run: |
@@ -63,22 +64,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      GNO_KEY_ARMOR: ${{ secrets.GNO_KEY_ARMOR }}
+      HAS_KEY: ${{ secrets.GNO_KEY_ARMOR != '' }}
       GNO_REALM: ${{ vars.GNO_REALM }}
-      DOPPELGOPHER_KEY_PASSWORD: ${{ secrets.GNO_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v6
-        if: ${{ env.GNO_KEY_ARMOR != '' && env.GNO_REALM != '' }}
+        if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
       - uses: actions/setup-go@v6
-        if: ${{ env.GNO_KEY_ARMOR != '' && env.GNO_REALM != '' }}
+        if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
         with:
           go-version-file: go.mod
+          cache: false
       - uses: actions/download-artifact@v8
-        if: ${{ env.GNO_KEY_ARMOR != '' && env.GNO_REALM != '' }}
+        if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
         with:
           path: reports
           pattern: reports-*
           merge-multiple: true
       - name: Submit to Onyx
-        if: ${{ env.GNO_KEY_ARMOR != '' && env.GNO_REALM != '' }}
+        if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
         run: bash scripts/nightly-submit.sh
+        env:
+          GNO_KEY_ARMOR: ${{ secrets.GNO_KEY_ARMOR }}
+          DOPPELGOPHER_KEY_PASSWORD: ${{ secrets.GNO_KEY_PASSWORD }}
