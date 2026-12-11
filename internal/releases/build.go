@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/gnolang/gno/gnovm/pkg/gnomod"
 )
 
 const (
@@ -20,7 +23,11 @@ const (
 	fileMode   = 0o600
 )
 
-var failedTest = regexp.MustCompile(`(?m)^\s*--- FAIL: (\S+)`)
+var (
+	failedTest = regexp.MustCompile(`(?m)^\s*--- FAIL: (\S+)`)
+	// toolFault marks gno output that says the tool failed, not the package's tests.
+	toolFault = regexp.MustCompile(`get rpc url|(?m)^panic:|\[setup failed\]`)
+)
 
 // Builder checks a package at each ref. For a ref it builds this repository's own binary against that Gno release,
 // which deploys the package through the release's keeper, and the release's gno CLI, which runs its tests.
@@ -44,7 +51,7 @@ type build struct {
 }
 
 type tools struct {
-	doppelgopher, gno, gnoRoot, gnoHome string
+	doppelgopher, gno, gnoRoot string
 }
 
 // Check deploys the package in pkg at ref and runs its tests there.
@@ -61,7 +68,7 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 		return Result{}, err
 	}
 
-	err = test(t, pkg, &res)
+	err = b.test(t, pkg, &res)
 
 	return res, err
 }
@@ -129,7 +136,6 @@ func (b *Builder) buildOnce(ref Ref) (tools, error) {
 	t := tools{
 		doppelgopher: filepath.Join(dir, "dg"+exe()),
 		gno:          filepath.Join(dir, "gno"+exe()),
-		gnoHome:      filepath.Join(b.Work, "gnohome"),
 	}
 
 	steps := [][]string{
@@ -184,23 +190,72 @@ func deploy(t tools, pkg string) (string, error) {
 	return "", fmt.Errorf("deploy: %w\n%s", err, stderr.String())
 }
 
-// test runs the package's tests with the ref's gno and records the outcome and the first failure in res.
-func test(t tools, pkg string, res *Result) error {
-	files, err := filepath.Glob(filepath.Join(pkg, "*_test.gno"))
-	if err != nil {
-		return fmt.Errorf("find tests: %w", err)
+// hasTests reports whether the package has tests or filetests.
+func hasTests(pkg string) (bool, error) {
+	for _, pattern := range []string{"*_test.gno", "*_filetest.gno"} {
+		files, err := filepath.Glob(filepath.Join(pkg, pattern))
+		if err != nil {
+			return false, fmt.Errorf("find tests: %w", err)
+		}
+
+		if len(files) > 0 {
+			return true, nil
+		}
 	}
 
+	return false, nil
+}
+
+// workspace copies the package next to the ref's own examples under ws and returns the package's directory.
+// gno resolves gno.land imports only inside a workspace.
+func workspace(t tools, pkg, ws string) (string, error) {
+	mod, err := gnomod.ParseDir(pkg)
+	if err != nil {
+		return "", fmt.Errorf("read gnomod.toml: %w", err)
+	}
+
+	root := filepath.Join(ws, "src")
+	dir := filepath.Join(root, filepath.FromSlash(mod.Module))
+	examples := filepath.Join(t.gnoRoot, "examples", "gno.land", "p")
+
+	err = errors.Join(
+		os.MkdirAll(root, dirMode),
+		os.WriteFile(filepath.Join(root, "gnowork.toml"), nil, fileMode),
+		copyTree(examples, filepath.Join(root, "gno.land", "p")),
+		copyTree(pkg, dir),
+	)
+	if err != nil {
+		return "", fmt.Errorf("make workspace: %w", err)
+	}
+
+	return dir, nil
+}
+
+// test runs the package's tests and filetests with the ref's gno and records the outcome and the first failure in res.
+func (b *Builder) test(t tools, pkg string, res *Result) error {
 	res.Tests = TestsNone
 
-	if len(files) == 0 {
-		return nil
+	found, err := hasTests(pkg)
+	if err != nil || !found {
+		return err
+	}
+
+	ws, err := os.MkdirTemp(b.Work, "ws-")
+	if err != nil {
+		return fmt.Errorf("make workspace: %w", err)
+	}
+
+	defer func() { _ = os.RemoveAll(ws) }()
+
+	dir, err := workspace(t, pkg, ws)
+	if err != nil {
+		return err
 	}
 
 	cmd := exec.Command(t.gno, "test", "-v", ".") //nolint:gosec,noctx // a binary built above
-	cmd.Dir = pkg
+	cmd.Dir = dir
 
-	cmd.Env = append(os.Environ(), "GNOROOT="+t.gnoRoot, "GNOHOME="+t.gnoHome)
+	cmd.Env = append(os.Environ(), "GNOROOT="+t.gnoRoot, "GNOHOME="+filepath.Join(ws, "home"))
 
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -212,6 +267,10 @@ func test(t tools, pkg string, res *Result) error {
 	exitErr := &exec.ExitError{}
 	if !errors.As(err, &exitErr) {
 		return fmt.Errorf("gno test: %w", err)
+	}
+
+	if toolFault.Match(out) {
+		return fmt.Errorf("gno test: %w\n%s", err, out)
 	}
 
 	res.Tests = TestsFail
@@ -234,4 +293,34 @@ func firstReason(out string) string {
 	}
 
 	return "no output"
+}
+
+func copyTree(from, to string) error {
+	err := filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		rel, err := filepath.Rel(from, path)
+		if err != nil {
+			return err //nolint:wrapcheck // wrapped below
+		}
+
+		target := filepath.Join(to, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, dirMode)
+		}
+
+		data, err := os.ReadFile(path) //nolint:gosec // a package directory or the ref's examples
+		if err != nil {
+			return err //nolint:wrapcheck // wrapped below
+		}
+
+		return os.WriteFile(target, data, fileMode) //nolint:gosec // under the scratch directory
+	})
+	if err != nil {
+		return fmt.Errorf("copy %s: %w", from, err)
+	}
+
+	return nil
 }

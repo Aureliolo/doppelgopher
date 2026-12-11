@@ -6,9 +6,21 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Aureliolo/doppelgopher/internal/releases"
 )
 
 const curRealm = "package probe\n\nfunc Total() int {\n\tcur := 0\n\tcur++\n\n\treturn cur\n}\n"
+
+func TestMasterIsCheckedLast(t *testing.T) {
+	t.Parallel()
+
+	got := masterLast([]releases.Ref{{Name: refMaster}, {Name: "v1.7.0"}, {Name: "v1.8.1"}})
+
+	if got[0].Name != "v1.7.0" || got[1].Name != "v1.8.1" || got[2].Name != refMaster {
+		t.Fatalf("order %+v", got)
+	}
+}
 
 func TestReleasesNeedsAPackage(t *testing.T) {
 	t.Parallel()

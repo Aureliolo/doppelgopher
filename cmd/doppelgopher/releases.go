@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Aureliolo/doppelgopher/internal/persist"
@@ -165,5 +167,21 @@ func refsFor(refList, src string) ([]releases.Ref, error) {
 		refs[i] = releases.Ref{Name: r.Ref, Version: r.Commit}
 	}
 
-	return refs, nil
+	return masterLast(refs), nil
+}
+
+func isMaster(r releases.Ref) int {
+	if r.Name == "master" {
+		return 1
+	}
+
+	return 0
+}
+
+// masterLast moves master after the tagged releases, so that the first break is the oldest ref that breaks.
+// gno-refs.sh sorts by name, which puts master first.
+func masterLast(refs []releases.Ref) []releases.Ref {
+	return slices.SortedStableFunc(slices.Values(refs), func(a, b releases.Ref) int {
+		return cmp.Compare(isMaster(a), isMaster(b))
+	})
 }
