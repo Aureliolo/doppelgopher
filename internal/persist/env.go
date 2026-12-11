@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	modFile      = "gnomod.toml"
 	chainID      = "test-chain-id"
 	chainHeight  = 42
 	callerFunds  = 2_000_000_000_000
@@ -215,21 +216,21 @@ func (c *chain) deploy(path string, files []*std.MemFile) error {
 
 func (c *chain) deployRealm(path, source string) error {
 	return c.deploy(path, []*std.MemFile{
-		{Name: "gnomod.toml", Body: gnolang.GenGnoModLatest(path)},
+		{Name: modFile, Body: gnolang.GenGnoModLatest(path)},
 		{Name: "realm.gno", Body: source},
 	})
 }
 
-func (c *chain) call(path, fn string) (string, error) {
+func (c *chain) call(path, fn string, args ...string) (string, error) {
 	return c.tx(func(ctx sdk.Context) (string, error) {
-		return c.keeper.Call(ctx, vm.NewMsgCall(c.caller, nil, path, fn, nil))
+		return c.keeper.Call(ctx, vm.NewMsgCall(c.caller, nil, path, fn, args))
 	})
 }
 
 func (c *chain) run(source string) (string, error) {
 	return c.tx(func(ctx sdk.Context) (string, error) {
 		return c.keeper.Run(ctx, vm.NewMsgRun(c.caller, nil, []*std.MemFile{
-			{Name: "gnomod.toml", Body: gnolang.GenGnoModLatest("gno.land/r/run")},
+			{Name: modFile, Body: gnolang.GenGnoModLatest("gno.land/r/run")},
 			{Name: "script.gno", Body: source},
 		}))
 	})
