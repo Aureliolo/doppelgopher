@@ -111,7 +111,7 @@ func readValid(t *testing.T) *report.Report {
 func newTarget(gnokey, home string) *chain.Target {
 	return &chain.Target{
 		Gnokey:    gnokey,
-		Realm:     "gno.land/r/x/scoreboard",
+		Realm:     "gno.land/r/x/doppelgopher",
 		Remote:    "rpc:1",
 		ChainID:   "dev",
 		Key:       "k",
@@ -183,7 +183,7 @@ func TestArgvAndShell(t *testing.T) {
 	got := chain.Shell(
 		newTarget("gnokey", "").Argv(chain.Call{Func: "F", Args: []string{"", "it's"}}),
 	)
-	want := "'gnokey' 'maketx' 'call' '-pkgpath' 'gno.land/r/x/scoreboard' '-func' 'F' '-args' '' " +
+	want := "'gnokey' 'maketx' 'call' '-pkgpath' 'gno.land/r/x/doppelgopher' '-func' 'F' '-args' '' " +
 		"'-args' 'it'\\''s' '-gas-fee' '1ugnot' '-gas-wanted' '5' '-broadcast' '-chainid' 'dev' " +
 		"'-remote' 'rpc:1' '-insecure-password-stdin' 'k'"
 

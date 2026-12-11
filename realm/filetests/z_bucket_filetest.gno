@@ -5,7 +5,7 @@ package main
 import (
 	"testing"
 
-	"gno.land/r/doppelgopher/scoreboard"
+	"gno.land/r/doppelgopher/doppelgopher"
 )
 
 func main(cur realm) {
@@ -13,13 +13,13 @@ func main(cur realm) {
 	// every run below comes from an unofficial runner. Official pages are in render_test.gno.
 	bob := address("g1u7y667z64x2h7vc6fmpcprgey4ck233jaww9zq")
 	testing.SetRealm(testing.NewUserRealm(bob))
-	scoreboard.Submit(cross(cur), "lang", "v1.8.1", "1111111111111111111111111111111111111111", "go1.27.4", 4, 100, "slice-cap:99")
-	scoreboard.Submit(cross(cur), "persist", "v1.8.1", "1111111111111111111111111111111111111111", "", 5, 50, "")
+	doppelgopher.Submit(cross(cur), "lang", "v1.8.1", "1111111111111111111111111111111111111111", "go1.27.4", 4, 100, "slice-cap:99")
+	doppelgopher.Submit(cross(cur), "persist", "v1.8.1", "1111111111111111111111111111111111111111", "", 5, 50, "")
 
-	println(scoreboard.Render("bucket/slice-cap"))
+	println(doppelgopher.Render("bucket/slice-cap"))
 }
 
 // Output:
 // # Not found
 //
-// [Back to the scoreboard](/r/doppelgopher/scoreboard)
+// [Back to the scoreboard](/r/doppelgopher/doppelgopher)

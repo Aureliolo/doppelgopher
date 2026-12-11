@@ -25,7 +25,7 @@ func realmFlags(realm, remote, key string) []string {
 }
 
 func dryFlags() []string {
-	return realmFlags("gno.land/r/x/scoreboard", "rpc:1", "k")
+	return realmFlags("gno.land/r/x/doppelgopher", "rpc:1", "k")
 }
 
 func listFlags() []string {
