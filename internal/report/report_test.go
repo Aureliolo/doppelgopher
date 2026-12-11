@@ -3,8 +3,11 @@ package report_test
 import (
 	"bytes"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Aureliolo/doppelgopher/internal/report"
 )
@@ -184,5 +187,55 @@ func TestReadRejectsUnknownField(t *testing.T) {
 	_, err := report.Read([]byte(`{"tool":"doppelgopher","extra":1}`))
 	if err == nil {
 		t.Fatal("want error for unknown field")
+	}
+}
+
+func TestCapCutsLongTextAtARuneBoundaryWithMarker(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("é", 6500)
+	if len(long) < 13000 {
+		t.Fatal("fixture is too short")
+	}
+
+	got := report.Cap(long)
+	if len(got) > report.MaxExample || !utf8.ValidString(got) || !strings.HasSuffix(got, "[cut]") {
+		t.Fatalf("got %d bytes, valid %v", len(got), utf8.ValidString(got))
+	}
+
+	short := strings.Repeat("a", report.MaxExample)
+	if report.Cap(short) != short {
+		t.Fatal("a text at the cap was changed")
+	}
+}
+
+func TestCappedExampleValidates(t *testing.T) {
+	t.Parallel()
+
+	r := valid(t)
+	big := strings.Repeat("x", 13000)
+	r.Buckets[0].Example = report.Example{Program: big, Left: big, Right: big}
+
+	if len(r.Validate()) == 0 {
+		t.Fatal("an over-long example validated")
+	}
+
+	r.Buckets[0].Example = r.Buckets[0].Example.Capped()
+	if p := r.Validate(); p != nil {
+		t.Fatalf("capped example has problems: %v", p)
+	}
+}
+
+func TestMaxExampleMatchesRealm(t *testing.T) {
+	t.Parallel()
+
+	src, err := os.ReadFile("../../realm/validate.gno")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m := regexp.MustCompile(`maxExample\s*=\s*(\d+)`).FindSubmatch(src)
+	if len(m) != 2 || string(m[1]) != strconv.Itoa(report.MaxExample) {
+		t.Fatalf("realm cap %q, report cap %d", m, report.MaxExample)
 	}
 }

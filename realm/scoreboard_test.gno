@@ -134,6 +134,16 @@ func TestSetBucketIsDeployerOnly(cur realm, t *testing.T) {
 	uassert.Equal(t, "right", info.Right)
 }
 
+func TestSetBucketAcceptsExampleAtTheCap(cur realm, t *testing.T) {
+	reset()
+	deployer = alice
+	testing.SetRealm(testing.NewUserRealm(alice))
+	full := strings.Repeat("x", 4000)
+	SetBucket(cross(cur), "a", "T", "new", 0, full, full, full)
+	info := catalogue.Get("a").(*BucketInfo)
+	uassert.Equal(t, 4000, len(info.Right))
+}
+
 func TestSetBucketRefusesBadShape(cur realm, t *testing.T) {
 	reset()
 	deployer = alice

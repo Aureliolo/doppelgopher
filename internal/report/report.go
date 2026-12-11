@@ -299,5 +299,14 @@ func (b *Bucket) validate(i int, prev *Bucket, cases int) []string {
 		add("bucket %q: issue must not be negative, got %d", b.ID, b.Issue)
 	}
 
+	for _, text := range []string{b.Example.Program, b.Example.Left, b.Example.Right} {
+		if len(text) > MaxExample {
+			add(
+				"bucket %q: an example text is %d bytes, over the cap of %d",
+				b.ID, len(text), MaxExample,
+			)
+		}
+	}
+
 	return p
 }

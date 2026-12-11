@@ -98,7 +98,7 @@ func Run(ctx context.Context, cfg *Config) (*report.Report, error) {
 			Verdict: j.Verdict,
 			Issue:   j.Issue,
 			Title:   j.Title,
-			Example: examples[i],
+			Example: examples[i].Capped(),
 		}
 	}
 
