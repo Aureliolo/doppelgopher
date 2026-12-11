@@ -27,6 +27,11 @@ func testRunner(t *testing.T, gno string) *runner {
 }
 
 func TestBuiltProgramIgnoresCallerGODEBUG(t *testing.T) {
+	gno := os.Getenv("DOPPELGOPHER_GNO")
+	if gno == "" {
+		t.Skip("DOPPELGOPHER_GNO is not set, run: eval \"$(bash scripts/gno.sh)\"")
+	}
+
 	t.Setenv("GODEBUG", "panicnil=1")
 
 	const src = `package main
@@ -37,7 +42,7 @@ func main() {
 }
 `
 
-	r := testRunner(t, "unused")
+	r := testRunner(t, gno)
 	dir := <-r.slots
 
 	out, built := r.runGo(t.Context(), dir, src, time.Minute)

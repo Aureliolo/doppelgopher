@@ -51,6 +51,8 @@ var warmUnit = Unit{
 	Body:  "return pF(1) + strings.ToUpper(\"a\") + strconv.Itoa(utf8.RuneLen('a'))",
 }
 
+const warmWant = "@warm-up: 3ff0000000000000 A1\n"
+
 func newRunner(ctx context.Context, cfg *Config) (*runner, error) {
 	root, err := os.MkdirTemp(cfg.TempDir, "doppelgopher-lang-")
 	if err != nil {
@@ -101,9 +103,17 @@ func (r *runner) warmUp(ctx context.Context) error {
 	dir := <-r.slots
 	defer func() { r.slots <- dir }()
 
-	out, built := r.runGo(ctx, dir, Render([]Unit{warmUnit}), warmupLimit)
-	if !built || out.Failed {
-		return fmt.Errorf("%w: warm-up program: %s", errToolchain, out.Text)
+	src := Render([]Unit{warmUnit})
+
+	out, built := r.runGo(ctx, dir, src, warmupLimit)
+	if !built || out.Failed || out.Text != warmWant {
+		return fmt.Errorf("%w: go warm-up program printed %q", errToolchain, out.Text)
+	}
+
+	// A broken GNOROOT or gno path would otherwise turn every case into a bogus finding.
+	gnoOut := r.runGno(ctx, dir, src)
+	if gnoOut.Failed || gnoOut.Text != warmWant {
+		return fmt.Errorf("%w: gno warm-up program printed %q", errToolchain, gnoOut.Text)
 	}
 
 	return nil
