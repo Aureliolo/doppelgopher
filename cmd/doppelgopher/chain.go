@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"time"
 
 	"github.com/Aureliolo/doppelgopher/internal/chain"
 	"github.com/Aureliolo/doppelgopher/internal/report"
@@ -17,7 +19,7 @@ var errInvalidReport = errors.New("invalid report")
 
 const (
 	passwordEnv     = "DOPPELGOPHER_KEY_PASSWORD" //nolint:gosec // the variable's name, not a secret
-	defaultGasFee   = "1000000ugnot"
+	fallbackGasFee  = "1000000ugnot"
 	defaultGas      = 100_000_000
 	defaultIntended = "internal/lang/data/intended.json"
 	defaultKnown    = "internal/lang/data/known.json"
@@ -27,7 +29,12 @@ const (
 type chainFlags struct {
 	target chain.Target
 	dry    bool
+	// stored, when set, tells whether a retried call has already landed.
+	stored func(context.Context) (bool, error)
 }
+
+// retryWaits are the pauses before the repeats of a call that failed on a transient RPC error.
+var retryWaits = []time.Duration{20 * time.Second, 60 * time.Second, 60 * time.Second}
 
 func newChainFlags(name string, stderr io.Writer) (*flag.FlagSet, *chainFlags) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
@@ -42,7 +49,8 @@ func newChainFlags(name string, stderr io.Writer) (*flag.FlagSet, *chainFlags) {
 	fs.StringVar(&t.Key, "key", "", "name of the key in the gnokey keybase (required)")
 	fs.StringVar(&t.Home, "home", "", "gnokey home directory (default: gnokey's own)")
 	fs.StringVar(&t.Gnokey, "gnokey", "gnokey", "gnokey binary")
-	fs.StringVar(&t.GasFee, "gas-fee", defaultGasFee, "gas fee for each transaction")
+	fs.StringVar(&t.GasFee, "gas-fee", "",
+		"gas fee for each transaction (default: twice the chain's minimum)")
 	fs.Int64Var(&t.GasWanted, "gas-wanted", defaultGas, "gas limit for each transaction")
 	fs.BoolVar(&c.dry, "dry", false, "print the gnokey commands and send nothing")
 
@@ -60,6 +68,12 @@ func (c *chainFlags) dispatch(calls []chain.Call, labels []string, stdout, stder
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
+	if c.dry {
+		c.target.GasFee = cmp.Or(c.target.GasFee, fallbackGasFee)
+	} else {
+		c.target.ResolveFee(ctx, fallbackGasFee)
+	}
+
 	for i, call := range calls {
 		if c.dry {
 			say(stdout, chain.Shell(c.target.Argv(call)))
@@ -67,11 +81,15 @@ func (c *chainFlags) dispatch(calls []chain.Call, labels []string, stdout, stder
 			continue
 		}
 
-		hash, err := c.target.Send(ctx, call, os.Getenv(passwordEnv))
+		hash, err := c.target.SendRetrying(ctx, call, os.Getenv(passwordEnv), retryWaits, c.stored)
 		if err != nil {
 			say(stderr, err.Error())
 
 			return exitFound
+		}
+
+		if hash == "" {
+			hash = "already stored"
 		}
 
 		say(stdout, labels[i]+hash)
@@ -101,6 +119,8 @@ func submitCmd(args []string, stdout, stderr io.Writer) int {
 
 		return exitFound
 	}
+
+	c.stored = func(ctx context.Context) (bool, error) { return c.target.Stored(ctx, r) }
 
 	return c.dispatch([]chain.Call{chain.SubmitCall(r)}, []string{""}, stdout, stderr)
 }

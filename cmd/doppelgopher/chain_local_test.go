@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Aureliolo/doppelgopher/internal/chain"
 	"github.com/Aureliolo/doppelgopher/internal/report"
 )
 
@@ -214,7 +216,7 @@ func (lc *localChain) deploy() string {
 			"-pkgdir",
 			"../../realm",
 			"-gas-fee",
-			defaultGasFee,
+			fallbackGasFee,
 			"-gas-wanted",
 			"100000000",
 			"-broadcast",
@@ -247,6 +249,14 @@ func TestLocalChain(t *testing.T) {
 	realm := lc.deploy()
 
 	t.Setenv(passwordEnv, localPassword)
+
+	// The node's minimum is 1ugnot per 1000 gas, so 100M gas costs 100000ugnot and the fee is twice that.
+	tgt := chain.Target{Gnokey: lc.gnokey, Remote: lc.rpc, GasWanted: 100_000_000}
+	tgt.ResolveFee(context.Background(), "FALLBACK")
+
+	if tgt.GasFee != "200000ugnot" {
+		t.Fatalf("fee resolved from the node is %q, want 200000ugnot", tgt.GasFee)
+	}
 
 	var out, errOut bytes.Buffer
 
