@@ -8,7 +8,7 @@ Doppelgopher deploys your realm through the keeper of each Gno release and of `m
 ./doppelgopher releases -pkg DIR
 ```
 
-Output for a small realm with a local variable named `cur`, shortened to three of the five refs:
+Output for `examples/cur`, a small realm with a local variable named `cur`, shortened to three of the five refs:
 
 ```
 gnomod.toml gno: 0.9
@@ -23,27 +23,33 @@ First break: master
 
 The name `cur` is now reserved, and `gno test` and a deploy on `master` check it. The realm deploys on every release and is refused by `master`.
 
-Evidence: a separate pass over 15 public realm repositories checked v1.7.0, v1.8.1 and `master`. 4 deployed at v1.7.0 and v1.8.1 and were refused by `master`, because of a local variable named `cur`. The other 11 passed at all three refs. That pass deployed each repository's own `p/` packages first. `releases` does not, so a realm that imports its own `p/` package shows as refused at every ref.
+Evidence: a separate pass over 15 public realm repositories checked v1.7.0, v1.8.1 and `master`. 4 deployed at v1.7.0 and v1.8.1 and were refused by `master`, because of a local variable named `cur`. The other 11 passed at all three refs. The mechanism is checkable here: `examples/cur` is a small realm with a local variable named `cur`, and the Quick start below runs it. That pass deployed each repository's own `p/` packages first. `releases` does not, so a realm that imports its own `p/` package shows as refused at every ref.
 
 ## Quick start
 
-You need Linux or macOS, `git`, `bash`, and Go 1.27 or newer. The first run needs network access, to fetch Go modules and to clone Gno v1.8.1. Allow a few minutes, mostly for building Gno.
+You need Linux or macOS, `git`, `bash`, and Go 1.27 or newer. The first run needs network access, to fetch Go modules and to clone each Gno ref. Allow a few minutes, mostly for building Gno.
 
 ```
 git clone https://github.com/Aureliolo/doppelgopher.git
 cd doppelgopher
 go build -o doppelgopher ./cmd/doppelgopher
-eval "$(bash scripts/gno.sh)"
-./doppelgopher lang -gno "$DOPPELGOPHER_GNO" -gnoroot "$DOPPELGOPHER_GNOROOT" \
-  -gno-ref "$DOPPELGOPHER_GNO_REF" -cases 40 -seed 1 -out lang.json
-./doppelgopher persist -cases 12 -seed 2 -out persist.json
-./doppelgopher validate lang.json
-./doppelgopher validate persist.json
+./doppelgopher releases -pkg examples/cur -refs v1.7.0,v1.8.1,master
 ```
 
-`scripts/gno.sh` clones Gno v1.8.1 into `.cache` in the repo, checks its commit and builds the `gno` binary. It prints the three `export` lines that the `eval` runs. A git warning that the tag "is not a commit" is harmless. Nothing is installed globally.
+`examples/cur` is a realm with a local variable named `cur`. This is the real output, and the exit code is 1:
 
-Each check prints `wrote lang.json` (`persist` prints nothing), and `validate` prints `ok` for each report. With these seeds you get 9 buckets from `lang.json` and 1 from `persist.json`. The output depends on the Go version too, so a different Go release can change the `lang` buckets.
+```
+gnomod.toml gno: 0.9
+
+ref     deploy                                                                                                                                          tests
+v1.7.0  ok                                                                                                                                              none
+v1.8.1  ok                                                                                                                                              none
+master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  none
+
+First break: master
+```
+
+Point `-pkg` at your own realm to check it the same way. Nothing is installed globally. Without `-refs`, every ref that `scripts/gno-refs.sh` lists is checked.
 
 ## Across Gno releases
 
@@ -78,6 +84,21 @@ The realm is deployed at `gno.land/r/<package name>`. It can import the standard
 ## Engine checks: Go against Gno, and persist
 
 These two checks run behind the scoreboard. They test Gno itself, not your realm.
+
+To run them, build the `doppelgopher` binary as in the Quick start, then:
+
+```
+eval "$(bash scripts/gno.sh)"
+./doppelgopher lang -gno "$DOPPELGOPHER_GNO" -gnoroot "$DOPPELGOPHER_GNOROOT" \
+  -gno-ref "$DOPPELGOPHER_GNO_REF" -cases 40 -seed 1 -out lang.json
+./doppelgopher persist -cases 12 -seed 2 -out persist.json
+./doppelgopher validate lang.json
+./doppelgopher validate persist.json
+```
+
+`scripts/gno.sh` clones Gno v1.8.1 into `.cache` in the repo, checks its commit and builds the `gno` binary. It prints the three `export` lines that the `eval` runs. A git warning that the tag "is not a commit" is harmless.
+
+Each check prints `wrote lang.json` (`persist` prints nothing), and `validate` prints `ok` for each report. With these seeds you get 9 buckets from `lang.json` and 1 from `persist.json`. The output depends on the Go version too, so a different Go release can change the `lang` buckets.
 
 **lang** (Go against Gno) generates random Go programs that are valid in both languages. It builds and runs each one with real Go and with `gno run`, and compares the output, the panic text and the exit status. Cases 0 to 5 are six fixed hand-written probes, one construct each, and they count in `cases` like any other.
 
@@ -168,6 +189,8 @@ Each bucket gets one verdict:
 - `known`: a Gno issue is open for it. The entry holds the issue number.
 - `new`: the id is on neither list. This is what a developer should look at.
 
+The scoreboard uses the same three words. It adds one more, `uncatalogued`, for a bucket that has no catalogue entry yet. The nightly run catalogues the buckets of each report, so a bucket shows as `uncatalogued` only until the first nightly run after it first appears.
+
 ## Adding a known or intended difference
 
 For `lang`, edit one of two files and add one entry with the bucket id and a title.
@@ -175,7 +198,7 @@ For `lang`, edit one of two files and add one entry with the bucket id and a tit
 - `internal/lang/data/intended.json`: `{"id": "...", "title": "...", "link": "..."}`, with a link to Gno's compatibility documentation.
 - `internal/lang/data/known.json`: `{"id": "...", "title": "...", "issue": 1234}`, with the number of the issue in gnolang/gno.
 
-The lists are embedded in the binary, so rebuild after a change. For `persist`, the two lists are the `intended` and `known` variables in `internal/persist/classify.go`, and each bucket id needs a line in `titles` there.
+The lists are embedded in the binary, so rebuild after a change. For `persist`, the two lists are the `intended` and `known` variables in `internal/persist/classify.go`, and each bucket id needs a line in `titles` there. A `persist` bucket with a verdict of its own also needs the same entry in the JSON files above, which the `catalogue` command reads. A test checks that.
 
 ## The gate
 

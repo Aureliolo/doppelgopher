@@ -20,5 +20,9 @@ for report in "$root"/reports/*.json; do
 	"$work/bin/doppelgopher" submit -report "$report" -realm "$GNO_REALM" \
 		-remote https://rpc.onyx.testnets.gno.land:443 -chainid onyx-1 -key nightly \
 		-home "$work/keys" -gnokey "$work/bin/gnokey" || status=1
+	# Without this the realm shows every bucket that is on neither list as uncatalogued.
+	"$work/bin/doppelgopher" catalogue -report "$report" -realm "$GNO_REALM" \
+		-remote https://rpc.onyx.testnets.gno.land:443 -chainid onyx-1 -key nightly \
+		-home "$work/keys" -gnokey "$work/bin/gnokey" || status=1
 done
 exit "$status"
