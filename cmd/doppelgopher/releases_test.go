@@ -10,12 +10,18 @@ import (
 	"github.com/Aureliolo/doppelgopher/internal/releases"
 )
 
+const (
+	cmdReleases = "releases"
+	flagPkg     = "-pkg"
+	refV181     = "v1.8.1"
+)
+
 const curRealm = "package probe\n\nfunc Total() int {\n\tcur := 0\n\tcur++\n\n\treturn cur\n}\n"
 
 func TestMasterIsCheckedLast(t *testing.T) {
 	t.Parallel()
 
-	got := masterLast([]releases.Ref{{Name: refMaster}, {Name: "v1.7.0"}, {Name: "v1.8.1"}})
+	got := masterLast([]releases.Ref{{Name: refMaster}, {Name: "v1.7.0"}, {Name: refV181}})
 
 	if got[0].Name != "v1.7.0" || got[1].Name != "v1.8.1" || got[2].Name != refMaster {
 		t.Fatalf("order %+v", got)
@@ -26,8 +32,58 @@ func TestReleasesNeedsAPackage(t *testing.T) {
 	t.Parallel()
 
 	var out, errOut bytes.Buffer
-	if got := run([]string{"releases"}, &out, &errOut); got != 2 {
+	if got := run([]string{cmdReleases}, &out, &errOut); got != 2 {
 		t.Fatalf("exit %d, want 2", got)
+	}
+}
+
+const depPkg = "package depp\n\nfunc One() int { return 1 }\n"
+
+const depRealm = "package probe\n\nimport \"gno.land/p/demo/depp\"\n\nfunc Total() int { return depp.One() }\n"
+
+const depRealmTest = "package probe\n\nimport (\n\t\"testing\"\n\n\t\"gno.land/p/demo/depp\"\n)\n\n" +
+	"func TestTotal(t *testing.T) {\n\tif Total() != depp.One() {\n\t\tt.Fatal(\"total differs\")\n\t}\n}\n"
+
+func writePkg(t *testing.T, dir, module, name, body string, extra ...string) {
+	t.Helper()
+
+	files := map[string]string{
+		"gnomod.toml": "module = \"" + module + "\"\ngno = \"0.9\"\n",
+		name + ".gno": body,
+	}
+
+	for _, test := range extra {
+		files[name+"_test.gno"] = test
+	}
+
+	for file, text := range files {
+		err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestReleasesDepDeploysFirst checks that a realm importing a p/ package of its own deploys with -dep.
+// Without the dep the deploy is refused, which TestDeployPutsADepFirstAndNamesItOnRefusal covers.
+func TestReleasesDepDeploysFirst(t *testing.T) {
+	t.Parallel()
+
+	if os.Getenv("DOPPELGOPHER_GNO") == "" {
+		t.Skip("DOPPELGOPHER_GNO is not set, run: eval \"$(bash scripts/gno.sh)\"")
+	}
+
+	realm, dep := t.TempDir(), t.TempDir()
+	writePkg(t, realm, "gno.land/r/demo/probe", "probe", depRealm, depRealmTest)
+	writePkg(t, dep, "gno.land/p/demo/depp", "depp", depPkg)
+
+	args := []string{cmdReleases, flagPkg, realm, "-dep", dep, "-refs", refV181, "-src", "../.."}
+
+	var out, errOut bytes.Buffer
+
+	got := run(args, &out, &errOut)
+	if got != 0 || !strings.Contains(out.String(), "v1.8.1  ok      pass") {
+		t.Fatalf("with -dep: exit %d\nstdout %s\nstderr %s", got, out.String(), errOut.String())
 	}
 }
 
@@ -72,8 +128,8 @@ func TestReleasesLocalNamedCur(t *testing.T) {
 	var out, errOut bytes.Buffer
 
 	args := []string{
-		"releases",
-		"-pkg",
+		cmdReleases,
+		flagPkg,
 		dir,
 		"-refs",
 		"v1.8.1,master",

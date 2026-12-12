@@ -51,7 +51,7 @@ func TestShapesExitCodes(t *testing.T) {
 
 			var out, errOut bytes.Buffer
 
-			got := run([]string{"shapes", "-pkg", realm, "-calls", file}, &out, &errOut)
+			got := run([]string{"shapes", flagPkg, realm, "-calls", file}, &out, &errOut)
 			if got != tc.want || !strings.Contains(out.String()+errOut.String(), tc.out) {
 				t.Fatalf(
 					"exit %d, want %d (stdout %q, stderr %q)",

@@ -69,10 +69,10 @@ For Gno maintainers:
 Run this from the clone, and point `releases` at the directory of your realm:
 
 ```
-./doppelgopher releases -pkg ../myrealm [-refs v1.7.0,v1.8.1,master] [-summary summary.md]
+./doppelgopher releases -pkg ../myrealm [-refs v1.7.0,v1.8.1,master] [-dep ../mypackage] [-summary summary.md]
 ```
 
-For each ref it builds that Gno ref, deploys the realm through that ref's VM keeper, the code a gno.land node uses to accept a package, and runs the realm's `gno test` with that ref. The keeper applies its own checks: type check, imports and package rules. Without `-refs` it asks GitHub for the refs that `scripts/gno-refs.sh` lists: `master` and every release from v1.7.0. Pass `-refs` for the releases you support. Each ref is built from source with a temporary build cache, which is deleted afterwards. The Gno modules it downloads stay in your Go module cache. `-summary` writes the same table as Markdown, for a GitHub job summary. Progress goes to stderr, one line as each ref starts and one as its row finishes, and the table goes to stdout.
+For each ref it builds that Gno ref, deploys the realm through that ref's VM keeper, the code a gno.land node uses to accept a package, and runs the realm's `gno test` with that ref. The keeper applies its own checks: type check, imports and package rules. Without `-refs` it asks GitHub for the refs that `scripts/gno-refs.sh` lists: `master` and every release from v1.7.0. Pass `-refs` for the releases you support. Each ref is built from source with a temporary build cache, which is deleted afterwards. The Gno modules it downloads stay in your Go module cache. `-summary` writes the same table as Markdown, for a GitHub job summary. `-dep` takes the directory of a package the realm imports and may repeat. Each is deployed before the realm at every ref, in the order given, so a dep that imports another dep comes after it. Progress goes to stderr, one line as each ref starts and one as its row finishes, and the table goes to stdout.
 
 The exit code is 0 when no ref breaks the realm, 1 when a ref breaks it, and 2 when the tool itself fails. Exit 0 with no tests means the realm deploys at every ref, and its behaviour was not checked. The tests column says `pass` or `fail` with the first failing test. It says `none` when the realm has no tests, and `not run` after a refused deploy.
 
@@ -126,14 +126,14 @@ The step fails when a ref breaks the realm (exit code 1). The table appears in t
 
 This was a by-hand check. We did not run `releases` on these realms. We ran the same deploy and test steps by hand, once, on 15 public realm repositories from this hackathon. We do not name them. Five of the 15 import their own `p/` packages, and the hand run deployed those first. Four of the 15 deployed at v1.7.0 and v1.8.1 and were refused by `master`, because of a local variable named `cur`. The other 11 passed at v1.7.0, v1.8.1 and `master`. `examples/cur` reproduces the pattern.
 
-`releases` cannot yet deploy a realm's own `p/` packages. Three of the four realms that break import their own, so `releases` would show those three as refused at every ref. It would name `master` correctly for the fourth.
+`releases` deploys a realm's own `p/` packages first when you pass each one with `-dep`. Without it, three of the four realms that break would show as refused at every ref. It would name `master` correctly for the fourth.
 
 ## What a pass does not cover
 
 A pass means every ref you named deployed the realm and passed its tests. It does not prove the realm works on a live chain.
 
 - The keeper runs in process. There are no fees, gas limits, signatures or chain parameters, so a deploy that passes here can still fail on a node.
-- Your own `p/` packages are not deployed. A realm that imports one shows as refused at every ref, even when it deploys on a real chain.
+- Your own `p/` packages are deployed only when you pass them with `-dep`. Without it a realm that imports one shows as refused at every ref.
 - Releases you leave out of `-refs` are not checked.
 
 ## Checking Gno itself
