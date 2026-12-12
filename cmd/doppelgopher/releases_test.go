@@ -31,6 +31,20 @@ func TestReleasesNeedsAPackage(t *testing.T) {
 	}
 }
 
+func assertProgressOnStderr(t *testing.T, stdout, stderr string) {
+	t.Helper()
+
+	for _, want := range []string{"v1.8.1: building", "master: deploy refused"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, stderr)
+		}
+	}
+
+	if strings.Contains(stdout, "building") {
+		t.Errorf("progress leaked into stdout:\n%s", stdout)
+	}
+}
+
 // TestReleasesLocalNamedCur builds Gno v1.8.1 and master, which takes a few minutes.
 // Gno PR 6208 makes master refuse a local variable named cur.
 func TestReleasesLocalNamedCur(t *testing.T) {
@@ -78,6 +92,8 @@ func TestReleasesLocalNamedCur(t *testing.T) {
 			t.Errorf("table lacks %q:\n%s", want, table)
 		}
 	}
+
+	assertProgressOnStderr(t, table, errOut.String())
 
 	md, err := os.ReadFile(summary) //nolint:gosec // a temp file of this test
 	if err != nil {

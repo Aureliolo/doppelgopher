@@ -3,9 +3,11 @@ package releases
 
 import (
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Test outcomes.
@@ -42,6 +44,36 @@ func (r Result) Broken() bool { return r.Refused != "" || r.Tests == TestsFail }
 // Checker checks the package in a directory at one ref.
 type Checker interface {
 	Check(pkg string, ref Ref) (Result, error)
+}
+
+// Progress is a Checker that writes each ref's start and result row to W as they happen.
+type Progress struct {
+	Checker Checker
+	W       io.Writer
+	mu      sync.Mutex
+}
+
+// Check runs the wrapped checker and reports around it.
+func (p *Progress) Check(pkg string, ref Ref) (Result, error) {
+	p.sayf("%s: building", ref.Name)
+
+	start := time.Now()
+
+	res, err := p.Checker.Check(pkg, ref)
+	if err == nil {
+		c := res.cells()
+		secs := int(time.Since(start).Seconds())
+		p.sayf("%s: deploy %s, tests %s, %ds", ref.Name, c.deploy, c.tests, secs)
+	}
+
+	return res, err //nolint:wrapcheck // CheckAll names the ref
+}
+
+func (p *Progress) sayf(format string, args ...any) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	_, _ = fmt.Fprintf(p.W, format+"\n", args...)
 }
 
 // CheckAll runs the checker on every ref, at most MaxWorkers at once, and returns the results in the order of refs.

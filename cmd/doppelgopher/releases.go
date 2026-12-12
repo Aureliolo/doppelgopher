@@ -70,7 +70,7 @@ func releasesCmd(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	results, gno, err := checkReleases(*pkg, *refList, *src)
+	results, gno, err := checkReleases(*pkg, *refList, *src, stderr)
 	if err == nil && *summary != "" {
 		err = os.WriteFile(*summary, []byte(releases.Markdown(gno, results)), reportMode)
 	}
@@ -90,7 +90,10 @@ func releasesCmd(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func checkReleases(pkg, refList, src string) ([]releases.Result, string, error) {
+func checkReleases(
+	pkg, refList, src string,
+	progress io.Writer,
+) ([]releases.Result, string, error) {
 	mod, err := gnomod.ParseDir(pkg)
 	if err != nil {
 		return nil, "", fmt.Errorf("read gnomod.toml: %w", err)
@@ -123,7 +126,11 @@ func checkReleases(pkg, refList, src string) ([]releases.Result, string, error) 
 
 	defer func() { _ = os.RemoveAll(work) }()
 
-	results, err := releases.CheckAll(&releases.Builder{Src: src, Work: work}, pkg, refs)
+	results, err := releases.CheckAll(
+		&releases.Progress{Checker: &releases.Builder{Src: src, Work: work}, W: progress},
+		pkg,
+		refs,
+	)
 
 	return results, gno, err //nolint:wrapcheck // CheckAll names the ref
 }
