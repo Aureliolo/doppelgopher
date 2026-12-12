@@ -59,6 +59,19 @@ func TestATestFailureAtOneRefIsNotADeployFailure(t *testing.T) {
 	}
 }
 
+func TestARefusedDeploySaysTestsNotRun(t *testing.T) {
+	t.Parallel()
+
+	results := []releases.Result{{Ref: refMaster, Refused: "bad cur", Tests: releases.TestsNotRun}}
+
+	for _, out := range []string{releases.Table("0.9", results), releases.Markdown("0.9", results)} {
+		if strings.Count(out, "bad cur") != 1 || !strings.Contains(out, "not run") ||
+			!strings.Contains(out, "First break: master") {
+			t.Errorf("wrong output:\n%s", out)
+		}
+	}
+}
+
 func TestMarkdownEscapesPipes(t *testing.T) {
 	t.Parallel()
 
@@ -125,7 +138,7 @@ func TestRealRefs(t *testing.T) {
 			}
 
 			for _, r := range got {
-				if r.Refused != "" || r.Tests != tc.want {
+				if (r.Refused != "") != (tc.want == releases.TestsNotRun) || r.Tests != tc.want {
 					t.Fatalf("results %+v", got)
 				}
 			}
@@ -151,6 +164,15 @@ func realCases(both []releases.Ref) []realCase {
 				fileProbeTest: testFile("if Total() != 3 {\n\t\tt.Fatal(\"bad\")\n\t}"),
 			},
 			both,
+		},
+		{
+			"a refused deploy does not run the tests",
+			releases.TestsNotRun,
+			map[string]string{
+				fileProbe:     "package probe\n\nfunc Total() int {\n\tcur := 0\n\tcur++\n\n\treturn cur\n}\n",
+				fileProbeTest: testFile("if Total() != 1 {\n\t\tt.Fatal(\"bad\")\n\t}"),
+			},
+			both[1:],
 		},
 		{
 			"a failing test is a test failure", releases.TestsFail,

@@ -13,6 +13,8 @@ const (
 	TestsPass = "pass"
 	TestsFail = "fail"
 	TestsNone = "none"
+	// TestsNotRun is the outcome when the deploy was refused: the tests are not run at that ref.
+	TestsNotRun = "not run"
 )
 
 // MaxWorkers is how many refs are checked at once.

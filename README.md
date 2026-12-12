@@ -42,7 +42,7 @@ gnomod.toml gno: 0.9
 ref     deploy                                                                                                                                          tests
 v1.7.0  ok                                                                                                                                              pass
 v1.8.1  ok                                                                                                                                              pass
-master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  fail: gno.land/r/demo/cur:gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function (code=gnoUnknownError)
+master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  not run
 
 First break: master
 ```
@@ -61,7 +61,7 @@ For each ref it builds that Gno release, deploys the package through the release
 
 The output looks like the example at the top, with one row for each ref.
 
-The exit code is 0 when the package works at every ref, 1 when one breaks, and 2 when the tool itself fails. The tests column says `pass`, `fail` with the first failing test, or `none`.
+The exit code is 0 when the package works at every ref, 1 when one breaks, and 2 when the tool itself fails. The tests column says `pass`, `fail` with the first failing test, `none` when the package has no tests, or `not run` when the deploy was refused, since the tests are then not run at that ref.
 
 ## Separate transactions against one transaction
 
