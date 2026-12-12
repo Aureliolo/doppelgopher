@@ -71,10 +71,10 @@ For Gno maintainers:
 From a clone of this repository, point `releases` at the directory of your realm:
 
 ```
-./doppelgopher releases -pkg ../myrealm [-refs v1.7.0,v1.8.1,master] [-summary summary.md]
+./doppelgopher releases -pkg ../myrealm [-refs v1.7.0,v1.8.1,master] [-dep ../mypackage] [-summary summary.md]
 ```
 
-For each ref it builds that Gno ref, deploys the realm through the ref's keeper and runs the realm's `gno test` with that ref. The keeper applies its own checks (type check, imports and package rules) without a chain's gas and fee limits. Without `-refs` it checks every ref that `scripts/gno-refs.sh` lists: `master` and every release from v1.7.0. Pass `-refs` for the releases you support. It also shows the `gno` field of your `gnomod.toml`. Each ref is built with a private Go cache, which is deleted afterwards. `-summary` writes the same table as Markdown, for a GitHub job summary. Progress goes to stderr, one line as each ref starts and one as its row finishes, and the table goes to stdout.
+For each ref it builds that Gno ref, deploys the realm through the ref's keeper and runs the realm's `gno test` with that ref. The keeper applies its own checks (type check, imports and package rules) without a chain's gas and fee limits. Without `-refs` it checks every ref that `scripts/gno-refs.sh` lists: `master` and every release from v1.7.0. Pass `-refs` for the releases you support. It also shows the `gno` field of your `gnomod.toml`. Each ref is built with a private Go cache, which is deleted afterwards. `-summary` writes the same table as Markdown, for a GitHub job summary. `-dep` takes the directory of a package the realm imports and may repeat. Each is deployed before the realm at every ref, in the order given, so a dep that imports another dep comes after it. Progress goes to stderr, one line as each ref starts and one as its row finishes, and the table goes to stdout.
 
 The exit code is 0 when no ref breaks the realm, 1 when a ref breaks it, and 2 when the tool itself fails. Exit 0 with no tests means the realm deploys at every ref, and its behaviour was not checked. The tests column says `pass`, `fail` with the first failing test, `none` when the realm has no tests, or `not run` when the deploy was refused.
 
@@ -126,14 +126,14 @@ Pass the releases you support in `-refs`. The step fails when a ref breaks the r
 
 ## Evidence from 15 realms
 
-We ran the same deploy and test steps by hand, once, on 15 public realm repositories from this hackathon. We do not name them. Five of the 15 import their own `p/` packages, and the hand run deployed those first. `releases` does not, as the next section says. Four of the 15 deployed at v1.7.0 and v1.8.1 and were refused by `master`, because of a local variable named `cur`. Three of those four import their own `p/` packages, so `releases` would show them as refused at every ref. The other 11 passed at v1.7.0, v1.8.1 and `master`. `examples/cur` reproduces the pattern.
+We ran the same deploy and test steps by hand, once, on 15 public realm repositories from this hackathon. We do not name them. Five of the 15 import their own `p/` packages, and the hand run deployed those first. `releases` deploys them first when you pass each one with `-dep`. Four of the 15 deployed at v1.7.0 and v1.8.1 and were refused by `master`, because of a local variable named `cur`. Three of those four import their own `p/` packages, so without `-dep` `releases` shows them as refused at every ref. The other 11 passed at v1.7.0, v1.8.1 and `master`. `examples/cur` reproduces the pattern.
 
 ## What a pass does not cover
 
 A pass means every ref you named deployed the realm and passed its tests. It does not mean the realm is safe on a chain.
 
 - The keeper runs in process. There are no fees, gas limits, signatures or chain parameters, so a deploy that passes here can still fail on a node.
-- Your own `p/` packages are not deployed. A realm that imports one shows as refused at every ref, even when it deploys on a real chain.
+- Your own `p/` packages are deployed only when you pass them with `-dep`. Without it a realm that imports one shows as refused at every ref.
 - Only the refs you pass are checked. Without `-refs` it checks the refs `scripts/gno-refs.sh` lists.
 - A realm with no tests passes on its deploy alone.
 

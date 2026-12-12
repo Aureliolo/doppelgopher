@@ -41,12 +41,19 @@ const depPkg = "package depp\n\nfunc One() int { return 1 }\n"
 
 const depRealm = "package probe\n\nimport \"gno.land/p/demo/depp\"\n\nfunc Total() int { return depp.One() }\n"
 
-func writePkg(t *testing.T, dir, module, name, body string) {
+const depRealmTest = "package probe\n\nimport (\n\t\"testing\"\n\n\t\"gno.land/p/demo/depp\"\n)\n\n" +
+	"func TestTotal(t *testing.T) {\n\tif Total() != depp.One() {\n\t\tt.Fatal(\"total differs\")\n\t}\n}\n"
+
+func writePkg(t *testing.T, dir, module, name, body string, extra ...string) {
 	t.Helper()
 
 	files := map[string]string{
 		"gnomod.toml": "module = \"" + module + "\"\ngno = \"0.9\"\n",
 		name + ".gno": body,
+	}
+
+	for _, test := range extra {
+		files[name+"_test.gno"] = test
 	}
 
 	for file, text := range files {
@@ -67,7 +74,7 @@ func TestReleasesDepDeploysFirst(t *testing.T) {
 	}
 
 	realm, dep := t.TempDir(), t.TempDir()
-	writePkg(t, realm, "gno.land/r/demo/probe", "probe", depRealm)
+	writePkg(t, realm, "gno.land/r/demo/probe", "probe", depRealm, depRealmTest)
 	writePkg(t, dep, "gno.land/p/demo/depp", "depp", depPkg)
 
 	args := []string{cmdReleases, flagPkg, realm, "-dep", dep, "-refs", refV181, "-src", "../.."}
@@ -75,7 +82,7 @@ func TestReleasesDepDeploysFirst(t *testing.T) {
 	var out, errOut bytes.Buffer
 
 	got := run(args, &out, &errOut)
-	if got != 0 || !strings.Contains(out.String(), "v1.8.1  ok") {
+	if got != 0 || !strings.Contains(out.String(), "v1.8.1  ok      pass") {
 		t.Fatalf("with -dep: exit %d\nstdout %s\nstderr %s", got, out.String(), errOut.String())
 	}
 }
