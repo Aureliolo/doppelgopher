@@ -14,7 +14,7 @@ Onyx requires the package name to equal the last element of the path, so the rea
 cp -r realm "$TMPDIR/realm"
 sed -i 's|^module = .*|module = "gno.land/r/<address>/doppelgopher"|' "$TMPDIR/realm/gnomod.toml"
 gnokey maketx addpkg -pkgpath gno.land/r/<address>/doppelgopher -pkgdir "$TMPDIR/realm" \
-  -gas-fee 1000000ugnot -gas-wanted 100000000 -broadcast -chainid onyx-1 \
+  -gas-fee 1000000ugnot -gas-wanted 200000000 -broadcast -chainid onyx-1 \
   -remote https://rpc.onyx.testnets.gno.land:443 <key name>
 gnokey maketx call -pkgpath gno.land/r/<address>/doppelgopher -func SetOfficial -args <runner address> \
   -gas-fee 1000000ugnot -gas-wanted 10000000 -broadcast -chainid onyx-1 \

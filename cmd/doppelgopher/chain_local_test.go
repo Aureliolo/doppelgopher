@@ -218,7 +218,7 @@ func (lc *localChain) deploy() string {
 			"-gas-fee",
 			fallbackGasFee,
 			"-gas-wanted",
-			"100000000",
+			"200000000",
 			"-broadcast",
 			"-chainid",
 			localChainID,

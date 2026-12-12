@@ -18,12 +18,23 @@ var baseURL string
 
 var modes = []string{ModeLang, ModePersist}
 
-// Render serves gnoweb: "", release/<ref>, bucket/<id>, runner/<address>.
+// Render serves gnoweb. Views: "", releases[/page], differences[/page], about.
+// Details: release/<ref>, bucket/<id>, runner/<address>.
 func Render(path string) string {
 	kind, arg, _ := strings.Cut(path, "/")
 	switch {
 	case path == "":
-		return renderHome()
+		return renderOverview()
+	case path == "about":
+		return renderAbout()
+	case kind == "releases":
+		if page, ok := pageNumber(arg); ok {
+			return renderReleases(page)
+		}
+	case kind == "differences":
+		if page, ok := pageNumber(arg); ok {
+			return renderDifferences(page)
+		}
 	case kind == "release" && validToken(arg, maxRef):
 		return renderRelease(arg)
 	case kind == "bucket" && validKebab(arg):
@@ -31,7 +42,62 @@ func Render(path string) string {
 	case kind == "runner" && address(arg).IsValid():
 		return renderRunner(address(arg))
 	}
-	return "# Not found\n\n[Back to the scoreboard](" + baseURL + ")\n"
+	return notFound()
+}
+
+func notFound() string {
+	return nav("-") + "\n\n# Not found\n\nNothing lives at this address.\n"
+}
+
+var views = [][2]string{{"", "Overview"}, {"releases", "Releases"}, {"differences", "Differences"}, {"about", "About"}}
+
+// nav is the first line of every page. The current view is plain text, every other view a link.
+// Detail pages pass a path that is no view, so all views link.
+func nav(current string) string {
+	parts := make([]string, 0, len(views))
+	for _, v := range views {
+		switch {
+		case v[0] == current:
+			parts = append(parts, "**"+v[1]+"**")
+		case v[0] == "":
+			parts = append(parts, "["+v[1]+"]("+baseURL+")")
+		default:
+			parts = append(parts, "["+v[1]+"]("+baseURL+":"+v[0]+")")
+		}
+	}
+	return strings.Join(parts, " | ")
+}
+
+// pageNumber reads the optional page after a view path. Page 1 may be omitted.
+func pageNumber(arg string) (int, bool) {
+	if arg == "" {
+		return 1, true
+	}
+	n, err := strconv.Atoi(arg)
+	return n, err == nil && n >= 1 && strconv.Itoa(n) == arg
+}
+
+// pageCount is how many pages hold total items, at least one.
+func pageCount(total, per int) int {
+	if total <= per {
+		return 1
+	}
+	return (total + per - 1) / per
+}
+
+// pager links the neighbouring pages of a view, newest page first.
+func pager(view string, page, pages int) string {
+	if pages <= 1 {
+		return ""
+	}
+	out := "Page " + strconv.Itoa(page) + " of " + strconv.Itoa(pages) + "."
+	if page > 1 {
+		out += " [Newer](" + baseURL + ":" + view + "/" + strconv.Itoa(page-1) + ")"
+	}
+	if page < pages {
+		out += " [Older](" + baseURL + ":" + view + "/" + strconv.Itoa(page+1) + ")"
+	}
+	return out + "\n"
 }
 
 func officialRun(mode, ref string) *Run {
@@ -167,7 +233,12 @@ func orderedRefs() []string {
 	return out
 }
 
-const intro = "Doppelgopher is a differential tester for the GnoVM. It checks that Gno does what Go and its own rules say, " +
+const (
+	releasesPerPage    = 5
+	differencesPerPage = 28
+)
+
+const about = "Doppelgopher is a differential tester for the GnoVM. It checks that Gno does what Go and its own rules say, " +
 	"and reports every difference it finds. Its source and method are at [github.com/Aureliolo/doppelgopher](" + repoURL + ").\n\n" +
 	"## What it checks\n\n" +
 	"- **lang** runs random programs that are valid in both languages under real Go and under Gno. Any difference in output, panic or exit is a finding.\n" +
@@ -181,88 +252,172 @@ const intro = "Doppelgopher is a differential tester for the GnoVM. It checks th
 	"- **Intended** is a difference Gno documents as deliberate, with a link to the compatibility doc.\n" +
 	"- **Uncatalogued** is a bucket the catalogue has no entry for yet.\n" +
 	"- The **catalogue owner** is the address that deployed this realm. Only it writes bucket titles, verdicts and examples.\n" +
-	"- The **official runner** is the one address whose runs fill these tables and charts. Runs from other addresses show on their own runner page only.\n\n"
+	"- The **official runner** is the one address whose runs fill these tables and charts. Runs from other addresses show on their own runner page only.\n"
 
-func renderHome() string {
+const glossary = "A **bucket** groups differing cases by one cause. Each is **new** (on no list yet), **found by Doppelgopher** " +
+	"(its GitHub issue came from this tool), **known** (someone else filed it), **intended** (Gno documents it as deliberate) " +
+	"or **uncatalogued** (no catalogue entry yet). Only the official runner's runs are counted."
+
+func renderAbout() string {
 	var b strings.Builder
-	b.WriteString("# Doppelgopher scoreboard\n\n")
-	b.WriteString(intro)
-	if official == "" {
-		b.WriteString("## Latest results\n\nNo official runner is set yet.\n\n## Who runs this\n\n- Catalogue owner: " + deployer.String() + "\n")
-		return b.String()
+	b.WriteString(nav("about") + "\n\n# About Doppelgopher\n\n" + about)
+	b.WriteString("\n## Who runs this\n\n- Catalogue owner: " + deployer.String() + "\n")
+	if official != "" {
+		b.WriteString("- Official runner: [" + official.String() + "](" + baseURL + ":runner/" + official.String() + ")\n")
 	}
-	refs := orderedRefs()
-	var last *Run
-	for _, ref := range refs {
-		for _, mode := range modes {
-			if run := officialRun(mode, ref); run != nil && (last == nil || run.Time >= last.Time) {
-				last = run
-			}
-		}
-	}
-	b.WriteString("## Latest results\n\n")
-	b.WriteString("The official runner submits a run every night.")
-	if last != nil {
-		b.WriteString(" The latest official run is from " + when(last.Time) + ".")
-	}
-	b.WriteString(" Releases run from oldest to newest, with master last. ")
-	b.WriteString("Rows are often equal across releases. That is expected: the same programs ran on each release, and Gno behaved the same. " +
-		"A change in Gno shows up as a difference between releases.\n")
-	for _, ref := range refs {
-		b.WriteString("\n### [" + ref + "](" + baseURL + ":release/" + ref + ")\n\n")
-		for _, mode := range modes {
-			run := officialRun(mode, ref)
-			if run == nil {
-				continue
-			}
-			n := tally(run)
-			b.WriteString("- **" + mode + "**, " + when(run.Time) + ", commit " + commitLink(run.GnoCommit) + ": " +
-				plural(run.Cases, "case") + ", " + plural(run.Buckets.Size(), "bucket") + ". " +
-				strconv.Itoa(n[VerdictNew]) + " new, " + strconv.Itoa(n["found"]) + " found by Doppelgopher, " +
-				strconv.Itoa(n[VerdictKnown]) + " known, " + strconv.Itoa(n[VerdictIntended]) + " intended, " +
-				strconv.Itoa(n["uncatalogued"]) + " uncatalogued.\n")
-		}
-	}
-	if len(refs) > 0 {
-		newest := refs[len(refs)-1]
-		b.WriteString("\n## Differences on " + newest + "\n\nEach one opens an example program with the Go and Gno results.\n\n")
-		writeBuckets(&b, newest)
-	}
-	b.WriteString("\n## Who runs this\n\n")
-	b.WriteString("- Catalogue owner: " + deployer.String() + "\n")
-	b.WriteString("- Official runner: [" + official.String() + "](" + baseURL + ":runner/" + official.String() + ")\n\n")
-	b.WriteString(plural(runs.Size(), "run") + " from " + plural(byRunner.Size(), "runner") + " are stored.\n")
+	b.WriteString("\n" + plural(runs.Size(), "run") + " from " + plural(byRunner.Size(), "runner") + " are stored.\n")
 	return b.String()
 }
 
-// writeBuckets lists the buckets of the official runs of a release, one line each.
-func writeBuckets(b *strings.Builder, ref string) {
+// runSummary is the one-line result of a run. at is " on <release link>" or empty.
+func runSummary(run *Run, at string) string {
+	n := tally(run)
+	return "- **" + run.Mode + "**" + at + ", " + when(run.Time) + ", commit " + commitLink(run.GnoCommit) + ": " +
+		plural(run.Cases, "case") + ", " + plural(run.Buckets.Size(), "bucket") + ". " +
+		strconv.Itoa(n[VerdictNew]) + " new, " + strconv.Itoa(n["found"]) + " found by Doppelgopher, " +
+		strconv.Itoa(n[VerdictKnown]) + " known, " + strconv.Itoa(n[VerdictIntended]) + " intended, " +
+		strconv.Itoa(n["uncatalogued"]) + " uncatalogued.\n"
+}
+
+func releaseLink(ref string) string {
+	return "[" + ref + "](" + baseURL + ":release/" + ref + ")"
+}
+
+func noOfficial(view string) string {
+	return nav(view) + "\n\nNo official runner is set yet.\n"
+}
+
+func renderOverview() string {
+	var b strings.Builder
+	b.WriteString(nav("") + "\n\n# Doppelgopher scoreboard\n\n")
+	b.WriteString("Doppelgopher is a differential tester for the GnoVM. It runs the same programs under Go and Gno, and the same realms as one " +
+		"transaction and as many, and reports every difference. Source and method: [github.com/Aureliolo/doppelgopher](" + repoURL + ").\n\n")
+	b.WriteString("## Glossary\n\n" + glossary + "\n\n")
+	b.WriteString("## Latest status\n\n")
+	if official == "" {
+		b.WriteString("No official runner is set yet.\n")
+		return b.String()
+	}
+	refs := orderedRefs()
+	var lines []string
+	var last int64
+	for _, mode := range modes {
+		for i := len(refs) - 1; i >= 0; i-- {
+			if run := officialRun(mode, refs[i]); run != nil {
+				lines = append(lines, runSummary(run, " on "+releaseLink(refs[i])))
+				if run.Time > last {
+					last = run.Time
+				}
+				break
+			}
+		}
+	}
+	b.WriteString("The official runner submits a run every night.")
+	if last > 0 {
+		b.WriteString(" The latest official run is from " + when(last) + ".")
+	}
+	b.WriteString("\n\n" + strings.Join(lines, ""))
+	b.WriteString("\n## Explore\n\n")
+	b.WriteString("- [Releases](" + baseURL + ":releases): every release with its results\n")
+	b.WriteString("- [Differences](" + baseURL + ":differences): what differs on the newest release\n")
+	b.WriteString("- [About](" + baseURL + ":about): what is checked, how to read the numbers, who runs this\n")
+	return b.String()
+}
+
+func renderReleases(page int) string {
+	if official == "" {
+		return noOfficial("releases")
+	}
+	refs := orderedRefs()
+	pages := pageCount(len(refs), releasesPerPage)
+	if page > pages {
+		return notFound()
+	}
+	end := len(refs) - (page-1)*releasesPerPage
+	start := end - releasesPerPage
+	if start < 0 {
+		start = 0
+	}
+	var b strings.Builder
+	b.WriteString(nav("releases") + "\n\n# Releases\n\n")
+	b.WriteString("Rows are often equal across releases. That is expected: the same programs ran on each release, and Gno behaved the same. " +
+		"A change in Gno shows up as a difference between releases. Releases run from oldest to newest, with master last, and the newest page comes first.\n")
+	for _, ref := range refs[start:end] {
+		b.WriteString("\n### " + releaseLink(ref) + "\n\n")
+		for _, mode := range modes {
+			if run := officialRun(mode, ref); run != nil {
+				b.WriteString(runSummary(run, ""))
+			}
+		}
+	}
+	b.WriteString("\n" + pager("releases", page, pages))
+	return b.String()
+}
+
+func renderDifferences(page int) string {
+	if official == "" {
+		return noOfficial("differences")
+	}
+	refs := orderedRefs()
+	var lines []string
+	newest := ""
+	if len(refs) > 0 {
+		newest = refs[len(refs)-1]
+		lines = bucketLines(newest)
+	}
+	pages := pageCount(len(lines), differencesPerPage)
+	if page > pages {
+		return notFound()
+	}
+	var b strings.Builder
+	b.WriteString(nav("differences") + "\n\n# Differences")
+	if newest != "" {
+		b.WriteString(" on " + newest)
+	}
+	b.WriteString("\n\nEach one opens an example program with the Go and Gno results.\n\n")
+	if len(lines) == 0 {
+		b.WriteString("No differences found.\n")
+		return b.String()
+	}
+	end := page * differencesPerPage
+	if end > len(lines) {
+		end = len(lines)
+	}
+	for _, l := range lines[(page-1)*differencesPerPage : end] {
+		b.WriteString(l + "\n")
+	}
+	b.WriteString("\n" + pager("differences", page, pages))
+	return b.String()
+}
+
+// bucketLines is one line per bucket of the official runs of a release, with its check named.
+func bucketLines(ref string) []string {
+	var out []string
 	for _, mode := range modes {
 		run := officialRun(mode, ref)
-		if run == nil || run.Buckets.Size() == 0 {
+		if run == nil {
 			continue
 		}
-		b.WriteString("**" + mode + "**\n\n")
 		run.Buckets.Iterate("", "", func(id string, count any) bool {
 			info := catalogueEntry(id)
-			b.WriteString("- [" + id + "](" + baseURL + ":bucket/" + id + "): " + plural(count.(int), "case") + ", " + verdictLabel(info))
+			line := "- [" + id + "](" + baseURL + ":bucket/" + id + ") (" + mode + "): " + plural(count.(int), "case") + ", " + verdictLabel(info)
 			if info != nil && info.Issue > 0 {
-				b.WriteString(", " + issueLink(info.Issue))
+				line += ", " + issueLink(info.Issue)
 			}
-			b.WriteString(".")
+			line += "."
 			if info != nil {
-				b.WriteString(" " + info.Title)
+				line += " " + info.Title
 			}
-			b.WriteString("\n")
+			out = append(out, line)
 			return false
 		})
-		b.WriteString("\n")
 	}
+	return out
 }
 
 func renderRelease(ref string) string {
 	var b strings.Builder
-	b.WriteString("# Gno release " + ref + "\n\n[Back to the scoreboard](" + baseURL + ")\n")
+	b.WriteString(nav("release") + "\n\n# Gno release " + ref + "\n")
 	found := false
 	for _, mode := range modes {
 		run := officialRun(mode, ref)
@@ -331,13 +486,13 @@ func renderBucket(id string) string {
 	info := catalogueEntry(id)
 	labels, counts := bucketSeries(id)
 	if info == nil && !anyPositive(counts) {
-		return "# Not found\n\n[Back to the scoreboard](" + baseURL + ")\n"
+		return notFound()
 	}
 	if len(labels) > chartMax {
 		labels, counts = labels[len(labels)-chartMax:], counts[len(counts)-chartMax:]
 	}
 	var b strings.Builder
-	b.WriteString("# " + id + "\n\n[Back to the scoreboard](" + baseURL + ")\n\n")
+	b.WriteString(nav("bucket") + "\n\n# " + id + "\n\n")
 	if info == nil {
 		b.WriteString("This bucket has no catalogue entry yet.\n\n")
 	} else {
@@ -412,7 +567,7 @@ func anyPositive(counts []int) bool {
 
 func renderRunner(addr address) string {
 	var b strings.Builder
-	b.WriteString("# Runner " + addr.String() + "\n\n[Back to the scoreboard](" + baseURL + ")\n\n")
+	b.WriteString(nav("runner") + "\n\n# Runner " + addr.String() + "\n\n")
 	if addr == official {
 		b.WriteString("This is the official runner.\n\n")
 	}

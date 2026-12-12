@@ -20,9 +20,9 @@ func main(cur realm) {
 }
 
 // Output:
-// # Runner g1u7y667z64x2h7vc6fmpcprgey4ck233jaww9zq
+// [Overview](/r/doppelgopher/doppelgopher) | [Releases](/r/doppelgopher/doppelgopher:releases) | [Differences](/r/doppelgopher/doppelgopher:differences) | [About](/r/doppelgopher/doppelgopher:about)
 //
-// [Back to the scoreboard](/r/doppelgopher/doppelgopher)
+// # Runner g1u7y667z64x2h7vc6fmpcprgey4ck233jaww9zq
 //
 // ## Runs
 //

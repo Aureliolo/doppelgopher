@@ -20,31 +20,16 @@ func main(cur realm) {
 }
 
 // Output:
+// **Overview** | [Releases](/r/doppelgopher/doppelgopher:releases) | [Differences](/r/doppelgopher/doppelgopher:differences) | [About](/r/doppelgopher/doppelgopher:about)
+//
 // # Doppelgopher scoreboard
 //
-// Doppelgopher is a differential tester for the GnoVM. It checks that Gno does what Go and its own rules say, and reports every difference it finds. Its source and method are at [github.com/Aureliolo/doppelgopher](https://github.com/Aureliolo/doppelgopher).
+// Doppelgopher is a differential tester for the GnoVM. It runs the same programs under Go and Gno, and the same realms as one transaction and as many, and reports every difference. Source and method: [github.com/Aureliolo/doppelgopher](https://github.com/Aureliolo/doppelgopher).
 //
-// ## What it checks
+// ## Glossary
 //
-// - **lang** runs random programs that are valid in both languages under real Go and under Gno. Any difference in output, panic or exit is a finding.
-// - **persist** runs random realms with tangled state as one transaction, as one transaction per operation and as one crossing call. Any difference in state, panic or error is a finding.
+// A **bucket** groups differing cases by one cause. Each is **new** (on no list yet), **found by Doppelgopher** (its GitHub issue came from this tool), **known** (someone else filed it), **intended** (Gno documents it as deliberate) or **uncatalogued** (no catalogue entry yet). Only the official runner's runs are counted.
 //
-// ## How to read the numbers
-//
-// - **Cases** is how many generated programs or realms ran. Most match, and the rest land in buckets.
-// - **Buckets** group differing cases by cause. A bucket's number is how many cases landed in it.
-// - **New** is a difference on no list yet.
-// - **Found by Doppelgopher** is a difference whose GitHub issue was filed from this tool's own findings.
-// - **Known** is a difference that already has an issue filed by someone else.
-// - **Intended** is a difference Gno documents as deliberate, with a link to the compatibility doc.
-// - **Uncatalogued** is a bucket the catalogue has no entry for yet.
-// - The **catalogue owner** is the address that deployed this realm. Only it writes bucket titles, verdicts and examples.
-// - The **official runner** is the one address whose runs fill these tables and charts. Runs from other addresses show on their own runner page only.
-//
-// ## Latest results
+// ## Latest status
 //
 // No official runner is set yet.
-//
-// ## Who runs this
-//
-// - Catalogue owner:

@@ -20,6 +20,8 @@ func main(cur realm) {
 }
 
 // Output:
+// [Overview](/r/doppelgopher/doppelgopher) | [Releases](/r/doppelgopher/doppelgopher:releases) | [Differences](/r/doppelgopher/doppelgopher:differences) | [About](/r/doppelgopher/doppelgopher:about)
+//
 // # Not found
 //
-// [Back to the scoreboard](/r/doppelgopher/doppelgopher)
+// Nothing lives at this address.
