@@ -43,7 +43,7 @@ func shapesCmd(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	diffs, err := persist.CheckShapes(*pkg, calls)
+	diffs, agreed, err := persist.CheckShapes(*pkg, calls)
 	if err != nil {
 		say(stderr, err.Error())
 
@@ -56,6 +56,10 @@ func shapesCmd(args []string, stdout, stderr io.Writer) int {
 
 	if len(diffs) > 0 {
 		return exitFound
+	}
+
+	for _, line := range agreed {
+		say(stdout, line)
 	}
 
 	say(stdout, "both shapes agree")

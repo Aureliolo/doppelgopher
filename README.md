@@ -77,7 +77,7 @@ Bump
 
 As on a real chain, the first failing call aborts the one transaction, so later calls show as not run. The tool also says which call aborted it and how many earlier calls that undid, even when `Render` hides the change.
 
-The realm is deployed at `gno.land/r/<package name>`. It can import the standard library and `gno.land/p/nt/avl/v0`, and no other package, so a realm that imports more fails to deploy.
+The realm is deployed at `gno.land/r/<package name>`. It can import the standard library and any `gno.land/p` or `gno.land/r` package in the examples of the linked Gno version, which are deployed first. An import the examples lack is named in the error.
 
 ## Engine checks: Go against Gno, and persist
 

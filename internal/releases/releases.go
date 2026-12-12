@@ -3,6 +3,7 @@ package releases
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -99,6 +100,11 @@ func (r Result) cells() cells {
 func verdict(results []Result) string {
 	if ref := FirstBreak(results); ref != "" {
 		return "First break: " + ref
+	}
+
+	ranTests := func(r Result) bool { return r.Tests != TestsNone }
+	if len(results) > 0 && !slices.ContainsFunc(results, ranTests) {
+		return "Deploys at every ref. The package has no tests, so that it works was not checked."
 	}
 
 	return "Works at every ref."

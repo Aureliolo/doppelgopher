@@ -111,3 +111,26 @@ func TestPersistWritesReportThatValidates(t *testing.T) {
 		t.Fatalf("validate said %q", out.String())
 	}
 }
+
+func TestHelpListsEveryCommand(t *testing.T) {
+	t.Parallel()
+
+	for _, arg := range []string{"--help", "-h", "help"} {
+		var out, errOut bytes.Buffer
+
+		if got := run([]string{arg}, &out, &errOut); got != 0 {
+			t.Fatalf("%s: exit %d", arg, got)
+		}
+
+		for name := range strings.FieldsSeq("lang persist shapes validate submit catalogue releases deploy") {
+			if !strings.Contains(out.String(), "  "+name+" ") {
+				t.Errorf("%s: help lacks %s:\n%s", arg, name, out.String())
+			}
+		}
+	}
+
+	var out, errOut bytes.Buffer
+	if got := run([]string{"nope"}, &out, &errOut); got != 2 {
+		t.Fatalf("bad command: exit %d", got)
+	}
+}

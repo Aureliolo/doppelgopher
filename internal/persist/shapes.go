@@ -128,6 +128,10 @@ func (r callResult) String() string {
 		return "panic: " + r.err
 	}
 
+	if r.out == "" {
+		return "ok"
+	}
+
 	return "ok: " + r.out
 }
 
@@ -147,28 +151,45 @@ type shapesRealm struct {
 
 // CheckShapes deploys the realm in dir on two fresh chains and runs the calls once as a transaction each, and once as
 // the MsgCall messages of a single transaction. It returns one line per difference, none when the shapes agree.
-func CheckShapes(dir string, calls []Call) ([]string, error) {
+// When they agree the second result has one line per call with what it returned, and the Render text if any.
+//
+//nolint:revive,gocritic // the doc tells the two lists apart, and a struct would only wrap them
+func CheckShapes(dir string, calls []Call) ([]string, []string, error) {
 	tc, err := loadToolchain()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	realm, err := readRealm(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	many, err := runShape(tc, realm, calls, runMany)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	one, err := runShape(tc, realm, calls, runOne)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return diffShapes(calls, many, one), nil
+	diffs := diffShapes(calls, many, one)
+	if len(diffs) > 0 {
+		return diffs, nil, nil
+	}
+
+	agreed := make([]string, 0, len(calls)+1)
+	for i, call := range calls {
+		agreed = append(agreed, fmt.Sprintf("call %d (%s): %s", i+1, call, one.calls[i]))
+	}
+
+	if one.render != "" {
+		agreed = append(agreed, "Render after the last call: "+one.render)
+	}
+
+	return nil, agreed, nil
 }
 
 // readRealm reads the realm in dir. The keeper requires the last element of the path to be the package name.
@@ -207,17 +228,28 @@ func runShape(
 		return nil, err
 	}
 
+	missing, err := c.deployImports(tc.examplesDir, realm.files, map[string]bool{avlPath: true})
+	if err != nil {
+		return nil, fmt.Errorf("deploy realm imports: %w", err)
+	}
+
 	err = c.deploy(realm.path, realm.files)
 	if err != nil {
+		if len(missing) > 0 {
+			return nil, fmt.Errorf(
+				"deploy realm: the linked Gno version's examples lack %s: %w",
+				strings.Join(missing, ", "), err,
+			)
+		}
+
 		return nil, fmt.Errorf("deploy realm: %w", err)
 	}
 
 	out := run(c, realm.path, calls)
 
+	// A realm without Render has no text to show, so the query's error is left out.
 	render, err := c.query(realm.path, `Render("")`)
-	if err != nil {
-		out.render = "query failed: " + firstLine(err)
-	} else {
+	if err == nil {
 		out.render = unquote(render)
 	}
 
@@ -300,8 +332,8 @@ func diffShapes(calls []Call, many, one *shapeOutcome) []string {
 
 	if one.abortedAt > 1 {
 		diffs = append(diffs, fmt.Sprintf(
-			"call %d (%s) aborted the one transaction, which undid the %d call(s) before it",
-			one.abortedAt, calls[one.abortedAt-1], one.abortedAt-1,
+			"call %d (%s) aborted the one transaction, which undid the %d call(s) before it\n  %s",
+			one.abortedAt, calls[one.abortedAt-1], one.abortedAt-1, one.calls[one.abortedAt-1],
 		))
 	}
 
