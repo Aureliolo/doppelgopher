@@ -57,7 +57,7 @@ From a clone of this repository, point `releases` at the directory of your packa
 ./doppelgopher releases -pkg ../myrealm [-refs v1.7.0,v1.8.1,master] [-summary summary.md]
 ```
 
-For each ref it builds that Gno release, deploys the package through the release's keeper (the deploy gate, as a deploy transaction does) and runs the package's `gno test` with that release. Without `-refs` it checks every ref that `scripts/gno-refs.sh` lists. It also shows the `gno` field of your `gnomod.toml`. Allow a few minutes: each ref is built from source with a private Go cache, which is deleted afterwards. `-summary` writes the same table as Markdown, for a GitHub job summary.
+For each ref it builds that Gno release, deploys the package through the release's keeper (the deploy gate, as a deploy transaction does) and runs the package's `gno test` with that release. Without `-refs` it checks every ref that `scripts/gno-refs.sh` lists. It also shows the `gno` field of your `gnomod.toml`. Progress goes to stderr, one line as each ref starts and one as its row finishes, and the table goes to stdout. Allow a few minutes: each ref is built from source with a private Go cache, which is deleted afterwards. `-summary` writes the same table as Markdown, for a GitHub job summary.
 
 The output looks like the example at the top, with one row for each ref.
 
