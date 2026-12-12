@@ -18,10 +18,10 @@ Evidence: a separate pass over 15 public realm repositories checked v1.7.0, v1.8
 
 Doppelgopher found these in Gno:
 
-- [gnolang/gno#6612](https://github.com/gnolang/gno/issues/6612): nil pointer dereference differs from Go.
-- [gnolang/gno#6613](https://github.com/gnolang/gno/issues/6613): `append` grows capacity differently from Go.
-- [gnolang/gno#6614](https://github.com/gnolang/gno/issues/6614): array literal with out-of-order indices differs from Go.
-- [Comment on gnolang/gno#5694](https://github.com/gnolang/gno/issues/5694#issuecomment-7636894117): a further case of the unexpected unreal object error.
+- [gnolang/gno#6612](https://github.com/gnolang/gno/issues/6612): Gno cannot recover a nil pointer dereference through a pointer to an unnamed struct.
+- [gnolang/gno#6613](https://github.com/gnolang/gno/issues/6613): `io.ReadAll` calls `Read` once per byte, and `append` loops cost quadratic gas, because `append` grows to cap == len.
+- [gnolang/gno#6614](https://github.com/gnolang/gno/issues/6614): a valid `[...]T` array literal with out of order keys is refused.
+- [Comment on gnolang/gno#5694](https://github.com/gnolang/gno/issues/5694#issuecomment-7636894117): a global resliced from itself and passed to another realm panics with "unexpected unreal object".
 
 ## Quick start
 
@@ -40,9 +40,9 @@ go build -o doppelgopher ./cmd/doppelgopher
 gnomod.toml gno: 0.9
 
 ref     deploy                                                                                                                                          tests
-v1.7.0  ok                                                                                                                                              none
-v1.8.1  ok                                                                                                                                              none
-master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  none
+v1.7.0  ok                                                                                                                                              pass
+v1.8.1  ok                                                                                                                                              pass
+master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  fail: gno.land/r/demo/cur:gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function (code=gnoUnknownError)
 
 First break: master
 ```
