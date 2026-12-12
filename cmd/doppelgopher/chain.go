@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/Aureliolo/doppelgopher/internal/chain"
@@ -125,10 +126,24 @@ func submitCmd(args []string, stdout, stderr io.Writer) int {
 	return c.dispatch([]chain.Call{chain.SubmitCall(r)}, []string{""}, stdout, stderr)
 }
 
+// reportPaths is a flag that may be given more than once.
+type reportPaths []string
+
+func (p *reportPaths) String() string { return strings.Join(*p, ",") }
+
+func (p *reportPaths) Set(v string) error {
+	*p = append(*p, v)
+
+	return nil
+}
+
 // catalogueCmd sets the bucket catalogue entries. Only the realm's deployer may do this.
 func catalogueCmd(args []string, stdout, stderr io.Writer) int {
 	fs, c := newChainFlags("catalogue", stderr)
-	path := fs.String("report", "", "run report whose buckets are added with their examples")
+
+	var paths reportPaths
+
+	fs.Var(&paths, "report", "run report whose buckets are added with their examples (repeatable)")
 	intendedPath := fs.String("intended", defaultIntended, "intended-differences list")
 	knownPath := fs.String("known", defaultKnown, "known-issues list")
 
@@ -156,17 +171,20 @@ func catalogueCmd(args []string, stdout, stderr io.Writer) int {
 		return exitFound
 	}
 
-	var r *report.Report
-	if *path != "" {
-		r, err = readValid(*path)
+	reports := make([]*report.Report, 0, len(paths))
+
+	for _, path := range paths {
+		r, err := readValid(path)
 		if err != nil {
 			say(stderr, err.Error())
 
 			return exitFound
 		}
+
+		reports = append(reports, r)
 	}
 
-	calls := chain.CatalogueCalls(intended, known, r)
+	calls := chain.CatalogueCalls(intended, known, reports...)
 	labels := make([]string, len(calls))
 
 	for i, call := range calls {

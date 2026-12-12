@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Aureliolo/doppelgopher/internal/lang"
 	"github.com/Aureliolo/doppelgopher/internal/report"
 )
 
@@ -178,10 +179,11 @@ func collect(outcomes []caseOutcome) ([]report.Bucket, error) {
 		for _, f := range out.findings {
 			b, ok := byID[f.id]
 			if !ok {
+				judged := lang.Judge(f.id)
 				b = &report.Bucket{
 					ID:      f.id,
-					Verdict: verdictOf(f.id),
-					Issue:   known[f.id],
+					Verdict: judged.Verdict,
+					Issue:   judged.Issue,
 					Title:   titles[f.id],
 					Example: report.Example{Program: out.program, Left: f.left, Right: f.right},
 				}
@@ -200,15 +202,4 @@ func collect(outcomes []caseOutcome) ([]report.Bucket, error) {
 	slices.SortFunc(buckets, func(a, b report.Bucket) int { return strings.Compare(a.ID, b.ID) })
 
 	return buckets, nil
-}
-
-func verdictOf(id string) string {
-	switch {
-	case intended[id]:
-		return "intended"
-	case known[id] != 0:
-		return "known"
-	default:
-		return "new"
-	}
 }

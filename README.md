@@ -8,26 +8,24 @@ Doppelgopher deploys your realm through the keeper of each Gno release and of `m
 ./doppelgopher releases -pkg DIR
 ```
 
-Output for `examples/cur`, a small realm with a local variable named `cur`, shortened to three of the five refs:
-
-```
-gnomod.toml gno: 0.9
-
-ref     deploy                                                                                                                                          tests
-v1.7.0  ok                                                                                                                                              none
-v1.8.1  ok                                                                                                                                              none
-master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  none
-
-First break: master
-```
+The Quick start below shows the output for `examples/cur`, a small realm with a local variable named `cur`.
 
 The name `cur` is now reserved, and `gno test` and a deploy on `master` check it. The realm deploys on every release and is refused by `master`.
 
-Evidence: a separate pass over 15 public realm repositories checked v1.7.0, v1.8.1 and `master`. 4 deployed at v1.7.0 and v1.8.1 and were refused by `master`, because of a local variable named `cur`. The other 11 passed at all three refs. The mechanism is checkable here: `examples/cur` is a small realm with a local variable named `cur`, and the Quick start below runs it. That pass deployed each repository's own `p/` packages first. `releases` does not, so a realm that imports its own `p/` package shows as refused at every ref.
+Evidence: a separate pass over 15 public realm repositories checked v1.7.0, v1.8.1 and `master`. 4 deployed at v1.7.0 and v1.8.1 and were refused by `master`, because of a local variable named `cur`. The other 11 passed at all three refs. The mechanism is checkable here: `examples/cur` is a small realm with a local variable named `cur`, and the Quick start below runs it. The 15 repository pass deployed each repository's own `p/` packages first. `releases` does not, so a realm that imports its own `p/` package shows as refused at every ref.
+
+## Gno bugs found
+
+Doppelgopher found these in Gno:
+
+- [gnolang/gno#6612](https://github.com/gnolang/gno/issues/6612): nil pointer dereference differs from Go.
+- [gnolang/gno#6613](https://github.com/gnolang/gno/issues/6613): `append` grows capacity differently from Go.
+- [gnolang/gno#6614](https://github.com/gnolang/gno/issues/6614): array literal with out-of-order indices differs from Go.
+- [Comment on gnolang/gno#5694](https://github.com/gnolang/gno/issues/5694#issuecomment-7636894117): a further case of the unexpected unreal object error.
 
 ## Quick start
 
-You need Linux or macOS, `git`, `bash`, and Go 1.27 or newer. The first run needs network access, to fetch Go modules and to clone each Gno ref. Allow a few minutes, mostly for building Gno.
+You need Linux or macOS, `git`, `bash`, and Go 1.27 or newer. The first run needs network access, to fetch Go modules, which include each Gno ref. Allow a few minutes, mostly for building Gno.
 
 ```
 git clone https://github.com/Aureliolo/doppelgopher.git

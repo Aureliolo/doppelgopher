@@ -194,7 +194,9 @@ func TestJudge(t *testing.T) {
 		{"panic-nil-recover", verdictIntended, 0},
 		{"math-log", verdictIntended, 0},
 		{"math-log-normal-input", verdictNew, 0},
-		{"append-capacity-growth", verdictNew, 0},
+		{"append-capacity-growth", verdictKnown, 6613},
+		{"nil-dereference", verdictKnown, 6612},
+		{"out-of-order-array-literal", verdictKnown, 6614},
 		{"timeout", verdictNew, 0},
 	}
 	for _, tc := range tests {
@@ -223,7 +225,7 @@ func TestRunNeedsGnoRoot(t *testing.T) {
 func TestJudgeNamesNewBucketsFromTheirID(t *testing.T) {
 	t.Parallel()
 
-	if got := lang.Judge("append-capacity-growth").Title; got != "append capacity growth" {
+	if got := lang.Judge("math-log-normal-input").Title; got != "math log normal input" {
 		t.Fatalf("got %q", got)
 	}
 }

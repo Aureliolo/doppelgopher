@@ -69,10 +69,10 @@ func ReadList(path string) ([]report.ListEntry, error) {
 
 var noExample = report.Example{Program: "", Left: "", Right: ""}
 
-// CatalogueCalls are the SetBucket calls for every listed bucket, then for every bucket of r
-// (which may be nil), sorted by id. A bucket of r replaces the list entry of the same id, so
-// its example is kept.
-func CatalogueCalls(intended, known []report.ListEntry, r *report.Report) []Call {
+// CatalogueCalls are the SetBucket calls for every listed bucket, then for every bucket of the
+// reports (nil ones are skipped), sorted by id and one call per id. A bucket of a report replaces the
+// list entry of the same id, and a later report replaces an earlier one, so its example is kept.
+func CatalogueCalls(intended, known []report.ListEntry, reports ...*report.Report) []Call {
 	byID := map[string]Call{}
 
 	for _, e := range intended {
@@ -83,7 +83,11 @@ func CatalogueCalls(intended, known []report.ListEntry, r *report.Report) []Call
 		byID[e.ID] = setBucket(e.ID, e.Title, "known", e.Issue, noExample)
 	}
 
-	if r != nil {
+	for _, r := range reports {
+		if r == nil {
+			continue
+		}
+
 		for _, b := range r.Buckets {
 			byID[b.ID] = setBucket(b.ID, b.Title, b.Verdict, b.Issue, b.Example)
 		}
