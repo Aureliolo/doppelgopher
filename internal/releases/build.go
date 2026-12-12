@@ -69,6 +69,12 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 		return Result{}, err
 	}
 
+	if res.Refused != "" {
+		res.Tests = TestsNotRun
+
+		return res, nil
+	}
+
 	err = b.test(t, pkg, &res)
 
 	return res, err
