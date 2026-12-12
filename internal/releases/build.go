@@ -38,6 +38,8 @@ type Builder struct {
 	Src string
 	// Work is a scratch directory the caller removes. It holds the Go cache and gno's home.
 	Work string
+	// Deps are package directories deployed, and copied into the test workspace, before the package.
+	Deps []string
 
 	mu     sync.Mutex
 	builds map[string]*build
@@ -64,7 +66,7 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 
 	res := Result{Ref: ref.Name}
 
-	res.Refused, err = deploy(t, pkg)
+	res.Refused, err = deploy(t, pkg, b.Deps)
 	if err != nil {
 		return Result{}, err
 	}
@@ -176,9 +178,16 @@ func exe() string {
 }
 
 // deploy returns the refusal's reason, empty when the package deployed.
-func deploy(t tools, pkg string) (string, error) {
+func deploy(t tools, pkg string, deps []string) (string, error) {
+	//nolint:prealloc // two or three entries
+	args := []string{"deploy", "-pkg", pkg}
+
+	for _, dep := range deps {
+		args = append(args, "-dep", dep)
+	}
+
 	//nolint:gosec,noctx // a binary built above
-	cmd := exec.Command(t.doppelgopher, "deploy", "-pkg", pkg)
+	cmd := exec.Command(t.doppelgopher, args...)
 
 	var stdout, stderr bytes.Buffer
 
@@ -215,7 +224,7 @@ func hasTests(pkg string) (bool, error) {
 
 // workspace copies the package next to the ref's own examples under ws and returns the package's directory.
 // gno resolves gno.land imports only inside a workspace.
-func workspace(t tools, pkg, ws string) (string, error) {
+func workspace(t tools, pkg string, deps []string, ws string) (string, error) {
 	mod, err := gnomod.ParseDir(pkg)
 	if err != nil {
 		return "", fmt.Errorf("read gnomod.toml: %w", err)
@@ -231,6 +240,17 @@ func workspace(t tools, pkg, ws string) (string, error) {
 		copyTree(examples, filepath.Join(root, "gno.land")),
 		copyTree(pkg, dir),
 	)
+
+	for _, dep := range deps {
+		depMod, depErr := gnomod.ParseDir(dep)
+		if depErr != nil {
+			return "", fmt.Errorf("read gnomod.toml of dep %s: %w", dep, depErr)
+		}
+
+		depDir := filepath.Join(root, filepath.FromSlash(depMod.Module))
+		err = errors.Join(err, copyTree(dep, depDir))
+	}
+
 	if err != nil {
 		return "", fmt.Errorf("make workspace: %w", err)
 	}
@@ -254,7 +274,7 @@ func (b *Builder) test(t tools, pkg string, res *Result) error {
 
 	defer func() { _ = os.RemoveAll(ws) }()
 
-	dir, err := workspace(t, pkg, ws)
+	dir, err := workspace(t, pkg, b.Deps, ws)
 	if err != nil {
 		return err
 	}
