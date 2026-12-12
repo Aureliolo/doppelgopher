@@ -2,7 +2,7 @@
   {"id": "panic-message-text", "title": "Runtime panic message text differs from Go", "issue": 6538},
   {"id": "interface-method-expression", "title": "Interface method expressions are rejected", "issue": 5787},
   {"id": "unreal-object-single-op", "title": "Unexpected unreal object when one operation passes a fresh aliased object to another realm", "issue": 5694},
-  {"id": "nil-dereference", "title": "Nil pointer dereference panics with a different message than Go", "issue": 6612},
+  {"id": "nil-dereference", "title": "Gno cannot recover a nil pointer dereference panic, unlike Go", "issue": 6612},
   {"id": "append-capacity-growth", "title": "append grows capacity differently from Go", "issue": 6613},
   {"id": "out-of-order-array-literal", "title": "Array literal with out-of-order indices differs from Go", "issue": 6614}
 ]

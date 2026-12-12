@@ -114,7 +114,7 @@ Go:  @append-capacity-growth: [3/3:1,2,3,][4/6:9,2,3,4,]
 Gno: @append-capacity-growth: [3/3:1,2,3,][4/4:9,2,3,4,]
 ```
 
-Go grows the capacity to 6 and Gno to 4. The verdict is `new`, because the id is on neither list.
+Go grows the capacity to 6 and Gno to 4. The verdict is `known`, because the id is on `known.json` with gnolang/gno issue 6613.
 
 **persist** (does state survive) generates a random realm with tangled state: maps, slices, pointers and values shared between objects. It runs a list of operations three ways: as one transaction, as one transaction per operation, and as one crossing call. The final state, the panics and the errors must agree. The Gno version is the one in `go.mod`, linked as a Go module.
 
@@ -196,7 +196,7 @@ For `lang`, edit one of two files and add one entry with the bucket id and a tit
 - `internal/lang/data/intended.json`: `{"id": "...", "title": "...", "link": "..."}`, with a link to Gno's compatibility documentation.
 - `internal/lang/data/known.json`: `{"id": "...", "title": "...", "issue": 1234}`, with the number of the issue in gnolang/gno.
 
-The lists are embedded in the binary, so rebuild after a change. For `persist`, the two lists are the `intended` and `known` variables in `internal/persist/classify.go`, and each bucket id needs a line in `titles` there. A `persist` bucket with a verdict of its own also needs the same entry in the JSON files above, which the `catalogue` command reads. A test checks that.
+The lists are embedded in the binary, so rebuild after a change. Both `lang` and `persist` read them. A `persist` bucket also needs a line in `titles` in `internal/persist/classify.go`.
 
 ## The gate
 
