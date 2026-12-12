@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,6 +25,44 @@ func (f fake) Check(_ string, ref releases.Ref) (releases.Result, error) {
 	r.Ref = ref.Name
 
 	return r, nil
+}
+
+func TestProgressWritesOneLinePerRefStartAndResult(t *testing.T) {
+	t.Parallel()
+
+	checker := fake{
+		refOld:    {Tests: releases.TestsPass},
+		refMaster: {Refused: "no cur", Tests: releases.TestsNotRun},
+	}
+
+	var progress strings.Builder
+
+	both := []releases.Ref{{Name: refMaster}, {Name: refOld}}
+
+	got, err := releases.CheckAll(&releases.Progress{Checker: checker, W: &progress}, "pkg", both)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(releases.Table("0.9", got), "building") {
+		t.Error("progress leaked into the table")
+	}
+
+	lines := strings.Split(strings.TrimSpace(progress.String()), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("want 4 lines, got %q", lines)
+	}
+
+	for _, want := range []string{
+		"v1.8.1: building",
+		"v1.8.1: deploy ok, tests pass, 0s",
+		"master: building",
+		"master: deploy refused: no cur, tests not run, 0s",
+	} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("progress lacks %q:\n%s", want, progress.String())
+		}
+	}
 }
 
 func TestATestFailureAtOneRefIsNotADeployFailure(t *testing.T) {
