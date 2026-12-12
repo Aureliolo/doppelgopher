@@ -4,18 +4,17 @@ import "strings"
 
 // Bucket ids. Each names a cause, never a seed.
 const (
-	idDeployError     = "realm-deploy-error"
-	idForeignWrite    = "foreign-object-direct-write"
-	idUnrealOneOp     = "unreal-object-single-op"
-	idUnrealBatch     = "unreal-object-one-crossing-call"
-	idUnrealOneTx     = "unreal-object-one-transaction"
-	idOpFailure       = "unclassified-op-failure"
-	idShapeFailure    = "unclassified-shape-failure"
-	idSilentDiffer    = "silent-state-difference"
-	idTimeout         = "timeout"
-	idOpAloneOnly     = "operation-fails-only-as-its-own-transaction"
-	idUnrealOtherOp   = "unreal-object-other-single-op"
-	issueUnrealObject = 5694
+	idDeployError   = "realm-deploy-error"
+	idForeignWrite  = "foreign-object-direct-write"
+	idUnrealOneOp   = "unreal-object-single-op"
+	idUnrealBatch   = "unreal-object-one-crossing-call"
+	idUnrealOneTx   = "unreal-object-one-transaction"
+	idOpFailure     = "unclassified-op-failure"
+	idShapeFailure  = "unclassified-shape-failure"
+	idSilentDiffer  = "silent-state-difference"
+	idTimeout       = "timeout"
+	idOpAloneOnly   = "operation-fails-only-as-its-own-transaction"
+	idUnrealOtherOp = "unreal-object-other-single-op"
 )
 
 const (
@@ -160,12 +159,6 @@ func (f opFailure) differsAlone() bool {
 func (r shapeResult) agreesWith(many shapeResult) bool {
 	return r.dump[0] == many.dump[0] && r.dump[1] == many.dump[0] && many.dump[1] == many.dump[0]
 }
-
-// intended and known are the two checked-in lists. A bucket id on neither is new.
-var (
-	intended = map[string]bool{idForeignWrite: true}
-	known    = map[string]int{idUnrealOneOp: issueUnrealObject}
-)
 
 // titles says in one line what each bucket id means.
 var titles = map[string]string{

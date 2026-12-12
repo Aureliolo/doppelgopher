@@ -21,4 +21,16 @@ for report in "$root"/reports/*.json; do
 		-remote https://rpc.onyx.testnets.gno.land:443 -chainid onyx-1 -key nightly \
 		-home "$work/keys" -gnokey "$work/bin/gnokey" || status=1
 done
+# One run a night over every report: each catalogue call re-sends every list entry, so one per
+# report would cost about thirteen times the fee of the submits.
+reports=()
+for report in "$root"/reports/*.json; do
+	reports+=(-report "$report")
+done
+if [ "${#reports[@]}" -gt 0 ]; then
+	"$work/bin/doppelgopher" catalogue "${reports[@]}" -realm "$GNO_REALM" \
+		-intended "$root/internal/lang/data/intended.json" -known "$root/internal/lang/data/known.json" \
+		-remote https://rpc.onyx.testnets.gno.land:443 -chainid onyx-1 -key nightly \
+		-home "$work/keys" -gnokey "$work/bin/gnokey" || status=1
+fi
 exit "$status"

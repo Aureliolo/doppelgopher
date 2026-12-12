@@ -92,8 +92,8 @@ func checkBuckets(t *testing.T, r *report.Report) {
 		verdict string
 		issue   int
 	}{
-		"append-capacity-growth":      {verdictNew, 0},
-		"out-of-order-array-literal":  {verdictNew, 0},
+		"append-capacity-growth":      {verdictKnown, 6613},
+		"out-of-order-array-literal":  {verdictKnown, 6614},
 		"interface-method-expression": {verdictKnown, 5787},
 		"slice-to-array-pointer":      {verdictNew, 0},
 		idPanicText:                   {verdictKnown, 6538},

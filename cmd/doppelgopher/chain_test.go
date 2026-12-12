@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -91,21 +93,63 @@ func TestSubmitRefusals(t *testing.T) {
 func TestCatalogueDry(t *testing.T) {
 	t.Parallel()
 
-	var out, errOut bytes.Buffer
+	out := catalogueDry(t, validReport)
 
-	args := append([]string{cmdCatalogue, flagDry, flagReport, validReport}, listFlags()...)
-	if got := run(append(args, dryFlags()...), &out, &errOut); got != 0 {
-		t.Fatalf("exit %d, stderr %q", got, errOut.String())
-	}
-
-	if n := strings.Count(out.String(), setBucketFunc); n != 4 {
-		t.Fatalf("want one SetBucket command per bucket, got %d in %q", n, out.String())
+	if n := strings.Count(out, setBucketFunc); n != 4 {
+		t.Fatalf("want one SetBucket command per bucket, got %d in %q", n, out)
 	}
 
 	for _, id := range []string{"map-iteration-order", "panic-message-text", "rune-slice-capacity", "timeout"} {
-		if !strings.Contains(out.String(), setBucketFunc+" '-args' '"+id+"'") {
-			t.Errorf("no SetBucket for %s in %q", id, out.String())
+		if !strings.Contains(out, setBucketFunc+" '-args' '"+id+"'") {
+			t.Errorf("no SetBucket for %s in %q", id, out)
 		}
+	}
+}
+
+// catalogueDry runs a dry catalogue over the reports and returns what it printed.
+func catalogueDry(t *testing.T, reports ...string) string {
+	t.Helper()
+
+	args := []string{cmdCatalogue, flagDry}
+	for _, r := range reports {
+		args = append(args, flagReport, r)
+	}
+
+	var out, errOut bytes.Buffer
+
+	args = append(append(args, listFlags()...), dryFlags()...)
+	if got := run(args, &out, &errOut); got != 0 {
+		t.Fatalf("exit %d, stderr %q", got, errOut.String())
+	}
+
+	return out.String()
+}
+
+func TestCatalogueDryTakesManyReports(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile(validReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other := filepath.Join(t.TempDir(), "other.json")
+	renamed := strings.Replace(string(data), "map-iteration-order", "another-bucket", 1)
+
+	//nolint:gosec // a path in the test's own temp dir
+	err = os.WriteFile(other, []byte(renamed), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := catalogueDry(t, validReport, other)
+
+	if n := strings.Count(out, setBucketFunc); n != 5 {
+		t.Fatalf("want one SetBucket per bucket of both reports, got %d in %q", n, out)
+	}
+
+	if !strings.Contains(out, setBucketFunc+" '-args' 'another-bucket'") {
+		t.Errorf("no SetBucket for the second report in %q", out)
 	}
 }
 

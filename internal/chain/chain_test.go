@@ -22,6 +22,7 @@ const (
 	validPath   = "../report/testdata/valid.json"
 	fakeHash    = "aGFzaA=="
 	timeoutID   = "timeout"
+	mapOrderID  = "map-iteration-order"
 	testGasFee  = "1ugnot"
 	testGasWant = 5
 )
@@ -139,7 +140,7 @@ func TestCatalogueCalls(t *testing.T) {
 	t.Parallel()
 
 	intended := []report.ListEntry{
-		{ID: "map-iteration-order", Title: "listed", Link: "", Issue: 0},
+		{ID: mapOrderID, Title: "listed", Link: "", Issue: 0},
 		{ID: "a-first", Title: "A", Link: "", Issue: 0},
 	}
 	known := []report.ListEntry{{ID: "z-last", Title: "Z", Link: "", Issue: 12}}
@@ -150,7 +151,7 @@ func TestCatalogueCalls(t *testing.T) {
 		ids[i], verdicts[i] = c.Args[0], c.Args[2]
 	}
 
-	wantIDs := []string{"a-first", "map-iteration-order", timeoutID, "z-last"}
+	wantIDs := []string{"a-first", mapOrderID, timeoutID, "z-last"}
 	if !reflect.DeepEqual(ids, wantIDs) {
 		t.Fatalf("ids %v, want %v", ids, wantIDs)
 	}
@@ -162,6 +163,35 @@ func TestCatalogueCalls(t *testing.T) {
 
 	if issue := calls[3].Args[3]; issue != "12" {
 		t.Fatalf("known issue %q, want 12", issue)
+	}
+}
+
+func TestCatalogueCallsTakeTheUnionOfReports(t *testing.T) {
+	t.Parallel()
+
+	first, second := readValid(t), readValid(t)
+	second.Buckets = []report.Bucket{
+		{
+			ID:      "extra-bucket",
+			Count:   1,
+			Verdict: "new",
+			Issue:   0,
+			Title:   "Extra",
+			Example: report.Example{},
+		},
+		first.Buckets[1],
+	}
+
+	calls := chain.CatalogueCalls(nil, nil, first, nil, second)
+	ids := make([]string, len(calls))
+
+	for i, c := range calls {
+		ids[i] = c.Args[0]
+	}
+
+	want := []string{"extra-bucket", mapOrderID, timeoutID}
+	if !reflect.DeepEqual(ids, want) {
+		t.Fatalf("ids %v, want %v", ids, want)
 	}
 }
 
