@@ -140,10 +140,10 @@ func TestCatalogueCalls(t *testing.T) {
 	t.Parallel()
 
 	intended := []report.ListEntry{
-		{ID: mapOrderID, Title: "listed", Link: "", Issue: 0},
-		{ID: "a-first", Title: "A", Link: "", Issue: 0},
+		{ID: mapOrderID, Title: "listed", Link: "", Issue: 0, Found: false},
+		{ID: "a-first", Title: "A", Link: "", Issue: 0, Found: false},
 	}
-	known := []report.ListEntry{{ID: "z-last", Title: "Z", Link: "", Issue: 12}}
+	known := []report.ListEntry{{ID: "z-last", Title: "Z", Link: "", Issue: 12, Found: false}}
 	calls := chain.CatalogueCalls(intended, known, readValid(t))
 	ids, verdicts := make([]string, len(calls)), make([]string, len(calls))
 
@@ -198,10 +198,10 @@ func TestCatalogueCallsTakeTheUnionOfReports(t *testing.T) {
 func TestCatalogueKeepsReportExample(t *testing.T) {
 	t.Parallel()
 
-	listed := []report.ListEntry{{ID: timeoutID, Title: "listed", Link: "", Issue: 0}}
+	listed := []report.ListEntry{{ID: timeoutID, Title: "listed", Link: "", Issue: 0, Found: false}}
 
 	for _, c := range chain.CatalogueCalls(listed, nil, readValid(t)) {
-		if c.Args[0] == timeoutID && (c.Args[1] != "Case timed out" || c.Args[5] != "ok\n") {
+		if c.Args[0] == timeoutID && (c.Args[1] != "Case timed out" || c.Args[6] != "ok\n") {
 			t.Fatalf("report bucket lost: %v", c.Args)
 		}
 	}
@@ -430,5 +430,34 @@ func TestRetrySendsAgainWhenReportDidNotLand(t *testing.T) {
 	res := retryWithStore(t, "No runs from this address.")
 	if res.err != nil || res.hash != fakeHash || res.sent != 2 {
 		t.Fatalf("%+v, want the hash after two broadcasts", res)
+	}
+}
+
+func TestCatalogueMarksOwnFindsFromTheKnownList(t *testing.T) {
+	t.Parallel()
+
+	known := []report.ListEntry{
+		{ID: "mine", Title: "M", Link: "", Issue: 7, Found: true},
+		{ID: "theirs", Title: "T", Link: "", Issue: 8, Found: false},
+	}
+	rep := readValid(t)
+	rep.Buckets = []report.Bucket{
+		{
+			ID:      "mine",
+			Count:   1,
+			Verdict: "known",
+			Issue:   7,
+			Title:   "M",
+			Example: report.Example{Program: "p", Left: "l", Right: "r"},
+		},
+	}
+
+	got := map[string]string{}
+	for _, c := range chain.CatalogueCalls(nil, known, rep) {
+		got[c.Args[0]] = c.Args[4]
+	}
+
+	if got["mine"] != "true" || got["theirs"] != "false" {
+		t.Fatalf("found flags %v", got)
 	}
 }

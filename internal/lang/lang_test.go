@@ -229,3 +229,54 @@ func TestJudgeNamesNewBucketsFromTheirID(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestRenderHasNoEmptyImportBlock(t *testing.T) {
+	t.Parallel()
+
+	src := lang.Render([]lang.Unit{{Label: "x", Body: "println(1)", Final: true}})
+	if strings.Contains(src, "import") {
+		t.Fatalf("a program that needs no package has an import block:\n%s", src)
+	}
+}
+
+func TestShowKeepsTheStatementsAndDropsTheHarness(t *testing.T) {
+	t.Parallel()
+
+	src := lang.Show([]lang.Unit{{Label: "x", Body: "return pB(true)"}})
+
+	if !strings.Contains(src, "try(\"x\", func() string { return pB(true) })") {
+		t.Errorf("the checked statement is missing:\n%s", src)
+	}
+
+	for _, unwanted := range []string{"func try(", "func pB(", "func show(", "\"strconv\"", "import ("} {
+		if strings.Contains(src, unwanted) {
+			t.Errorf("shown program has %q:\n%s", unwanted, src)
+		}
+	}
+}
+
+func TestJudgeTitlesAFilteredNewBucketFromTheNewList(t *testing.T) {
+	t.Parallel()
+
+	j := lang.Judge("slice-to-array-pointer")
+	if j.Verdict != verdictNew || strings.Contains(j.Title, "slice to array pointer") {
+		t.Fatalf("got %+v", j)
+	}
+}
+
+func TestMinMaxTitleDoesNotClaimGoRejectsThem(t *testing.T) {
+	t.Parallel()
+
+	got := lang.Judge("builtin-min-max").Title
+	if !strings.Contains(got, "Go 1.21") || strings.Contains(got, "after Go 1.17") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestJudgeFoundIsNotAVerdict(t *testing.T) {
+	t.Parallel()
+
+	if j := lang.Judge("nil-dereference"); j.Verdict != verdictKnown {
+		t.Fatalf("got %+v", j)
+	}
+}

@@ -265,6 +265,8 @@ func TestLocalChain(t *testing.T) {
 		t.Fatalf("submit exit %d, stderr %q", got, errOut.String())
 	}
 
+	runLine := regexp.MustCompile(`- Run 1, \d{4}-\d\d-\d\d \d\d:\d\d UTC, `)
+
 	hash := regexp.MustCompile(`^[A-Za-z0-9+/]{43}=$`)
 	if !hash.MatchString(strings.TrimSpace(out.String())) {
 		t.Fatalf("submit printed %q, want a transaction hash", out.String())
@@ -280,7 +282,9 @@ func TestLocalChain(t *testing.T) {
 	}
 
 	runner := lc.render(realm, "runner/"+lc.address)
-	if !strings.Contains(runner, "| 1 | lang | master | 01234567 | 42 | 100 | 2 |") {
+	if !runLine.MatchString(runner) || !strings.Contains(runner, "- Run 1, ") ||
+		!strings.Contains(runner, "lang on master, commit [01234567]") ||
+		!strings.Contains(runner, "seed 42, 100 cases, 2 buckets") {
 		t.Fatalf("runner page does not show the run:\n%s", runner)
 	}
 
@@ -322,7 +326,9 @@ func (lc *localChain) submitPersist(realm string) {
 	}
 
 	runner := lc.render(realm, "runner/"+lc.address)
-	if !strings.Contains(runner, "| 2 | persist | master | 01234567 | 43 | 100 | 2 |") {
+	if !strings.Contains(runner, "- Run 2, ") ||
+		!strings.Contains(runner, "persist on master, commit [01234567]") ||
+		!strings.Contains(runner, "seed 43, 100 cases, 2 buckets") {
 		lc.t.Fatalf("runner page does not show the persist run:\n%s", runner)
 	}
 }

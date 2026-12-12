@@ -75,12 +75,15 @@ var noExample = report.Example{Program: "", Left: "", Right: ""}
 func CatalogueCalls(intended, known []report.ListEntry, reports ...*report.Report) []Call {
 	byID := map[string]Call{}
 
+	found := map[string]bool{}
+
 	for _, e := range intended {
-		byID[e.ID] = setBucket(e.ID, e.Title, "intended", 0, noExample)
+		byID[e.ID] = setBucket(e.ID, e.Title, "intended", 0, false, noExample)
 	}
 
 	for _, e := range known {
-		byID[e.ID] = setBucket(e.ID, e.Title, "known", e.Issue, noExample)
+		found[e.ID] = e.Found
+		byID[e.ID] = setBucket(e.ID, e.Title, "known", e.Issue, e.Found, noExample)
 	}
 
 	for _, r := range reports {
@@ -89,7 +92,14 @@ func CatalogueCalls(intended, known []report.ListEntry, reports ...*report.Repor
 		}
 
 		for _, b := range r.Buckets {
-			byID[b.ID] = setBucket(b.ID, b.Title, b.Verdict, b.Issue, b.Example)
+			byID[b.ID] = setBucket(
+				b.ID,
+				b.Title,
+				b.Verdict,
+				b.Issue,
+				b.Verdict == "known" && found[b.ID],
+				b.Example,
+			)
 		}
 	}
 
@@ -108,9 +118,16 @@ func CatalogueCalls(intended, known []report.ListEntry, reports ...*report.Repor
 	return calls
 }
 
-func setBucket(id, title, verdict string, issue int, ex report.Example) Call {
+func setBucket(id, title, verdict string, issue int, found bool, ex report.Example) Call {
 	return Call{Func: "SetBucket", Args: []string{
-		id, title, verdict, strconv.Itoa(issue), ex.Program, ex.Left, ex.Right,
+		id,
+		title,
+		verdict,
+		strconv.Itoa(issue),
+		strconv.FormatBool(found),
+		ex.Program,
+		ex.Left,
+		ex.Right,
 	}}
 }
 

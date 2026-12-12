@@ -24,7 +24,9 @@ func main(cur realm) {
 //
 // [Back to the scoreboard](/r/doppelgopher/doppelgopher)
 //
-// | Run | Check | Release | Commit | Seed | Cases | Buckets |
-// |---|---|---|---|---|---|---|
-// | 2 | persist | v1.8.1 | 11111111 | 5 | 50 | 0 |
-// | 1 | lang | v1.8.1 | 11111111 | 4 | 100 | 1 |
+// ## Runs
+//
+// The newest 50 at most, newest first.
+//
+// - Run 2, 2009-02-13 23:31 UTC, persist on v1.8.1, commit [11111111](https://github.com/gnolang/gno/commit/1111111111111111111111111111111111111111), seed 5, 50 cases, 0 buckets
+// - Run 1, 2009-02-13 23:31 UTC, lang on v1.8.1, commit [11111111](https://github.com/gnolang/gno/commit/1111111111111111111111111111111111111111), seed 4, 100 cases, 1 bucket

@@ -8,12 +8,14 @@ import (
 
 const (
 	chartMax    = 12
-	chartW      = 640
-	chartH      = 280
-	chartLeft   = 48
-	chartRight  = 24
-	chartTop    = 44
-	chartBottom = 44
+	chartW      = 480
+	chartH      = 260
+	chartLeft   = 44
+	chartRight  = 20
+	chartTop    = 64
+	chartBottom = 40
+	chartInset  = 36 // keeps the end points and their labels clear of the axis and the edge
+	labelGap    = 52 // least space per release label
 	labelMax    = 9
 )
 
@@ -34,11 +36,16 @@ func chartSVG(id string, labels []string, counts []int) string {
 		}
 	}
 	plotW, plotH := chartW-chartLeft-chartRight, chartH-chartTop-chartBottom
+	spanW := plotW - 2*chartInset
 	xAt := func(i int) int {
 		if len(counts) == 1 {
 			return chartLeft + plotW/2
 		}
-		return chartLeft + plotW*i/(len(counts)-1)
+		return chartLeft + chartInset + spanW*i/(len(counts)-1)
+	}
+	step := 1
+	if len(counts) > 1 {
+		step = (labelGap*(len(counts)-1) + spanW - 1) / spanW
 	}
 	yAt := func(v int) int { return chartTop + plotH - plotH*v/top }
 
@@ -46,11 +53,11 @@ func chartSVG(id string, labels []string, counts []int) string {
 	b.WriteString("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + strconv.Itoa(chartW) + " " + strconv.Itoa(chartH) +
 		"\" width=\"" + strconv.Itoa(chartW) + "\" height=\"" + strconv.Itoa(chartH) + "\" role=\"img\">")
 	b.WriteString("<title>Cases per release for " + id + "</title>")
-	b.WriteString("<style>.bg{fill:#fff}.tx{fill:#1f2328;font:12px sans-serif}.hd{font-size:14px;font-weight:bold}" +
+	b.WriteString("<style>.bg{fill:#fff}.tx{fill:#1f2328;font:13px sans-serif}.hd{font-size:15px;font-weight:bold}" +
 		".gr{stroke:#d0d7de}.ln{stroke:#0550ae;fill:none;stroke-width:2}.pt{fill:#0550ae}" +
 		"@media (prefers-color-scheme:dark){.bg{fill:#0d1117}.tx{fill:#e6edf3}.gr{stroke:#30363d}.ln{stroke:#79c0ff}.pt{fill:#79c0ff}}</style>")
 	b.WriteString("<rect class=\"bg\" width=\"100%\" height=\"100%\" rx=\"6\"/>")
-	b.WriteString("<text class=\"tx hd\" x=\"" + strconv.Itoa(chartLeft) + "\" y=\"24\">Cases per release: " + id + "</text>")
+	b.WriteString("<text class=\"tx hd\" x=\"" + strconv.Itoa(chartLeft) + "\" y=\"26\">Cases per release: " + id + "</text>")
 
 	ticks := []int{0, top}
 	if top > 1 {
@@ -74,6 +81,9 @@ func chartSVG(id string, labels []string, counts []int) string {
 		label := labels[i]
 		if len(label) > labelMax {
 			label = label[:labelMax-1] + "~"
+		}
+		if i%step != 0 && i != len(counts)-1 {
+			continue
 		}
 		b.WriteString("<text class=\"tx\" x=\"" + x + "\" y=\"" + strconv.Itoa(chartH-chartBottom+20) + "\" text-anchor=\"middle\">" + label + "</text>")
 	}

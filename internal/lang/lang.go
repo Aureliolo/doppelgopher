@@ -193,7 +193,7 @@ func (r *runner) example(ctx context.Context, id string, units []Unit) report.Ex
 	src := Render(units)
 	o := r.execute(ctx, src)
 
-	return report.Example{Program: src, Left: summary(o.Go), Right: summary(o.Gno)}
+	return report.Example{Program: Show(units), Left: summary(o.Go), Right: summary(o.Gno)}
 }
 
 // summary is the part of an output that matters: the checked lines and the panic line, else its head.

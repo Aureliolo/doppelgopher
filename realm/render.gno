@@ -3,6 +3,7 @@ package doppelgopher
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"gno.land/p/nt/avl/v0"
 )
@@ -49,7 +50,11 @@ func tally(run *Run) (n map[string]int) {
 	n = map[string]int{}
 	run.Buckets.Iterate("", "", func(id string, _ any) bool {
 		if info := catalogueEntry(id); info != nil {
-			n[info.Verdict]++
+			if info.Found {
+				n["found"]++
+			} else {
+				n[info.Verdict]++
+			}
 		} else {
 			n["uncatalogued"]++
 		}
@@ -65,35 +70,194 @@ func catalogueEntry(id string) *BucketInfo {
 	return nil
 }
 
+const (
+	repoURL   = "https://github.com/Aureliolo/doppelgopher"
+	commitURL = "https://github.com/gnolang/gno/commit/"
+	wrapAt    = 72
+)
+
+// verdictLabel is how a catalogue verdict reads on a page.
+func verdictLabel(info *BucketInfo) string {
+	switch {
+	case info == nil:
+		return "uncatalogued"
+	case info.Found:
+		return "found by Doppelgopher"
+	}
+	return info.Verdict
+}
+
+func issueLink(issue int) string {
+	n := strconv.Itoa(issue)
+	return "[#" + n + "](" + issueURL + n + ")"
+}
+
+func commitLink(commit string) string {
+	return "[" + commit[:8] + "](" + commitURL + commit + ")"
+}
+
+func plural(n int, one string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + one + "s"
+}
+
+func when(unix int64) string {
+	return time.Unix(unix, 0).UTC().Format("2006-01-02 15:04") + " UTC"
+}
+
+// refRank orders releases: tagged versions by number, then every other ref (master) in first-seen order.
+func refRank(ref string) (n [3]int, ok bool) {
+	if len(ref) < 2 || ref[0] != 'v' {
+		return n, false
+	}
+	parts := strings.Split(ref[1:], ".")
+	if len(parts) < 3 {
+		return n, false
+	}
+	for i := 0; i < 3; i++ {
+		digits := 0
+		for digits < len(parts[i]) && parts[i][digits] >= '0' && parts[i][digits] <= '9' {
+			digits++
+		}
+		if digits == 0 {
+			return n, false
+		}
+		v, err := strconv.Atoi(parts[i][:digits])
+		if err != nil {
+			return n, false
+		}
+		n[i] = v
+	}
+	return n, true
+}
+
+func refBefore(a, b string) bool {
+	na, oka := refRank(a)
+	nb, okb := refRank(b)
+	if oka != okb {
+		return oka
+	}
+	if !oka {
+		return false
+	}
+	for i := 0; i < 3; i++ {
+		if na[i] != nb[i] {
+			return na[i] < nb[i]
+		}
+	}
+	return a < b
+}
+
+// orderedRefs lists the releases with an official run, oldest first and master last.
+// Every page and chart uses it, so the order is the same everywhere.
+func orderedRefs() []string {
+	var out []string
+	refOrder.Iterate("", "", func(_ string, v any) bool {
+		ref := v.(string)
+		at := len(out)
+		out = append(out, ref)
+		for at > 0 && refBefore(ref, out[at-1]) {
+			out[at], out[at-1] = out[at-1], out[at]
+			at--
+		}
+		return false
+	})
+	return out
+}
+
+const intro = "Doppelgopher is a differential tester for the GnoVM. It checks that Gno does what Go and its own rules say, " +
+	"and reports every difference it finds. Its source and method are at [github.com/Aureliolo/doppelgopher](" + repoURL + ").\n\n" +
+	"## What it checks\n\n" +
+	"- **lang** runs random programs that are valid in both languages under real Go and under Gno. Any difference in output, panic or exit is a finding.\n" +
+	"- **persist** runs random realms with tangled state as one transaction, as one transaction per operation and as one crossing call. Any difference in state, panic or error is a finding.\n\n" +
+	"## How to read the numbers\n\n" +
+	"- **Cases** is how many generated programs or realms ran. Most match, and the rest land in buckets.\n" +
+	"- **Buckets** group differing cases by cause. A bucket's number is how many cases landed in it.\n" +
+	"- **New** is a difference on no list yet.\n" +
+	"- **Found by Doppelgopher** is a difference whose GitHub issue was filed from this tool's own findings.\n" +
+	"- **Known** is a difference that already has an issue filed by someone else.\n" +
+	"- **Intended** is a difference Gno documents as deliberate, with a link to the compatibility doc.\n" +
+	"- **Uncatalogued** is a bucket the catalogue has no entry for yet.\n" +
+	"- The **catalogue owner** is the address that deployed this realm. Only it writes bucket titles, verdicts and examples.\n" +
+	"- The **official runner** is the one address whose runs fill these tables and charts. Runs from other addresses show on their own runner page only.\n\n"
+
 func renderHome() string {
 	var b strings.Builder
 	b.WriteString("# Doppelgopher scoreboard\n\n")
-	b.WriteString("Catalogue owner: " + deployer.String() + "\n\n")
-	b.WriteString("Differential tests of the GnoVM. Each row is the latest official run for one check on one Gno release.\n\n")
+	b.WriteString(intro)
 	if official == "" {
-		b.WriteString("No official runner is set yet.\n")
+		b.WriteString("## Latest results\n\nNo official runner is set yet.\n\n## Who runs this\n\n- Catalogue owner: " + deployer.String() + "\n")
 		return b.String()
 	}
-	b.WriteString("| Check | Release | Commit | Cases | Buckets | New | Known | Intended | Uncatalogued |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|\n")
-	refOrder.ReverseIterate("", "", func(_ string, v any) bool {
-		ref := v.(string)
+	refs := orderedRefs()
+	var last *Run
+	for _, ref := range refs {
+		for _, mode := range modes {
+			if run := officialRun(mode, ref); run != nil && (last == nil || run.Time >= last.Time) {
+				last = run
+			}
+		}
+	}
+	b.WriteString("## Latest results\n\n")
+	b.WriteString("The official runner submits a run every night.")
+	if last != nil {
+		b.WriteString(" The latest official run is from " + when(last.Time) + ".")
+	}
+	b.WriteString(" Releases run from oldest to newest, with master last. ")
+	b.WriteString("Rows are often equal across releases. That is expected: the same programs ran on each release, and Gno behaved the same. " +
+		"A change in Gno shows up as a difference between releases.\n")
+	for _, ref := range refs {
+		b.WriteString("\n### [" + ref + "](" + baseURL + ":release/" + ref + ")\n\n")
 		for _, mode := range modes {
 			run := officialRun(mode, ref)
 			if run == nil {
 				continue
 			}
 			n := tally(run)
-			b.WriteString("| " + mode + " | [" + ref + "](" + baseURL + ":release/" + ref + ") | " + shortCommit(run) +
-				" | " + strconv.Itoa(run.Cases) + " | " + strconv.Itoa(run.Buckets.Size()) +
-				" | " + strconv.Itoa(n[VerdictNew]) + " | " + strconv.Itoa(n[VerdictKnown]) +
-				" | " + strconv.Itoa(n[VerdictIntended]) + " | " + strconv.Itoa(n["uncatalogued"]) + " |\n")
+			b.WriteString("- **" + mode + "**, " + when(run.Time) + ", commit " + commitLink(run.GnoCommit) + ": " +
+				plural(run.Cases, "case") + ", " + plural(run.Buckets.Size(), "bucket") + ". " +
+				strconv.Itoa(n[VerdictNew]) + " new, " + strconv.Itoa(n["found"]) + " found by Doppelgopher, " +
+				strconv.Itoa(n[VerdictKnown]) + " known, " + strconv.Itoa(n[VerdictIntended]) + " intended, " +
+				strconv.Itoa(n["uncatalogued"]) + " uncatalogued.\n")
 		}
-		return false
-	})
-	b.WriteString("\nOfficial runner: [" + official.String() + "](" + baseURL + ":runner/" + official.String() + ")\n\n")
-	b.WriteString(strconv.Itoa(runs.Size()) + " runs from " + strconv.Itoa(byRunner.Size()) + " runners are stored.\n")
+	}
+	if len(refs) > 0 {
+		newest := refs[len(refs)-1]
+		b.WriteString("\n## Differences on " + newest + "\n\nEach one opens an example program with the Go and Gno results.\n\n")
+		writeBuckets(&b, newest)
+	}
+	b.WriteString("\n## Who runs this\n\n")
+	b.WriteString("- Catalogue owner: " + deployer.String() + "\n")
+	b.WriteString("- Official runner: [" + official.String() + "](" + baseURL + ":runner/" + official.String() + ")\n\n")
+	b.WriteString(plural(runs.Size(), "run") + " from " + plural(byRunner.Size(), "runner") + " are stored.\n")
 	return b.String()
+}
+
+// writeBuckets lists the buckets of the official runs of a release, one line each.
+func writeBuckets(b *strings.Builder, ref string) {
+	for _, mode := range modes {
+		run := officialRun(mode, ref)
+		if run == nil || run.Buckets.Size() == 0 {
+			continue
+		}
+		b.WriteString("**" + mode + "**\n\n")
+		run.Buckets.Iterate("", "", func(id string, count any) bool {
+			info := catalogueEntry(id)
+			b.WriteString("- [" + id + "](" + baseURL + ":bucket/" + id + "): " + plural(count.(int), "case") + ", " + verdictLabel(info))
+			if info != nil && info.Issue > 0 {
+				b.WriteString(", " + issueLink(info.Issue))
+			}
+			b.WriteString(".")
+			if info != nil {
+				b.WriteString(" " + info.Title)
+			}
+			b.WriteString("\n")
+			return false
+		})
+		b.WriteString("\n")
+	}
 }
 
 func renderRelease(ref string) string {
@@ -107,27 +271,28 @@ func renderRelease(ref string) string {
 		}
 		found = true
 		b.WriteString("\n## " + mode + "\n\n")
-		b.WriteString("Run " + strconv.Itoa(run.ID) + ", commit " + run.GnoCommit + ", seed " + strconv.FormatInt(run.Seed, 10) +
-			", " + strconv.Itoa(run.Cases) + " cases")
+		b.WriteString("- Run " + strconv.Itoa(run.ID) + " on " + when(run.Time) + "\n")
+		b.WriteString("- Commit " + commitLink(run.GnoCommit) + "\n")
+		b.WriteString("- Seed " + strconv.FormatInt(run.Seed, 10) + ", " + plural(run.Cases, "case") + "\n")
 		if run.GoVersion != "" {
-			b.WriteString(", Go " + run.GoVersion)
+			b.WriteString("- Go " + run.GoVersion + "\n")
 		}
-		b.WriteString("\n\n")
+		b.WriteString("\n")
 		if run.Buckets.Size() == 0 {
 			b.WriteString("No differences found.\n")
 			continue
 		}
-		b.WriteString("| Bucket | Verdict | Issue | Cases | Title |\n|---|---|---|---|---|\n")
 		run.Buckets.Iterate("", "", func(id string, count any) bool {
-			verdict, issue, title := "uncatalogued", "-", ""
-			if info := catalogueEntry(id); info != nil {
-				verdict, title = info.Verdict, info.Title
-				if info.Issue > 0 {
-					issue = "[#" + strconv.Itoa(info.Issue) + "](" + issueURL + strconv.Itoa(info.Issue) + ")"
-				}
+			info := catalogueEntry(id)
+			b.WriteString("- [" + id + "](" + baseURL + ":bucket/" + id + ") (" + plural(count.(int), "case") + "): " + verdictLabel(info))
+			if info != nil && info.Issue > 0 {
+				b.WriteString(", " + issueLink(info.Issue))
 			}
-			b.WriteString("| [" + id + "](" + baseURL + ":bucket/" + id + ") | " + verdict + " | " + issue +
-				" | " + strconv.Itoa(count.(int)) + " | " + title + " |\n")
+			b.WriteString(".")
+			if info != nil {
+				b.WriteString(" " + info.Title)
+			}
+			b.WriteString("\n")
 			return false
 		})
 	}
@@ -135,6 +300,31 @@ func renderRelease(ref string) string {
 		b.WriteString("\nNo official run for this release.\n")
 	}
 	return b.String()
+}
+
+// legend says what Left and Right mean for the check a bucket was seen in.
+func legend(mode string) string {
+	switch mode {
+	case ModeLang:
+		return "Left is what Go printed. Right is what Gno printed. Lines starting with @ are the checked results."
+	case ModePersist:
+		return "Both sides run the same operations on the same realm. Left is the run as one transaction. " +
+			"Right is the run with one transaction per operation. " +
+			"When an operation fails as a transaction of its own there is nothing to compare, so Left says it was not run and Right holds the error."
+	}
+	return "Left and Right are the two results being compared, Go and Gno for lang, one transaction and many for persist."
+}
+
+// bucketMode is the check whose official runs contain the bucket, or "".
+func bucketMode(id string) string {
+	for _, ref := range orderedRefs() {
+		for _, mode := range modes {
+			if run := officialRun(mode, ref); run != nil && run.Buckets.Has(id) {
+				return mode
+			}
+		}
+	}
+	return ""
 }
 
 func renderBucket(id string) string {
@@ -151,14 +341,14 @@ func renderBucket(id string) string {
 	if info == nil {
 		b.WriteString("This bucket has no catalogue entry yet.\n\n")
 	} else {
-		b.WriteString("**" + info.Title + "**\n\nVerdict: " + info.Verdict + "\n\n")
+		b.WriteString("## Verdict\n\n**" + info.Title + "**\n\nVerdict: " + verdictLabel(info) + "\n\n")
 		if info.Issue > 0 {
-			b.WriteString("Issue: [#" + strconv.Itoa(info.Issue) + "](" + issueURL + strconv.Itoa(info.Issue) + ")\n\n")
+			b.WriteString("Issue: " + issueLink(info.Issue) + "\n\n")
 		}
-		b.WriteString("## Example\n\nLeft is Go, or one transaction. Right is Gno, or many transactions.\n\n")
-		for _, part := range [][2]string{{"Program", info.Program}, {"Left", info.Left}, {"Right", info.Right}} {
-			b.WriteString("**" + part[0] + "**\n\n" + codeBlock(part[1]) + "\n")
-		}
+		b.WriteString("## Example\n\n" + legend(bucketMode(id)) + "\n\n")
+		b.WriteString("**Program**\n\n" + codeBlock(info.Program) + "\n")
+		b.WriteString("**Left**\n\n" + codeBlock(wrap(info.Left)) + "\n")
+		b.WriteString("**Right**\n\n" + codeBlock(wrap(info.Right)) + "\n")
 	}
 	if len(labels) > 0 {
 		b.WriteString("## Cases per release\n\n")
@@ -171,11 +361,27 @@ func renderBucket(id string) string {
 	return b.String()
 }
 
-// bucketSeries reads official runs only, oldest release first, for every
-// release that has an official run. The caller cuts it to the chart window.
+// wrap breaks lines longer than wrapAt so a result is never cut off at the edge of its box.
+func wrap(s string) string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		for len(line) > wrapAt {
+			cut := strings.LastIndex(line[:wrapAt], " ")
+			if cut <= 0 {
+				cut = wrapAt
+			}
+			out = append(out, line[:cut])
+			line = strings.TrimLeft(line[cut:], " ")
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
+
+// bucketSeries reads official runs only, oldest release first and master last,
+// for every release that has an official run. The caller cuts it to the chart window.
 func bucketSeries(id string) (labels []string, counts []int) {
-	refOrder.Iterate("", "", func(_ string, v any) bool {
-		ref := v.(string)
+	for _, ref := range orderedRefs() {
 		seen, total := false, 0
 		for _, mode := range modes {
 			run := officialRun(mode, ref)
@@ -191,8 +397,7 @@ func bucketSeries(id string) (labels []string, counts []int) {
 			labels = append(labels, ref)
 			counts = append(counts, total)
 		}
-		return false
-	})
+	}
 	return labels, counts
 }
 
@@ -216,18 +421,15 @@ func renderRunner(addr address) string {
 		b.WriteString("No runs from this address.\n")
 		return b.String()
 	}
-	b.WriteString("| Run | Check | Release | Commit | Seed | Cases | Buckets |\n|---|---|---|---|---|---|---|\n")
+	b.WriteString("## Runs\n\nThe newest " + strconv.Itoa(pageLimit) + " at most, newest first.\n\n")
 	v.(*avl.Tree).ReverseIterateByOffset(0, pageLimit, func(_ string, r any) bool {
 		run := r.(*Run)
-		b.WriteString("| " + strconv.Itoa(run.ID) + " | " + run.Mode + " | " + run.GnoRef + " | " + shortCommit(run) +
-			" | " + strconv.FormatInt(run.Seed, 10) + " | " + strconv.Itoa(run.Cases) + " | " + strconv.Itoa(run.Buckets.Size()) + " |\n")
+		b.WriteString("- Run " + strconv.Itoa(run.ID) + ", " + when(run.Time) + ", " + run.Mode + " on " + run.GnoRef +
+			", commit " + commitLink(run.GnoCommit) + ", seed " + strconv.FormatInt(run.Seed, 10) +
+			", " + plural(run.Cases, "case") + ", " + plural(run.Buckets.Size(), "bucket") + "\n")
 		return false
 	})
 	return b.String()
-}
-
-func shortCommit(run *Run) string {
-	return run.GnoCommit[:8]
 }
 
 // codeBlock fences s with more backticks than any run inside it.

@@ -5,6 +5,7 @@ package doppelgopher
 
 import (
 	"strings"
+	"time"
 
 	"gno.land/p/nt/avl/v0"
 )
@@ -18,6 +19,7 @@ type Run struct {
 	GoVersion string
 	Seed      int64
 	Cases     int
+	Time      int64     // block time, unix seconds
 	Buckets   *avl.Tree // bucket id -> int count
 }
 
@@ -25,6 +27,7 @@ type BucketInfo struct {
 	Title   string
 	Verdict string
 	Issue   int
+	Found   bool // the issue was filed from Doppelgopher's own findings
 	Program string
 	Left    string
 	Right   string
@@ -71,6 +74,7 @@ func Submit(cur realm, mode, gnoRef, gnoCommit, goVersion string, seed int64, ca
 		GoVersion: goVersion,
 		Seed:      seed,
 		Cases:     cases,
+		Time:      time.Now().Unix(),
 		Buckets:   tree,
 	}
 
@@ -93,7 +97,7 @@ func indexRef(ref string) {
 }
 
 // SetBucket sets the catalogue entry for a bucket id. Deployer only.
-func SetBucket(cur realm, id, title, verdict string, issue int, program, left, right string) {
+func SetBucket(cur realm, id, title, verdict string, issue int, found bool, program, left, right string) {
 	assertDeployer(cur)
 	if !validKebab(id) {
 		panic("bucket id must be kebab-case, 1 to 64 characters")
@@ -107,12 +111,15 @@ func SetBucket(cur realm, id, title, verdict string, issue int, program, left, r
 	if issue < 0 {
 		panic("issue must not be negative")
 	}
+	if found && verdict != VerdictKnown {
+		panic("only a known issue can be found by Doppelgopher")
+	}
 	for _, s := range []string{program, left, right} {
 		if !validText(s, maxExample, true) {
 			panic("example text must be at most 4000 characters without control characters")
 		}
 	}
-	catalogue.Set(id, &BucketInfo{Title: title, Verdict: verdict, Issue: issue, Program: program, Left: left, Right: right})
+	catalogue.Set(id, &BucketInfo{Title: title, Verdict: verdict, Issue: issue, Found: found, Program: program, Left: left, Right: right})
 }
 
 // SetOfficial names the one official runner. Deployer only, once.

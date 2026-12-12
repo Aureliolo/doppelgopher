@@ -13,7 +13,10 @@ var intendedJSON []byte
 //go:embed data/known.json
 var knownJSON []byte
 
-var intended, known = mustList(intendedJSON), mustList(knownJSON)
+//go:embed data/new.json
+var newJSON []byte
+
+var intended, known, titled = mustList(intendedJSON), mustList(knownJSON), mustList(newJSON)
 
 func mustList(data []byte) map[string]report.ListEntry {
 	entries, err := report.ParseList(data)
@@ -36,7 +39,7 @@ type Judgement struct {
 	Title   string
 }
 
-// Judge looks a bucket id up in the verdict lists. Ids on neither list are new.
+// Judge looks a bucket id up in the verdict lists. Ids on neither list are new, and the new list may title them.
 func Judge(id string) Judgement {
 	if e, ok := intended[id]; ok {
 		return Judgement{Verdict: "intended", Title: e.Title}
@@ -44,6 +47,10 @@ func Judge(id string) Judgement {
 
 	if e, ok := known[id]; ok {
 		return Judgement{Verdict: "known", Issue: e.Issue, Title: e.Title}
+	}
+
+	if e, ok := titled[id]; ok {
+		return Judgement{Verdict: "new", Title: e.Title}
 	}
 
 	return Judgement{Verdict: "new", Title: strings.ReplaceAll(id, "-", " ")}

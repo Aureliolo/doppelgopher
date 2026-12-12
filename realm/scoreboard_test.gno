@@ -160,28 +160,28 @@ func TestSetBucketSizeLimitsAreExact(cur realm, t *testing.T) {
 	reset()
 	deployer = alice
 	testing.SetRealm(testing.NewUserRealm(alice))
-	SetBucket(cross(cur), "a", strings.Repeat("t", 120), "new", 0, "", "", "")
+	SetBucket(cross(cur), "a", strings.Repeat("t", 120), "new", 0, false, "", "", "")
 	uassert.Equal(t, 120, len(catalogue.Get("a").(*BucketInfo).Title))
-	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", strings.Repeat("t", 121), "new", 0, "", "", "") })
-	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", "T\tx", "new", 0, "", "", "") })
+	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", strings.Repeat("t", 121), "new", 0, false, "", "", "") })
+	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", "T\tx", "new", 0, false, "", "", "") })
 
 	full, over := strings.Repeat("x", 4000), strings.Repeat("x", 4001)
-	SetBucket(cross(cur), "a", "T", "new", 0, full, full, full)
-	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, over, "", "") })
-	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, "", over, "") })
-	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, "", "", over) })
-	SetBucket(cross(cur), "a", "T", "new", 0, "a\n\tb", "", "")
+	SetBucket(cross(cur), "a", "T", "new", 0, false, full, full, full)
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, false, over, "", "") })
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, false, "", over, "") })
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, false, "", "", over) })
+	SetBucket(cross(cur), "a", "T", "new", 0, false, "a\n\tb", "", "")
 
-	SetBucket(cross(cur), strings.Repeat("a", 64), "T", "new", 0, "", "", "")
-	uassert.AbortsContains(t, cur, "kebab-case", func() { SetBucket(cross(cur), strings.Repeat("a", 65), "T", "new", 0, "", "", "") })
+	SetBucket(cross(cur), strings.Repeat("a", 64), "T", "new", 0, false, "", "", "")
+	uassert.AbortsContains(t, cur, "kebab-case", func() { SetBucket(cross(cur), strings.Repeat("a", 65), "T", "new", 0, false, "", "", "") })
 }
 
 func TestSetBucketRefusesDeleteCharacter(cur realm, t *testing.T) {
 	reset()
 	deployer = alice
 	testing.SetRealm(testing.NewUserRealm(alice))
-	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", "T\x7f", "new", 0, "", "", "") })
-	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, "p\x7f", "", "") })
+	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", "T\x7f", "new", 0, false, "", "", "") })
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, false, "p\x7f", "", "") })
 	uassert.Equal(t, 0, catalogue.Size())
 }
 
@@ -190,12 +190,12 @@ func TestSetBucketIsDeployerOnly(cur realm, t *testing.T) {
 	deployer = alice
 	testing.SetRealm(testing.NewUserRealm(bob))
 	uassert.AbortsWithMessage(t, cur, "only the deployer may do this", func() {
-		SetBucket(cross(cur), "a", "T", "new", 0, "p", "l", "r")
+		SetBucket(cross(cur), "a", "T", "new", 0, false, "p", "l", "r")
 	})
 	uassert.Equal(t, 0, catalogue.Size())
 
 	testing.SetRealm(testing.NewUserRealm(alice))
-	SetBucket(cross(cur), "a", "Title", "known", 12, "prog", "left", "right")
+	SetBucket(cross(cur), "a", "Title", "known", 12, false, "prog", "left", "right")
 	info := catalogue.Get("a").(*BucketInfo)
 	uassert.Equal(t, "Title", info.Title)
 	uassert.Equal(t, "known", info.Verdict)
@@ -210,7 +210,7 @@ func TestSetBucketAcceptsExampleAtTheCap(cur realm, t *testing.T) {
 	deployer = alice
 	testing.SetRealm(testing.NewUserRealm(alice))
 	full := strings.Repeat("x", 4000)
-	SetBucket(cross(cur), "a", "T", "new", 0, full, full, full)
+	SetBucket(cross(cur), "a", "T", "new", 0, false, full, full, full)
 	info := catalogue.Get("a").(*BucketInfo)
 	uassert.Equal(t, 4000, len(info.Right))
 }
@@ -220,13 +220,13 @@ func TestSetBucketRefusesBadShape(cur realm, t *testing.T) {
 	deployer = alice
 	testing.SetRealm(testing.NewUserRealm(alice))
 	huge := strings.Repeat("x", 4001)
-	uassert.AbortsContains(t, cur, "kebab-case", func() { SetBucket(cross(cur), "Bad_Id", "T", "new", 0, "", "", "") })
-	uassert.AbortsContains(t, cur, "verdict", func() { SetBucket(cross(cur), "a", "T", "maybe", 0, "", "", "") })
-	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", "T\nx", "new", 0, "", "", "") })
-	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", strings.Repeat("t", 121), "new", 0, "", "", "") })
-	uassert.AbortsContains(t, cur, "issue", func() { SetBucket(cross(cur), "a", "T", "new", -1, "", "", "") })
-	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, huge, "", "") })
-	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, "", "l\x00", "") })
+	uassert.AbortsContains(t, cur, "kebab-case", func() { SetBucket(cross(cur), "Bad_Id", "T", "new", 0, false, "", "", "") })
+	uassert.AbortsContains(t, cur, "verdict", func() { SetBucket(cross(cur), "a", "T", "maybe", 0, false, "", "", "") })
+	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", "T\nx", "new", 0, false, "", "", "") })
+	uassert.AbortsContains(t, cur, "title", func() { SetBucket(cross(cur), "a", strings.Repeat("t", 121), "new", 0, false, "", "", "") })
+	uassert.AbortsContains(t, cur, "issue", func() { SetBucket(cross(cur), "a", "T", "new", -1, false, "", "", "") })
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, false, huge, "", "") })
+	uassert.AbortsContains(t, cur, "example", func() { SetBucket(cross(cur), "a", "T", "new", 0, false, "", "l\x00", "") })
 	uassert.Equal(t, 0, catalogue.Size())
 }
 

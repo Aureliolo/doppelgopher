@@ -120,8 +120,8 @@ func instantiate(r *rand.Rand, t Unit) Unit {
 	return Unit{Label: fill(t.Label), Body: fill(t.Body), Top: t.Top, Final: t.Final}
 }
 
-// Render returns the source of a program that runs the units.
-func Render(units []Unit) string {
+// mainText is the declarations and main of a program that runs the units.
+func mainText(units []Unit) string {
 	var tops, calls strings.Builder
 
 	seen := map[string]bool{}
@@ -140,7 +140,12 @@ func Render(units []Unit) string {
 		}
 	}
 
-	body := tops.String() + "func main() {\n" + calls.String() + "}\n"
+	return tops.String() + "func main() {\n" + calls.String() + "}\n"
+}
+
+// Render returns the source of a program that runs the units.
+func Render(units []Unit) string {
+	body := mainText(units)
 	helpers := neededHelpers(body)
 	src := imports(
 		strings.Join(helpers, "\n\n")+body,
@@ -149,6 +154,19 @@ func Render(units []Unit) string {
 		"\n\n",
 	) + "\n\n" + body
 
+	return gofmt(src)
+}
+
+// Show is Render without the imports and the helpers that print results, which hide the statements under test.
+func Show(units []Unit) string {
+	return gofmt(
+		"// Imports and the helpers that print each result (pI, try, ...) are left out.\n\n" + mainText(
+			units,
+		),
+	)
+}
+
+func gofmt(src string) string {
 	formatted, err := format.Source([]byte(src))
 	if err != nil {
 		return src
@@ -189,13 +207,17 @@ func neededHelpers(text string) []string {
 
 // imports returns the package clause and import block for the packages the text mentions.
 func imports(text string) string {
-	lines := []string{"package main", "", "import ("}
+	var pkgs []string
 
 	for _, p := range []string{"math", "strconv", "strings", "unicode/utf8"} {
 		if strings.Contains(text, p[strings.LastIndex(p, "/")+1:]+".") {
-			lines = append(lines, fmt.Sprintf("\t%q", p))
+			pkgs = append(pkgs, fmt.Sprintf("\t%q", p))
 		}
 	}
 
-	return strings.Join(append(lines, ")", "", ""), "\n")
+	if len(pkgs) == 0 {
+		return "package main\n\n"
+	}
+
+	return "package main\n\nimport (\n" + strings.Join(pkgs, "\n") + "\n)\n\n"
 }
