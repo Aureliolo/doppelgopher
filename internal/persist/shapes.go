@@ -151,7 +151,7 @@ type shapesRealm struct {
 
 // CheckShapes deploys the realm in dir on two fresh chains and runs the calls once as a transaction each, and once as
 // the MsgCall messages of a single transaction. It returns one line per difference, none when the shapes agree.
-// When they agree the second result has one line per call with what it returned, and the Render text.
+// When they agree the second result has one line per call with what it returned, and the Render text if any.
 //
 //nolint:revive,gocritic // the doc tells the two lists apart, and a struct would only wrap them
 func CheckShapes(dir string, calls []Call) ([]string, []string, error) {
@@ -185,7 +185,11 @@ func CheckShapes(dir string, calls []Call) ([]string, []string, error) {
 		agreed = append(agreed, fmt.Sprintf("call %d (%s): %s", i+1, call, one.calls[i]))
 	}
 
-	return nil, append(agreed, "Render after the last call: "+one.render), nil
+	if one.render != "" {
+		agreed = append(agreed, "Render after the last call: "+one.render)
+	}
+
+	return nil, agreed, nil
 }
 
 // readRealm reads the realm in dir. The keeper requires the last element of the path to be the package name.
@@ -243,10 +247,9 @@ func runShape(
 
 	out := run(c, realm.path, calls)
 
+	// A realm without Render has no text to show, so the query's error is left out.
 	render, err := c.query(realm.path, `Render("")`)
-	if err != nil {
-		out.render = "query failed: " + firstLine(err)
-	} else {
+	if err == nil {
 		out.render = unquote(render)
 	}
 
