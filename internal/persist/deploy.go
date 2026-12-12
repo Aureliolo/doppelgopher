@@ -63,24 +63,10 @@ func (c *chain) deployTree(examples, path, dir string, deployed map[string]bool)
 
 	deployed[path] = true
 
-	imports, err := importsOf(mpkg.Files)
+	// An import the examples lack is left for the keeper to refuse.
+	_, err = c.deployImports(examples, mpkg.Files, deployed)
 	if err != nil {
-		return fmt.Errorf("%w: %s", ErrRefused, firstLine(err))
-	}
-
-	for _, imp := range imports {
-		impDir := filepath.Join(examples, filepath.FromSlash(imp))
-
-		// An import the examples lack is left for the keeper to refuse.
-		_, err = os.Stat(impDir)
-		if deployed[imp] || err != nil {
-			continue
-		}
-
-		err = c.deployTree(examples, imp, impDir, deployed)
-		if err != nil {
-			return err
-		}
+		return err
 	}
 
 	err = c.deploy(path, mpkg.Files)
@@ -89,6 +75,42 @@ func (c *chain) deployTree(examples, path, dir string, deployed map[string]bool)
 	}
 
 	return nil
+}
+
+// deployImports deploys the gno.land packages the files import from the examples, and returns those the examples lack.
+func (c *chain) deployImports(
+	examples string,
+	files []*std.MemFile,
+	deployed map[string]bool,
+) ([]string, error) {
+	imports, err := importsOf(files)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrRefused, firstLine(err))
+	}
+
+	var missing []string
+
+	for _, imp := range imports {
+		impDir := filepath.Join(examples, filepath.FromSlash(imp))
+
+		_, err = os.Stat(impDir)
+		if err != nil {
+			missing = append(missing, imp)
+
+			continue
+		}
+
+		if deployed[imp] {
+			continue
+		}
+
+		err = c.deployTree(examples, imp, impDir, deployed)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return missing, nil
 }
 
 // importsOf lists the gno.land packages the files import.

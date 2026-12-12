@@ -74,7 +74,7 @@ func parse(t *testing.T, text string) []Call {
 func TestShapesReportsTheDivergingCall(t *testing.T) {
 	t.Parallel()
 
-	diffs, err := CheckShapes(realmDir(t, abortRealm), parse(t, "Bump\nBumpThenFail\nBump\n"))
+	diffs, _, err := CheckShapes(realmDir(t, abortRealm), parse(t, "Bump\nBumpThenFail\nBump\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestShapesReportsARollbackThatRenderHides(t *testing.T) {
 	source := "package own\n\nvar n int\n\nfunc Bump(cur realm) int { n++; return n }\n\n" +
 		"func Fail(cur realm) { panic(\"boom\") }\n"
 
-	diffs, err := CheckShapes(realmDir(t, source), parse(t, "Bump\nFail\n"))
+	diffs, _, err := CheckShapes(realmDir(t, source), parse(t, "Bump\nFail\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestShapesDeploysUnderThePackageName(t *testing.T) {
 
 	source := "package counter\n\nvar n int\n\nfunc Bump(cur realm) int { n++; return n }\n"
 
-	diffs, err := CheckShapes(realmDir(t, source), parse(t, "Bump\n"))
+	diffs, _, err := CheckShapes(realmDir(t, source), parse(t, "Bump\n"))
 	if err != nil || len(diffs) > 0 {
 		t.Fatalf("err %v, diffs %v", err, diffs)
 	}
@@ -158,7 +158,7 @@ func TestRunOneSurvivesOutOfGasOnTheFirstCall(t *testing.T) {
 func TestShapesAgreeOnAnIsUserGate(t *testing.T) {
 	t.Parallel()
 
-	diffs, err := CheckShapes(realmDir(t, gateRealm), parse(t, "GateA\nGateB\n"))
+	diffs, _, err := CheckShapes(realmDir(t, gateRealm), parse(t, "GateA\nGateB\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,5 +186,54 @@ func TestParseCalls(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), line) {
 			t.Errorf("%q: error %v, want %q", text, err, line)
 		}
+	}
+}
+
+func TestShapesDeploysTheRealmsExampleImports(t *testing.T) {
+	t.Parallel()
+
+	source := "package own\n\nimport \"gno.land/p/nt/ufmt/v0\"\n\n" +
+		"func Label(cur realm) string { return ufmt.Sprintf(\"%d\", 3) }\n"
+
+	diffs, agreed, err := CheckShapes(realmDir(t, source), parse(t, "Label\n"))
+	if err != nil || len(diffs) > 0 {
+		t.Fatalf("err %v, diffs %v", err, diffs)
+	}
+
+	if !strings.Contains(strings.Join(agreed, "\n"), "call 1 (Label): ok: 3") {
+		t.Fatalf("agreed %v", agreed)
+	}
+}
+
+func TestShapesNamesAMissingImport(t *testing.T) {
+	t.Parallel()
+
+	source := "package own\n\nimport \"gno.land/p/nobody/missing\"\n\nvar _ = missing.X\n"
+
+	_, _, err := CheckShapes(realmDir(t, source), parse(t, "Bump\n"))
+	if err == nil || !strings.Contains(err.Error(), "gno.land/p/nobody/missing") {
+		t.Fatalf("error %v does not name the import", err)
+	}
+}
+
+func TestShapesShowsThePanicTextAndNoEmptyOk(t *testing.T) {
+	t.Parallel()
+
+	diffs, _, err := CheckShapes(realmDir(t, abortRealm), parse(t, "Bump\nBumpThenFail\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := strings.Join(diffs, "\n")
+	if !strings.Contains(text, "panic: boom") || strings.Contains(text, "ok: \n") ||
+		strings.HasSuffix(text, "ok: ") {
+		t.Fatalf("wrong text:\n%s", text)
+	}
+
+	source := "package own\n\nfunc Nop(cur realm) {}\n"
+
+	_, agreed, err := CheckShapes(realmDir(t, source), parse(t, "Nop\n"))
+	if err != nil || agreed[0] != "call 1 (Nop): ok" {
+		t.Fatalf("err %v, agreed %q", err, agreed)
 	}
 }

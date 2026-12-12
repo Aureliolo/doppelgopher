@@ -196,3 +196,23 @@ func realCases(both []releases.Ref) []realCase {
 func testFile(body string) string {
 	return "package probe\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n\t" + body + "\n}\n"
 }
+
+func TestNoTestsIsNotReportedAsWorking(t *testing.T) {
+	t.Parallel()
+
+	results := []releases.Result{
+		{Ref: refOld, Tests: releases.TestsNone},
+		{Ref: refMaster, Tests: releases.TestsNone},
+	}
+
+	for _, out := range []string{releases.Table("0.9", results), releases.Markdown("0.9", results)} {
+		if strings.Contains(out, "Works at every ref") ||
+			!strings.Contains(out, "Deploys at every ref") || !strings.Contains(out, "no tests") {
+			t.Errorf("wrong verdict:\n%s", out)
+		}
+	}
+
+	if releases.FirstBreak(results) != "" {
+		t.Fatal("no tests is not a break")
+	}
+}

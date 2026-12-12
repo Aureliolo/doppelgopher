@@ -9,6 +9,18 @@ import (
 	"github.com/Aureliolo/doppelgopher/internal/report"
 )
 
+const help = `usage: doppelgopher COMMAND [flags]
+
+  lang       run random Go programs under Go and Gno and report the differences
+  persist    run random realms in three transaction shapes and report the differences
+  shapes     run your calls on your realm as separate and as one transaction
+  validate   check a run report file
+  submit     send a run report to the scoreboard realm
+  catalogue  set the scoreboard's bucket catalogue
+  releases   deploy and test your package at each Gno release
+  deploy     put one package on the linked Gno release's keeper
+`
+
 const (
 	usage     = "usage: doppelgopher lang|persist|shapes|validate <report.json>|submit|catalogue|releases|deploy"
 	exitFound = 1
@@ -37,6 +49,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if len(args) > 0 {
+		switch args[0] {
+		case "-h", "--help", "help":
+			_, _ = io.WriteString(stdout, help)
+
+			return 0
+		}
+
 		if cmd, ok := commands[args[0]]; ok {
 			return cmd(args[1:], stdout, stderr)
 		}
