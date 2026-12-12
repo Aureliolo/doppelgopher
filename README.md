@@ -42,7 +42,7 @@ gnomod.toml gno: 0.9
 ref     deploy                                                                                                                                          tests
 v1.7.0  ok                                                                                                                                              pass
 v1.8.1  ok                                                                                                                                              pass
-master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  fail: gno.land\r\demo\cur:gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function (code=gnoUnknownError)
+master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  fail: gno.land/r/demo/cur:gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function (code=gnoUnknownError)
 
 First break: master
 ```
