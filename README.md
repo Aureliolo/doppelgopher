@@ -2,7 +2,7 @@
 
 Will your realm still deploy and work on the next Gno release?
 
-Doppelgopher deploys your realm at each ref and runs its tests there. A ref is a Gno release tag such as v1.7.0 or v1.8.1, or `master`. Each deploy goes through that ref's own VM keeper, in process. It is the keeper code a node uses, and it skips what needs a chain, such as fees and signatures. A keeper refuses a deploy when it rejects the realm, for example on a type error. Doppelgopher names the first ref that refuses the deploy or fails the tests, the first break. `master` is where the next release is cut from, so you can fix a break on `master` before the next release reaches a chain.
+Doppelgopher deploys your realm at each ref and runs its tests there. A ref is a Gno release tag such as v1.7.0 or v1.8.1, or `master`. Each deploy goes through that ref's own VM keeper, in process. It is the keeper code a node uses, and it skips what needs a chain, such as fees and signatures. A keeper refuses a deploy when its add-package step fails: the realm does not type check, does not preprocess (a reserved name such as `cur`), or imports a package the keeper lacks. Doppelgopher names the first ref that refuses the deploy or fails the tests, the first break. `master` is where the next release is cut from, so you can fix a break on `master` before the next release reaches a chain.
 
 ```
 ./doppelgopher releases -pkg DIR
@@ -12,7 +12,7 @@ Evidence: we ran the same deploy and test steps by hand, once, on 15 public real
 
 ## Quick start
 
-You need Linux or macOS, `git`, `bash`, and Go 1.27 or newer. The first run needs network access, to fetch Go modules, which include each ref. Each ref is built from source.
+You need Linux or macOS, `git`, `bash`, and Go 1.27 or newer. Every run needs network access, because Go fetches Gno at each ref and `master` moves. Without `-refs`, `releases` also asks GitHub for the list of refs. Each ref is built from source.
 
 ```
 git clone https://github.com/Aureliolo/doppelgopher.git
@@ -44,9 +44,9 @@ From a clone of this repository, point `releases` at the directory of your realm
 ./doppelgopher releases -pkg ../myrealm [-refs v1.7.0,v1.8.1,master] [-summary summary.md]
 ```
 
-For each ref it builds that Gno release, deploys the realm through the ref's keeper and runs the realm's `gno test` with that ref. The keeper applies its own checks (type check, imports and package rules) without a chain's gas and fee limits. Without `-refs` it checks every ref that `scripts/gno-refs.sh` lists: `master` and every release from v1.7.0. Pass `-refs` for the releases you support. It also shows the `gno` field of your `gnomod.toml`. Each ref is built with a private Go cache, which is deleted afterwards. `-summary` writes the same table as Markdown, for a GitHub job summary.
+For each ref it builds Gno at that ref, deploys the realm through the ref's keeper and runs the realm's `gno test` with that ref. The keeper applies its own checks (type check, imports and package rules) without a chain's gas and fee limits. Without `-refs` it checks every ref that `scripts/gno-refs.sh` lists: `master` and every release from v1.7.0. Pass `-refs` for the releases you support. It also shows the `gno` field of your `gnomod.toml`. Each ref is built with a private Go cache, which is deleted afterwards. `-summary` writes the same table as Markdown, for a GitHub job summary.
 
-The exit code is 0 when no ref breaks the realm, 1 when a ref breaks it, and 2 when the tool itself fails. Exit 0 with no tests means the realm deploys at every ref and its tests were not checked. The tests column says `pass`, `fail` with the first failing test, `none` when the realm has no tests, or `not run` when the deploy was refused.
+The exit code is 0 when no ref breaks the realm, 1 when a ref breaks it, and 2 when the tool itself fails. Exit 0 with no tests means the realm deploys at every ref, and that it works was not checked. The tests column says `pass`, `fail` with the first failing test, `none` when the realm has no tests, or `not run` when the deploy was refused.
 
 Limit: `releases` deploys only the realm you point it at. It does not deploy your own `p/` packages first. A realm that imports its own `p/` package shows as refused at every ref, even when it deploys on a real chain.
 
@@ -96,9 +96,9 @@ jobs:
 
 The step fails when a ref breaks the realm (exit code 1). The table appears in the job summary.
 
-## Checking Gno itself
+## Checking Gno itself: lang and persist
 
-The same harness that checks your realm across refs also checks Gno across refs. The checks `lang` and `persist` do this, and the bugs they found are below.
+`lang` and `persist` test Gno itself, not your realm. Run by hand, they test the one Gno build you give them. The bugs they found are in the section after this one.
 
 A bucket is a group of cases with one cause. Its id names the cause, never a seed, so the same cause keeps its id across runs and releases. The report stores the count and one minimal example for each bucket. The file format is in [docs/report-format.md](docs/report-format.md).
 
@@ -106,13 +106,9 @@ Each bucket gets one verdict:
 
 - `intended`: Gno behaves this way on purpose. The entry links to Gno's compatibility notes.
 - `known`: a Gno issue is open for it. The entry holds the issue number.
-- `new`: the id is on neither list. This is what a developer should look at.
+- `new`: the id is on neither `intended.json` nor `known.json`. This is what a developer should look at.
 
-The scoreboard uses the same three words. It adds one more, `uncatalogued`, for a bucket that has no catalogue entry yet. The nightly run is a GitHub Actions workflow that runs both checks every night, as the scoreboard section describes. It catalogues the buckets of its own reports, so a bucket shows as `uncatalogued` only until the nightly run itself meets that bucket.
-
-## Engine checks: lang and persist
-
-These two checks run behind the nightly scoreboard described below. They test Gno itself across refs, not your realm.
+The scoreboard uses the same three words. It adds one more, `uncatalogued`, for a bucket that has no catalogue entry yet.
 
 To run them, build the `doppelgopher` binary as in the Quick start, then:
 
@@ -125,11 +121,11 @@ eval "$(bash scripts/gno.sh)"
 ./doppelgopher validate persist.json
 ```
 
-`scripts/gno.sh` clones Gno v1.8.1 into `.cache` in the repo, checks its commit and builds the `gno` binary. It prints the three `export` lines that the `eval` runs. A git warning that the tag "is not a commit" is harmless.
+`scripts/gno.sh` clones Gno v1.8.1 into `.cache` in the repo, checks its commit and builds the `gno` binary. It prints one line of `export` commands that the `eval` runs, which sets three variables. A git warning that the tag "is not a commit" is harmless.
 
 `lang` prints `wrote lang.json`. `persist` prints nothing. `validate` prints `ok` for each report. With these seeds you get 9 buckets from `lang.json` and 1 from `persist.json`. A different Go release can change the `lang` buckets.
 
-**lang** (Go against Gno) generates random Go programs that are valid in both languages. It builds and runs each one with real Go and with `gno run`, and compares the output, the panic text and the exit status. Cases 0 to 5 are six fixed hand-written probes, one construct each, and they count in `cases` like any other.
+`lang` (Go against Gno) generates random Go programs that are valid in both languages. It builds and runs each one with real Go and with `gno run`, and compares the output, the panic text and the exit status. Cases 0 to 5 are six fixed hand-written probes, one construct each, and they count in `cases` like any other.
 
 Example: `-cases 40 -seed 1` found this in the bucket `append-capacity-growth`, seen in 4 of 40 cases. The program is shown here without its small output helpers.
 
@@ -147,7 +143,7 @@ Gno: @append-capacity-growth: [3/3:1,2,3,][4/4:9,2,3,4,]
 
 Go grows the capacity to 6 and Gno to 4. The verdict is `known`, because the id is on `known.json` with gnolang/gno issue 6613.
 
-**persist** (does state survive) generates a random realm with tangled state: maps, slices, pointers and values shared between objects. It runs a list of operations three ways: as one transaction, as one transaction per operation, and as one crossing call. The final state, the panics and the errors must agree. The ref is linked as a Go module.
+`persist` (does state survive) generates a random realm with tangled state: maps, slices, pointers and values shared between objects. It runs a list of operations three ways: as one transaction, as one transaction per operation, and as one crossing call. The final state, the panics and the errors must agree. The ref is linked as a Go module.
 
 Example: `-cases 12 -seed 2` found the bucket `foreign-object-direct-write` in 1 of 12 cases. The realm `tb` hands its map to a second realm with `sink.PutMap(cross(cur), mo)` in operation 0. Operation 1 then calls `sink.MutMap(cross(cur))`, which writes to that map. The `right` text is the error that operation gave as a transaction of its own. The `left` text says the operation was then left out of the other shapes:
 
@@ -171,17 +167,17 @@ Each bug is tagged with the check that found it and its bucket in the catalogue.
 
 ## Scoreboard and the nightly run
 
-`realm/` is a Gno realm, separate from the realm you check, that stores run reports and shows them on gnoweb pages: a home page with the latest run for each check and release, a page for each release, a page for each bucket with a chart of its count across releases, and a page for each runner. Anyone can submit a run, and the caller's address is the runner. Runs cannot be edited or deleted. The realm checks the shape of every run and rejects a bad one whole. Only the deployer can set a bucket's title, verdict, issue and example. Results from the official runner are charted. Results from other runners show under their own address.
+`realm/` is a Gno realm, separate from the realm you check, that stores run reports and shows them on gnoweb pages: a home page with the latest run for each check and release, a page for each ref, a page for each bucket with a chart of its count across releases, and a page for each runner. Anyone can submit a run, and the caller's address is the runner. Runs cannot be edited or deleted. The realm checks the shape of every run and rejects a bad one whole. Only the deployer can set a bucket's title, verdict, issue and example. Results from the official runner are charted. Results from other runners show under their own address.
 
 Live scoreboard: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/live/doppelgopher
 
-The nightly workflow runs both checks against Gno's `master` and every release from v1.7.0, and sends the reports to the realm. [docs/nightly.md](docs/nightly.md) has the setup, the `submit` and `catalogue` commands and the local node test.
+The nightly workflow is a GitHub Actions job. Every night it runs `lang` and `persist` against Gno's `master` and every release from v1.7.0, and sends the reports to the realm. It catalogues the buckets of its own reports, so a bucket shows as `uncatalogued` only until the nightly run itself meets that bucket. [docs/nightly.md](docs/nightly.md) has the setup, the `submit` and `catalogue` commands and the local node test.
 
 ## Neighbours
 
 | Project | What it does | How Doppelgopher differs |
 |---|---|---|
-| gnodiff (gnolang/gno PR 6539) | Differential testing of Go against Gno | The `lang` check also compares Go and Gno. Doppelgopher runs it at every ref and charts the buckets over time. |
+| gnodiff (gnolang/gno PR 6539) | Differential fuzzer of Go against Gno, built inside the gno repository and run on its one Gno version | The `lang` check also compares Go and Gno. Doppelgopher runs it at every ref and charts the buckets across releases. |
 | Go test corpus as Gno conformance ledger (gnolang/gno issue 6344) | Proposes Go's test corpus as Gno's conformance ledger, with the type checker built on it | `releases` tests your own realm at each ref and names the first ref that breaks it. |
 | gnoreplay (gnoverse) | Replays recorded chain transactions against a Gno build | Doppelgopher does not replay chain history. It deploys your realm and runs its tests, and `shapes` runs the calls you list in two shapes. |
 
