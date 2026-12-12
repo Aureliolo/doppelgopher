@@ -416,8 +416,10 @@ func retryWithStore(t *testing.T, render string) retryResult {
 //nolint:paralleltest // t.Setenv in the helper
 func TestRetrySkipsAReportThatLanded(t *testing.T) {
 	r := readValid(t)
-	row := fmt.Sprintf("| 7 | %s | %s | %s | %d | %d | %d |",
-		r.Mode, r.Gno.Ref, r.Gno.Commit[:8], r.Seed, r.Cases, len(r.Buckets))
+	row := fmt.Sprintf("- Run 7, 2026-12-12 00:00 UTC, %s on %s, commit [%s](%s%s), "+
+		"seed %d, %d cases, %d buckets",
+		r.Mode, r.Gno.Ref, r.Gno.Commit[:8], "https://github.com/gnolang/gno/commit/",
+		r.Gno.Commit, r.Seed, r.Cases, len(r.Buckets))
 
 	res := retryWithStore(t, row)
 	if res.err != nil || res.hash != "" || res.sent != 1 {

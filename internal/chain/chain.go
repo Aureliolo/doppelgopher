@@ -247,10 +247,14 @@ func (t *Target) Stored(ctx context.Context, r *report.Report) (bool, error) {
 		return false, err
 	}
 
-	row := fmt.Sprintf("| %s | %s | %s | %d | %d | %d |",
-		r.Mode, r.Gno.Ref, r.Gno.Commit[:8], r.Seed, r.Cases, len(r.Buckets))
+	// Mirrors the run line of the realm's runner page (realm/render.gno).
+	line := regexp.MustCompile(fmt.Sprintf(
+		`(?m)(?:^|\s)- Run \d+, [^,]+, %s on %s, commit \[%s\]\(\S+\), `+
+			`seed %d, %d cases?, %d buckets?$`,
+		regexp.QuoteMeta(r.Mode), regexp.QuoteMeta(r.Gno.Ref),
+		regexp.QuoteMeta(r.Gno.Commit[:8]), r.Seed, r.Cases, len(r.Buckets)))
 
-	return strings.Contains(string(page), row), nil
+	return line.Match(page), nil
 }
 
 // SendRetrying is Send, repeated after each wait in waits when the failure is a transient RPC
