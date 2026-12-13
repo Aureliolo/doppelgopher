@@ -18,14 +18,20 @@ import (
 	"github.com/gnolang/gno/gnovm/pkg/gnomod"
 )
 
-// deployCmd deploys a package through the linked Gno release's keeper. Exit 1 means the deploy gate refused it,
-// and stdout then holds the first line of the reason.
-func deployCmd(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("deploy", flag.ContinueOnError)
-	fs.SetOutput(stderr)
+var errSrc = errors.New("cannot build the refs")
 
-	pkg := fs.String("pkg", "", "package directory (required)")
+// checkSrc fails early, in words for someone running the tool outside the clone.
+func checkSrc(src string) error {
+	_, err := os.Stat(filepath.Join(src, "go.mod"))
+	if err != nil {
+		return fmt.Errorf("%w: no go.mod in %s, run from the clone or pass -src DIR", errSrc, src)
+	}
 
+	return nil
+}
+
+// depFlag adds the repeatable -dep flag to fs and returns the directories it collects.
+func depFlag(fs *flag.FlagSet) *[]string {
 	var deps []string
 
 	fs.Func("dep", "package directory deployed before -pkg, repeatable", func(s string) error {
@@ -34,11 +40,24 @@ func deployCmd(args []string, stdout, stderr io.Writer) int {
 		return nil
 	})
 
+	return &deps
+}
+
+// deployCmd deploys a package through the linked Gno release's keeper. Exit 1 means the deploy gate refused it,
+// and stdout then holds the first line of the reason.
+func deployCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("deploy", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	pkg := fs.String("pkg", "", "package directory (required)")
+
+	deps := depFlag(fs)
+
 	if fs.Parse(args) != nil || *pkg == "" {
 		return exitUsage
 	}
 
-	err := persist.Deploy(*pkg, deps...)
+	err := persist.Deploy(*pkg, *deps...)
 
 	switch {
 	case err == nil:
@@ -61,21 +80,11 @@ func releasesCmd(args []string, stdout, stderr io.Writer) int {
 
 	pkg := fs.String("pkg", "", "package directory (required)")
 
-	var deps []string
-
+	deps := depFlag(fs)
 	refList := fs.String(
 		"refs",
 		"",
 		"comma-separated Gno refs, default every ref scripts/gno-refs.sh lists",
-	)
-	fs.Func(
-		"dep",
-		"package directory deployed before -pkg at each ref, repeatable",
-		func(s string) error {
-			deps = append(deps, s)
-
-			return nil
-		},
 	)
 
 	summary := fs.String("summary", "", "also write the table as Markdown to this file")
@@ -84,6 +93,7 @@ func releasesCmd(args []string, stdout, stderr io.Writer) int {
 		".",
 		"root of this repository, which the per-ref binaries are built from",
 	)
+	noCache := fs.Bool("no-cache", false, "build every ref afresh and keep nothing between runs")
 
 	if fs.Parse(args) != nil || *pkg == "" {
 		say(stderr, "releases needs -pkg")
@@ -91,7 +101,14 @@ func releasesCmd(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	results, gno, err := checkReleases(*pkg, deps, *refList, *src, stderr)
+	cache, err := cacheDir(*noCache)
+	if err != nil {
+		say(stderr, err.Error())
+
+		return exitUsage
+	}
+
+	results, gno, err := checkReleases(*pkg, *deps, *refList, *src, cache, stderr)
 	if err == nil && *summary != "" {
 		err = os.WriteFile(*summary, []byte(releases.Markdown(gno, results)), reportMode)
 	}
@@ -114,12 +131,17 @@ func releasesCmd(args []string, stdout, stderr io.Writer) int {
 func checkReleases(
 	pkg string,
 	deps []string,
-	refList, src string,
+	refList, src, cache string,
 	progress io.Writer,
 ) ([]releases.Result, string, error) {
 	mod, err := gnomod.ParseDir(pkg)
 	if err != nil {
 		return nil, "", fmt.Errorf("read gnomod.toml: %w", err)
+	}
+
+	err = checkSrc(src)
+	if err != nil {
+		return nil, "", err
 	}
 
 	gno := mod.Gno
@@ -158,7 +180,7 @@ func checkReleases(
 
 	results, err := releases.CheckAll(
 		&releases.Progress{
-			Checker: &releases.Builder{Src: src, Work: work, Deps: deps},
+			Checker: &releases.Builder{Src: src, Work: work, Deps: deps, CacheDir: cache},
 			W:       progress,
 		},
 		pkg,
@@ -166,6 +188,23 @@ func checkReleases(
 	)
 
 	return results, gno, err //nolint:wrapcheck // CheckAll names the ref
+}
+
+// cacheDir is where built refs are kept between runs, empty when -no-cache is given.
+// Deleting the directory clears the cache.
+//
+//nolint:revive // flag-parameter: it is the -no-cache flag itself
+func cacheDir(noCache bool) (string, error) {
+	if noCache {
+		return "", nil
+	}
+
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("find cache directory (pass -no-cache to skip it): %w", err)
+	}
+
+	return filepath.Join(dir, "doppelgopher"), nil
 }
 
 // listedRefs is the output of scripts/gno-refs.sh.

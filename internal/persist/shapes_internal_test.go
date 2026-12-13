@@ -71,6 +71,37 @@ func parse(t *testing.T, text string) []Call {
 	return calls
 }
 
+func TestShapesDeploysADepBeforeTheRealm(t *testing.T) {
+	t.Parallel()
+
+	const source = "package own\n\nimport \"gno.land/p/demo/depp\"\n\nfunc One(cur realm) int { return depp.One() }\n"
+
+	dep := t.TempDir()
+	files := map[string]string{
+		"gnomod.toml": "module = \"gno.land/p/demo/depp\"\ngno = \"0.9\"\n",
+		"depp.gno":    "package depp\n\nfunc One() int { return 1 }\n",
+	}
+
+	for name, body := range files {
+		err := os.WriteFile(filepath.Join(dep, name), []byte(body), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	calls := parse(t, "One\n")
+
+	_, _, err := CheckShapes(realmDir(t, source), calls)
+	if err == nil {
+		t.Fatal("deployed without its dep")
+	}
+
+	diffs, agreed, err := CheckShapes(realmDir(t, source), calls, dep)
+	if err != nil || len(diffs) != 0 || len(agreed) == 0 {
+		t.Fatalf("with dep: diffs %v, agreed %v, error %v", diffs, agreed, err)
+	}
+}
+
 func TestShapesReportsTheDivergingCall(t *testing.T) {
 	t.Parallel()
 

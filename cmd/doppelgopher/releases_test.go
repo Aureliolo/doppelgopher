@@ -13,6 +13,8 @@ import (
 const (
 	cmdReleases = "releases"
 	flagPkg     = "-pkg"
+	flagRefs    = "-refs"
+	flagSrc     = "-src"
 	refV181     = "v1.8.1"
 )
 
@@ -25,6 +27,34 @@ func TestMasterIsCheckedLast(t *testing.T) {
 
 	if got[0].Name != "v1.7.0" || got[1].Name != "v1.8.1" || got[2].Name != refMaster {
 		t.Fatalf("order %+v", got)
+	}
+}
+
+func TestReleasesOutsideTheCloneSaysToPassSrc(t *testing.T) {
+	t.Parallel()
+
+	pkg := t.TempDir()
+	writePkg(t, pkg, "gno.land/r/demo/probe", "probe", curRealm)
+
+	var out, errOut bytes.Buffer
+
+	args := []string{cmdReleases, flagPkg, pkg, flagRefs, refV181, flagSrc, t.TempDir()}
+	if got := run(args, &out, &errOut); got != 2 || !strings.Contains(errOut.String(), "-src DIR") {
+		t.Fatalf("exit %d, stderr %q", got, errOut.String())
+	}
+}
+
+func TestNoCacheTurnsTheCacheDirOff(t *testing.T) {
+	t.Parallel()
+
+	off, err := cacheDir(true)
+	if err != nil || off != "" {
+		t.Fatalf("-no-cache gave %q, %v", off, err)
+	}
+
+	on, err := cacheDir(false)
+	if err != nil || filepath.Base(on) != "doppelgopher" {
+		t.Fatalf("default gave %q, %v", on, err)
 	}
 }
 
@@ -77,7 +107,9 @@ func TestReleasesDepDeploysFirst(t *testing.T) {
 	writePkg(t, realm, "gno.land/r/demo/probe", "probe", depRealm, depRealmTest)
 	writePkg(t, dep, "gno.land/p/demo/depp", "depp", depPkg)
 
-	args := []string{cmdReleases, flagPkg, realm, "-dep", dep, "-refs", refV181, "-src", "../.."}
+	args := []string{
+		cmdReleases, flagPkg, realm, "-dep", dep, flagRefs, refV181, flagSrc, "../..", "-no-cache",
+	}
 
 	var out, errOut bytes.Buffer
 
@@ -133,8 +165,9 @@ func TestReleasesLocalNamedCur(t *testing.T) {
 		dir,
 		"-refs",
 		"v1.8.1,master",
-		"-src",
+		flagSrc,
 		"../..",
+		"-no-cache",
 		"-summary",
 		summary,
 	}

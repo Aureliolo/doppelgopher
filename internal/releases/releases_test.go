@@ -27,6 +27,24 @@ func (f fake) Check(_ string, ref releases.Ref) (releases.Result, error) {
 	return r, nil
 }
 
+type progressRun struct{ table, progress string }
+
+// runProgress checks both refs through Progress and returns the table and what went to stderr.
+func runProgress(t *testing.T, checker fake) progressRun {
+	t.Helper()
+
+	var log strings.Builder
+
+	both := []releases.Ref{{Name: refMaster}, {Name: refOld}}
+
+	got, err := releases.CheckAll(&releases.Progress{Checker: checker, W: &log}, "pkg", both)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return progressRun{table: releases.Table("0.9", got), progress: log.String()}
+}
+
 func TestProgressWritesOneLinePerRefStartAndResult(t *testing.T) {
 	t.Parallel()
 
@@ -35,20 +53,14 @@ func TestProgressWritesOneLinePerRefStartAndResult(t *testing.T) {
 		refMaster: {Refused: "no cur", Tests: releases.TestsNotRun},
 	}
 
-	var progress strings.Builder
+	run := runProgress(t, checker)
+	table, progress := run.table, run.progress
 
-	both := []releases.Ref{{Name: refMaster}, {Name: refOld}}
-
-	got, err := releases.CheckAll(&releases.Progress{Checker: checker, W: &progress}, "pkg", both)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if strings.Contains(releases.Table("0.9", got), "building") {
+	if strings.Contains(table, "building") {
 		t.Error("progress leaked into the table")
 	}
 
-	lines := strings.Split(strings.TrimSpace(progress.String()), "\n")
+	lines := strings.Split(strings.TrimSpace(progress), "\n")
 	if len(lines) != 4 {
 		t.Fatalf("want 4 lines, got %q", lines)
 	}
@@ -60,8 +72,41 @@ func TestProgressWritesOneLinePerRefStartAndResult(t *testing.T) {
 		"master: deploy refused: no cur, tests not run, 0s",
 	} {
 		if !slices.Contains(lines, want) {
-			t.Errorf("progress lacks %q:\n%s", want, progress.String())
+			t.Errorf("progress lacks %q:\n%s", want, progress)
 		}
+	}
+}
+
+func TestProgressShowsHintAndFailureDetailUnderTheRow(t *testing.T) {
+	t.Parallel()
+
+	checker := fake{
+		refOld: {
+			Refused: "no mathx",
+			Tests:   releases.TestsNotRun,
+			Notes:   "v1.8.1: hint: pass -dep DIR",
+		},
+		refMaster: {
+			Tests:        releases.TestsFail,
+			FirstFailure: "TestPick",
+			Notes:        "    Pick(1) = 2, want 1\n    second",
+		},
+	}
+
+	run := runProgress(t, checker)
+	table, progress := run.table, run.progress
+
+	for _, want := range []string{
+		"v1.8.1: hint: pass -dep DIR\n",
+		"tests fail: TestPick, 0s\n    Pick(1) = 2, want 1\n    second\n",
+	} {
+		if !strings.Contains(progress, want) {
+			t.Errorf("progress lacks %q:\n%s", want, progress)
+		}
+	}
+
+	if strings.Contains(table, "want 1") || strings.Contains(table, "-dep") {
+		t.Errorf("progress text leaked into the table:\n%s", table)
 	}
 }
 
@@ -164,8 +209,12 @@ func TestRealRefs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b := &releases.Builder{Src: src, Work: t.TempDir()}
+	cache := t.TempDir()
+	b := &releases.Builder{Src: src, Work: t.TempDir(), CacheDir: cache}
 	both := []releases.Ref{{Name: refOld, Version: refOld}, {Name: refMaster, Version: refMaster}}
+
+	// The subtests run in parallel after this function returns, so the cache is checked once they are done.
+	t.Cleanup(func() { checkCache(t, cache, both) })
 
 	for _, tc := range realCases(both) {
 		t.Run(tc.name, func(t *testing.T) {
@@ -182,6 +231,22 @@ func TestRealRefs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// checkCache wants one finished entry per ref and no temporary one.
+func checkCache(t *testing.T, cache string, refs []releases.Ref) {
+	t.Helper()
+
+	entries, err := os.ReadDir(cache)
+	if err != nil || len(entries) != len(refs) {
+		t.Errorf("cache holds %d entries (%v), want one per ref", len(entries), err)
+	}
+
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "tmp-") {
+			t.Errorf("temporary entry %s left in the cache", e.Name())
+		}
 	}
 }
 

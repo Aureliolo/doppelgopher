@@ -21,10 +21,14 @@ const (
 	exitRefuse = 1
 	dirMode    = 0o700
 	fileMode   = 0o600
+
+	maxDetailLines = 3
+	maxDetailWidth = 200
 )
 
 var (
-	failedTest = regexp.MustCompile(`(?m)^\s*--- FAIL: (\S+)`)
+	unknownImport = regexp.MustCompile(`could not import (\S+) \(unknown import path`)
+	failedTest    = regexp.MustCompile(`(?m)^\s*--- FAIL: (\S+)`)
 	// toolFault marks gno output that only the tool can cause: a package fetched from the network. A realm's own
 	// tests can panic or fail to load, so those stay test failures.
 	toolFault = regexp.MustCompile(`get rpc url|\[test system panic\]`)
@@ -40,6 +44,8 @@ type Builder struct {
 	Work string
 	// Deps are package directories deployed, and copied into the test workspace, before the package.
 	Deps []string
+	// CacheDir holds the finished builds of refs, keyed by commit, for later runs. Empty means no cache.
+	CacheDir string
 
 	mu     sync.Mutex
 	builds map[string]*build
@@ -73,6 +79,7 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 
 	if res.Refused != "" {
 		res.Tests = TestsNotRun
+		res.Notes = depHint(res.Refused, t.gnoRoot, ref.Name)
 
 		return res, nil
 	}
@@ -121,6 +128,7 @@ func (b *Builder) goCmd(args ...string) (string, error) {
 
 func (b *Builder) buildOnce(ref Ref) (tools, error) {
 	dir := filepath.Join(b.Work, ref.Name)
+	modfile := "-modfile=" + filepath.Join(dir, "m.mod")
 
 	err := os.MkdirAll(dir, dirMode)
 	if err != nil {
@@ -141,11 +149,49 @@ func (b *Builder) buildOnce(ref Ref) (tools, error) {
 		}
 	}
 
-	modfile := "-modfile=" + filepath.Join(dir, "m.mod")
-	t := tools{
-		doppelgopher: filepath.Join(dir, "dg"+exe()),
-		gno:          filepath.Join(dir, "gno"+exe()),
+	if b.CacheDir == "" {
+		return b.compile(ref, modfile, dir)
 	}
+
+	return b.cachedBuild(ref, modfile)
+}
+
+// cachedBuild returns the cache's build of the ref, making it first when the cache has none.
+func (b *Builder) cachedBuild(ref Ref, modfile string) (tools, error) {
+	commit, err := b.commitOf(ref, modfile)
+	if err != nil {
+		return tools{}, err
+	}
+
+	digest, err := srcDigest(b.Src)
+	if err != nil {
+		return tools{}, err
+	}
+
+	key := cacheKey(commit, digest)
+
+	if t, ok := lookup(b.CacheDir, key); ok {
+		return t, nil
+	}
+
+	tmp, err := newEntryDir(b.CacheDir)
+	if err != nil {
+		return tools{}, err
+	}
+
+	t, err := b.compile(ref, modfile, tmp)
+	if err != nil {
+		_ = os.RemoveAll(tmp)
+
+		return tools{}, err
+	}
+
+	return publish(b.CacheDir, key, tmp, t.gnoRoot)
+}
+
+// compile builds the two binaries for ref into out.
+func (b *Builder) compile(ref Ref, modfile, out string) (tools, error) {
+	t := entryTools(out)
 
 	steps := [][]string{
 		{
@@ -158,11 +204,13 @@ func (b *Builder) buildOnce(ref Ref) (tools, error) {
 		{"build", modfile, "-o", t.gno, gnoModule + "/gnovm/cmd/gno"},
 	}
 	for _, args := range steps {
-		_, err = b.goCmd(args...)
+		_, err := b.goCmd(args...)
 		if err != nil {
 			return tools{}, err
 		}
 	}
+
+	var err error
 
 	t.gnoRoot, err = b.goCmd("list", modfile, "-m", "-f", "{{.Dir}}", gnoModule)
 
@@ -305,9 +353,57 @@ func (b *Builder) test(t tools, pkg string, res *Result) error {
 
 	if m := failedTest.FindSubmatch(out); m != nil {
 		res.FirstFailure = string(m[1])
+		res.Notes = failureDetail(string(out), res.FirstFailure)
 	}
 
 	return nil
+}
+
+// depHint says to pass -dep when the refusal is an import that is neither standard library nor in the ref's examples.
+func depHint(refused, gnoRoot, ref string) string {
+	m := unknownImport.FindStringSubmatch(refused)
+	if len(m) < 2 || !strings.HasPrefix(m[1], "gno.land/") {
+		return ""
+	}
+
+	_, err := os.Stat(filepath.Join(gnoRoot, "examples", filepath.FromSlash(m[1])))
+	if err == nil {
+		return ""
+	}
+
+	return fmt.Sprintf(
+		"%s: hint: %s is not in its examples. If it is your own package, pass -dep DIR for it.",
+		ref, m[1],
+	)
+}
+
+// failureDetail is the first lines a test printed before its FAIL line, such as its t.Fatalf text, indented.
+func failureDetail(out, test string) string {
+	var lines []string
+
+	started := false
+
+	for line := range strings.Lines(out) {
+		line = strings.TrimSpace(line)
+
+		isRun := strings.HasPrefix(line, "=== RUN")
+
+		if isRun && strings.HasSuffix(line, " "+test) {
+			started = true
+
+			continue
+		}
+
+		if started && (isRun || strings.HasPrefix(line, "---")) {
+			break
+		}
+
+		if started && line != "" && len(lines) < maxDetailLines {
+			lines = append(lines, "    "+line[:min(len(line), maxDetailWidth)])
+		}
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 // firstReason is the first line of gno's output that is not a note about copying a package.

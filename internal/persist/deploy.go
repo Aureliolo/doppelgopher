@@ -40,25 +40,35 @@ func Deploy(dir string, deps ...string) error {
 
 	deployed := map[string]bool{avlPath: true}
 
+	err = c.deployDeps(tc.examplesDir, deps, deployed)
+	if err != nil {
+		return err
+	}
+
+	return c.deployTree(tc.examplesDir, mod.Module, dir, deployed)
+}
+
+// deployDeps deploys each dep directory in order. A refused dep is reported with its directory.
+func (c *chain) deployDeps(examples string, deps []string, deployed map[string]bool) error {
 	for _, dep := range deps {
-		depMod, depErr := gnomod.ParseDir(dep)
-		if depErr != nil {
-			return fmt.Errorf("read gnomod.toml of dep %s: %w", dep, depErr)
+		depMod, err := gnomod.ParseDir(dep)
+		if err != nil {
+			return fmt.Errorf("read gnomod.toml of dep %s: %w", dep, err)
 		}
 
-		depErr = c.deployTree(tc.examplesDir, depMod.Module, dep, deployed)
-		if errors.Is(depErr, ErrRefused) {
-			reasonText := strings.TrimPrefix(depErr.Error(), ErrRefused.Error()+": ")
+		err = c.deployTree(examples, depMod.Module, dep, deployed)
+		if errors.Is(err, ErrRefused) {
+			reasonText := strings.TrimPrefix(err.Error(), ErrRefused.Error()+": ")
 
 			return fmt.Errorf("%w: dep %s: %s", ErrRefused, dep, reasonText)
 		}
 
-		if depErr != nil {
-			return depErr
+		if err != nil {
+			return err
 		}
 	}
 
-	return c.deployTree(tc.examplesDir, mod.Module, dir, deployed)
+	return nil
 }
 
 // reason is the refusal's most specific line. The keeper puts the detail, such as the type error, on a message trace.

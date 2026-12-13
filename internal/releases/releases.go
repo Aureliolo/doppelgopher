@@ -36,10 +36,12 @@ type Result struct {
 	Tests   string
 	// FirstFailure names the first failing test, or the first line of the output when none is named.
 	FirstFailure string
+	// Notes are extra lines for the progress output only: a hint for a refusal, or the failing test's message.
+	Notes string
 }
 
 // Broken reports whether the package does not deploy or its tests fail.
-func (r Result) Broken() bool { return r.Refused != "" || r.Tests == TestsFail }
+func (r *Result) Broken() bool { return r.Refused != "" || r.Tests == TestsFail }
 
 // Checker checks the package in a directory at one ref.
 type Checker interface {
@@ -63,7 +65,13 @@ func (p *Progress) Check(pkg string, ref Ref) (Result, error) {
 	if err == nil {
 		c := res.cells()
 		secs := int(time.Since(start).Seconds())
-		p.sayf("%s: deploy %s, tests %s, %ds", ref.Name, c.deploy, c.tests, secs)
+		row := fmt.Sprintf("%s: deploy %s, tests %s, %ds", ref.Name, c.deploy, c.tests, secs)
+
+		if res.Notes != "" {
+			row += "\n" + res.Notes
+		}
+
+		p.sayf("%s", row)
 	}
 
 	return res, err //nolint:wrapcheck // CheckAll names the ref
@@ -118,7 +126,7 @@ func FirstBreak(results []Result) string {
 
 type cells struct{ deploy, tests string }
 
-func (r Result) cells() cells {
+func (r *Result) cells() cells {
 	c := cells{deploy: "ok", tests: r.Tests}
 	if r.Refused != "" {
 		c.deploy = "refused: " + r.Refused
