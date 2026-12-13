@@ -151,20 +151,33 @@ func verdictLabel(info *BucketInfo) string {
 	return info.Verdict
 }
 
-const listTitleMax = 28
+// listVerdict is the verdict as a list row shows it. "found" is the word the legend gives it, and it leaves room for a long title.
+func listVerdict(info *BucketInfo) string {
+	if info != nil && info.Found {
+		return "found"
+	}
+	return verdictLabel(info)
+}
+
+// listTitleMax is what a list row holds. gridTitleMax is the narrower first column of the overview grid.
+// Catalogue titles are written to fit listTitleMax, with their verb in it.
+const (
+	listTitleMax = 40
+	gridTitleMax = 28
+)
 
 // listTitle is the one-line summary of a bucket for lists: its title cut at a word, or its id when it has none.
 // Characters that would break a link or a table cell are dropped.
-func listTitle(id string, info *BucketInfo) string {
+func listTitle(id string, info *BucketInfo, limit int) string {
 	if info == nil || info.Title == "" {
 		return id
 	}
 	t := []rune(strings.NewReplacer("[", " ", "]", " ", "|", " ", "`", " ").Replace(info.Title))
-	if len(t) <= listTitleMax {
+	if len(t) <= limit {
 		return string(t)
 	}
-	cut := listTitleMax
-	for i := listTitleMax; i > listTitleMax/2; i-- {
+	cut := limit
+	for i := limit; i > limit/2; i-- {
 		if t[i] == ' ' {
 			cut = i
 			break
@@ -254,7 +267,7 @@ func orderedRefs() []string {
 }
 
 // Page sizes are what fits under gnoweb's header and footer at 1280x720, measured with the fit check.
-// The views carry no heading of their own: the nav marks the current view, and a heading costs about three rows of list.
+// A heading is set larger than the text, so it costs about two rows of list.
 const (
 	releasesPerPage       = 8
 	differencesPerPage    = 5
@@ -440,7 +453,7 @@ func overviewTable(mode string, cols []string) (table string, total int) {
 		if shown == overviewRows {
 			break
 		}
-		b.WriteString("| [" + listTitle(ids[n], catalogueEntry(ids[n])) + "](" + baseURL + ":bucket/" + ids[n] + ") |")
+		b.WriteString("| [" + listTitle(ids[n], catalogueEntry(ids[n]), gridTitleMax) + "](" + baseURL + ":bucket/" + ids[n] + ") |")
 		prev := cellNotRun
 		for _, st := range rows[n] {
 			text := cellText[st]
@@ -600,7 +613,7 @@ func bucketLines(ref, only string) []string {
 		}
 		run.Buckets.Iterate("", "", func(id string, count any) bool {
 			info := catalogueEntry(id)
-			line := "- [" + listTitle(id, info) + "](" + baseURL + ":bucket/" + id + ") (" + mode + "): " + strconv.Itoa(count.(int)) + " of " + plural(run.Cases, "case") + ", " + verdictLabel(info)
+			line := "- [" + listTitle(id, info, listTitleMax) + "](" + baseURL + ":bucket/" + id + ") (" + mode + "): " + strconv.Itoa(count.(int)) + " of " + plural(run.Cases, "case") + ", " + listVerdict(info)
 			if info != nil && info.Issue > 0 {
 				line += ", " + issueLink(info.Issue)
 			}
@@ -675,16 +688,38 @@ func legend(mode string) string {
 	return "The two sides are the two results being compared, Go and Gno for lang, one transaction and many for persist."
 }
 
-// bucketMode is the check whose official runs contain the bucket, or "".
+// bucketMode is the one check whose official runs contain the bucket, or "" when none or both do.
 func bucketMode(id string) string {
-	for _, ref := range orderedRefs() {
-		for _, mode := range modes {
+	found := ""
+	for _, mode := range modes {
+		for _, ref := range orderedRefs() {
 			if run := officialRun(mode, ref); run != nil && run.Buckets.Has(id) {
-				return mode
+				if found != "" {
+					return ""
+				}
+				found = mode
+				break
 			}
 		}
 	}
-	return ""
+	return found
+}
+
+// exampleMode is the check that made an example: the one that shows the bucket on its release, else bucketMode.
+func exampleMode(id, ref string) string {
+	found := ""
+	for _, mode := range modes {
+		if run := officialRun(mode, ref); run != nil && run.Buckets.Has(id) {
+			if found != "" {
+				return bucketMode(id)
+			}
+			found = mode
+		}
+	}
+	if found != "" {
+		return found
+	}
+	return bucketMode(id)
 }
 
 // bucketTabs is the second line of a bucket page, in the style of nav. An entry without an example or program has no such tab.
@@ -836,7 +871,7 @@ func paged(view string, head string, rows []string, per, page int) string {
 
 // renderExample opens at the first line where the two sides differ, with a little context before it.
 func renderExample(id string, info *BucketInfo, head string, page int) string {
-	mode := bucketMode(id)
+	mode := exampleMode(id, info.Ref)
 	l, r := sides(mode)
 	rows, first, line := diffRows(info.Left, info.Right, [2]string{l, r})
 	start := first - diffContextRows
@@ -844,10 +879,12 @@ func renderExample(id string, info *BucketInfo, head string, page int) string {
 		start = 0
 	}
 	label := "**Example**"
+	per := exampleRowsPerPage
 	if info.Ref != "" {
 		label += " from " + releaseLink(info.Ref)
 		if run := officialRun(mode, info.Ref); run != nil && !run.Buckets.Has(id) {
 			label += " (the latest run there no longer shows it)"
+			per-- // the note makes the label two rows
 		}
 	}
 	if page == 1 && line == 0 {
@@ -857,7 +894,7 @@ func renderExample(id string, info *BucketInfo, head string, page int) string {
 	} else {
 		label += ", continued."
 	}
-	return paged("bucket/"+id+"/example", head+label, rows[start:], exampleRowsPerPage, page)
+	return paged("bucket/"+id+"/example", head+label, rows[start:], per, page)
 }
 
 func renderProgram(id string, info *BucketInfo, head string, page int) string {
@@ -955,11 +992,11 @@ func anyPositive(counts []int) bool {
 
 func renderRunner(addr address, page int) string {
 	var b strings.Builder
-	b.WriteString(nav("runner") + "\n\n## Runner `" + addr.String() + "`")
+	b.WriteString(nav("runner") + "\n\n**Runner `" + addr.String() + "`")
 	if addr == official {
 		b.WriteString(" is the official runner.")
 	}
-	b.WriteString("\n\n")
+	b.WriteString("**\n\n")
 	v := byRunner.Get(addr.String())
 	if v == nil {
 		if page > 1 {
@@ -976,8 +1013,8 @@ func renderRunner(addr address, page int) string {
 			ref = releaseLink(ref)
 		}
 		lines = append(lines, "- Run "+strconv.Itoa(run.ID)+", "+when(run.Time)+", "+run.Mode+" on "+ref+
-			", commit "+commitLink(run.GnoCommit)+
-			", "+plural(run.Cases, "case")+", "+plural(run.Buckets.Size(), "difference"))
+			" ("+commitLink(run.GnoCommit)+
+			"), "+plural(run.Cases, "case")+", "+plural(run.Buckets.Size(), "difference"))
 		return false
 	})
 	pages := pageCount(len(lines), runnerRunsPerPage)

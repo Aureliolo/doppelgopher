@@ -1,8 +1,8 @@
 [
-  {"id": "panic-message-text", "title": "Runtime panic message text differs from Go", "issue": 6538},
-  {"id": "interface-method-expression", "title": "Interface method expressions are rejected", "issue": 5787},
-  {"id": "unreal-object-single-op", "title": "Unexpected unreal object when one operation passes a fresh aliased object to another realm", "issue": 5694},
-  {"id": "nil-dereference", "title": "Gno cannot recover a nil pointer dereference through a pointer to an unnamed struct", "issue": 6612, "found": true},
-  {"id": "append-capacity-growth", "title": "append grows to cap == len, so io.ReadAll calls Read once per byte and append loops cost quadratic gas", "issue": 6613, "found": true},
-  {"id": "out-of-order-array-literal", "title": "A valid [...]T array literal with out of order keys is refused", "issue": 6614, "found": true}
+  {"id": "panic-message-text", "title": "Panic message text differs from Go", "issue": 6538},
+  {"id": "interface-method-expression", "title": "Interface method expressions rejected", "issue": 5787},
+  {"id": "unreal-object-single-op", "title": "Fresh aliased arg gives unreal object", "issue": 5694},
+  {"id": "nil-dereference", "title": "Unnamed struct nil deref not recoverable", "issue": 6612, "found": true},
+  {"id": "append-capacity-growth", "title": "append grows to cap == len, costs gas", "issue": 6613, "found": true},
+  {"id": "out-of-order-array-literal", "title": "[...]T literal out of order is refused", "issue": 6614, "found": true}
 ]

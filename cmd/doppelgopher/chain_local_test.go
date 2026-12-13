@@ -283,7 +283,7 @@ func TestLocalChain(t *testing.T) {
 
 	runner := lc.render(realm, "runner/"+lc.address)
 	if !runLine.MatchString(runner) || !strings.Contains(runner, "- Run 1, ") ||
-		!strings.Contains(runner, "lang on master, commit [01234567]") ||
+		!strings.Contains(runner, "lang on master ([01234567]") ||
 		!strings.Contains(runner, "100 cases, 2 differences") {
 		t.Fatalf("runner page does not show the run:\n%s", runner)
 	}
@@ -327,7 +327,7 @@ func (lc *localChain) submitPersist(realm string) {
 
 	runner := lc.render(realm, "runner/"+lc.address)
 	if !strings.Contains(runner, "- Run 2, ") ||
-		!strings.Contains(runner, "persist on master, commit [01234567]") ||
+		!strings.Contains(runner, "persist on master ([01234567]") ||
 		!strings.Contains(runner, "100 cases, 2 differences") {
 		lc.t.Fatalf("runner page does not show the persist run:\n%s", runner)
 	}

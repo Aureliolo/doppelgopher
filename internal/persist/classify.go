@@ -163,14 +163,14 @@ func (r shapeResult) agreesWith(many shapeResult) bool {
 // titles says in one line what each bucket id means.
 var titles = map[string]string{
 	idDeployError:   "The generated realm failed to deploy",
-	idForeignWrite:  "A realm may not write directly to an object owned by another realm",
-	idOpFailure:     "An operation failed on its own with an error that is on neither list",
-	idOpAloneOnly:   "An operation fails as a transaction of its own but not inside one transaction, or fails differently",
-	idUnrealOtherOp: "Unexpected unreal object in one operation, with a cause other than the known aliasing issue",
-	idUnrealOneOp:   "Unexpected unreal object when one operation passes a fresh aliased object to another realm",
-	idUnrealBatch:   "Unexpected unreal object only when the operations run inside one crossing call",
-	idUnrealOneTx:   "Unexpected unreal object when the operations run as one transaction",
-	idShapeFailure:  "The operations failed as one transaction or one crossing call with an error that is on neither list",
-	idSilentDiffer:  "The final state differs between one transaction, many transactions and one crossing call",
+	idForeignWrite:  "Another realm's object cannot be written",
+	idOpFailure:     "Operation failed alone, error not listed",
+	idOpAloneOnly:   "Operation fails alone, not in one tx",
+	idUnrealOtherOp: "Unreal object in one op, unknown cause",
+	idUnrealOneOp:   "Fresh aliased arg gives unreal object",
+	idUnrealBatch:   "Unreal object only in one crossing call",
+	idUnrealOneTx:   "Unreal object in one transaction",
+	idShapeFailure:  "Batch run fails, error not listed",
+	idSilentDiffer:  "Final state differs between run modes",
 	idTimeout:       "The case did not finish in time",
 }
