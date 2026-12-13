@@ -69,6 +69,8 @@ func (c *chainFlags) dispatch(calls []chain.Call, labels []string, stdout, stder
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
+	c.target.Log = stderr
+
 	if c.dry {
 		c.target.GasFee = cmp.Or(c.target.GasFee, fallbackGasFee)
 	} else {

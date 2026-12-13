@@ -2,10 +2,13 @@ package chain_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,8 +31,7 @@ const (
 	testGasWant = 5
 )
 
-// TestMain lets the test binary stand in for gnokey. In mode "hash" it prints a transaction hash.
-// In mode "echo" it prints its arguments and stdin and no hash.
+// TestMain lets the test binary stand in for gnokey in mode "chain".
 func TestMain(m *testing.M) {
 	mode := os.Getenv(fakeEnv)
 	if mode == "" {
@@ -46,22 +48,14 @@ func TestMain(m *testing.M) {
 		return
 	}
 
-	if mode == "hash" {
-		_, _ = os.Stdout.WriteString("OK!\nTX HASH:    " + fakeHash + "\n")
-
-		return
-	}
-
-	stdin := make([]byte, 64)
-	n, _ := os.Stdin.Read(stdin)
-	_, _ = os.Stdout.WriteString(
-		"args " + strings.Join(os.Args[1:], " ") + "\nstdin " + string(stdin[:n]),
-	)
+	os.Exit(1)
 }
 
-// fakeChain answers like gnokey against a flaky node. FAKE_FAILS maketx calls fail first with
-// FAKE_ERROR, counted in the file FAKE_COUNT. FAKE_PRICE is the auth/gasprice answer, and
-// FAKE_RENDER the runner page.
+// fakeChain answers like gnokey against a flaky node. FAKE_FAILS broadcasts fail first with
+// FAKE_ERROR, counted in the file FAKE_COUNT. Each sign appends its arguments and stdin to the
+// file FAKE_SIGNS and writes a signature unique to that signing into the transaction file, and each
+// broadcast appends the transaction file's bytes to FAKE_SENT. FAKE_PRICE is the auth/gasprice
+// answer, and FAKE_RENDER the runner page.
 func fakeChain() bool {
 	args := strings.Join(os.Args[1:], " ")
 
@@ -79,6 +73,13 @@ func fakeChain() bool {
 		_, _ = os.Stdout.WriteString("0. k (local) - addr: g1abc pub: gpub1x, path: <nil>\n")
 	case strings.HasPrefix(args, "query vm/qrender"):
 		_, _ = os.Stdout.WriteString("height: 0\ndata: " + os.Getenv("FAKE_RENDER") + "\n")
+	case strings.HasPrefix(args, "maketx call"):
+		_, _ = os.Stdout.WriteString("{\"msg\":[],\"signatures\":null}\n")
+	case strings.HasPrefix(args, "query auth/accounts/"):
+		_, _ = os.Stdout.WriteString(
+			"height: 0\ndata: {\"BaseAccount\":{\"account_number\":\"7\",\"sequence\":\"3\"}}\n")
+	case strings.HasPrefix(args, "sign "):
+		fakeSign(args)
 	default:
 		prev, _ := os.ReadFile(os.Getenv("FAKE_COUNT")) //nolint:gosec // a test stand-in
 		n := len(prev)
@@ -86,9 +87,13 @@ func fakeChain() bool {
 		//nolint:gosec // a test stand-in
 		_ = os.WriteFile(os.Getenv("FAKE_COUNT"), append(prev, 'x'), 0o600)
 
+		fakeAppend("FAKE_SENT", fakeTxFile(args)+"\n")
+
 		fails, _ := strconv.Atoi(os.Getenv("FAKE_FAILS"))
 		if n < fails {
-			_, _ = os.Stderr.WriteString(os.Getenv("FAKE_ERROR") + "\n")
+			// FAKE_ERROR may list one error per attempt, separated by ||. The last one repeats.
+			errs := strings.Split(os.Getenv("FAKE_ERROR"), "||")
+			_, _ = os.Stderr.WriteString(errs[min(n, len(errs)-1)] + "\n")
 
 			return false
 		}
@@ -97,6 +102,37 @@ func fakeChain() bool {
 	}
 
 	return true
+}
+
+func fakeAppend(env, text string) {
+	path := os.Getenv(env)
+	prev, _ := os.ReadFile(path) //nolint:gosec // a test stand-in
+
+	_ = os.WriteFile(path, append(prev, text...), 0o600) //nolint:gosec // a test stand-in
+}
+
+// fakeTxFile is the content of the transaction file, the last argument of sign and broadcast.
+func fakeTxFile(args string) string {
+	fields := strings.Fields(args)
+	data, _ := os.ReadFile(fields[len(fields)-1]) //nolint:gosec // a test stand-in
+
+	return string(data)
+}
+
+func fakeSign(args string) {
+	stdin, _ := io.ReadAll(os.Stdin)
+	prev, _ := os.ReadFile(os.Getenv("FAKE_SIGNS")) //nolint:gosec // a test stand-in
+	n := strings.Count(string(prev), "\n")
+
+	fakeAppend("FAKE_SIGNS", args+" | stdin "+strings.TrimSpace(string(stdin))+"\n")
+
+	fields := strings.Fields(args)
+	path := fields[slices.Index(fields, "-tx-path")+1]
+	unsigned, _ := os.ReadFile(path) //nolint:gosec // a test stand-in
+
+	signed := slices.Concat(unsigned, []byte("signature-"+strconv.Itoa(n)))
+
+	_ = os.WriteFile(path, signed, 0o600) //nolint:gosec // a test stand-in
 }
 
 func readValid(t *testing.T) *report.Report {
@@ -240,44 +276,30 @@ func TestArgvAndShell(t *testing.T) {
 	}
 }
 
-func TestSend(t *testing.T) {
-	t.Setenv(fakeEnv, "hash")
+// The password reaches gnokey sign on stdin only, and the transaction file is gone afterwards.
+//
+//nolint:paralleltest // t.Setenv in the helper
+func TestSignTakesThePasswordOnStdinOnly(t *testing.T) {
+	tgt := chainTarget(t, 0, "", "")
 
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	hash, err := newTarget(
-		self,
-		"",
-	).Send(context.Background(), chain.Call{Func: "F", Args: []string{"a"}}, "secret")
+	hash, err := tgt.SendRetrying(
+		context.Background(), chain.Call{Func: "F", Args: []string{"a"}}, "secret", nil, nil)
 	if err != nil || hash != fakeHash {
 		t.Fatalf("hash %q, err %v", hash, err)
 	}
-}
 
-// TestSendWithoutHashFails also shows what gnokey was given, since the error carries its output.
-func TestSendWithoutHashFails(t *testing.T) {
-	t.Setenv(fakeEnv, "echo")
-
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
+	signs := signings(t)
+	if len(signs) != 1 || !strings.HasSuffix(signs[0], "| stdin secret") ||
+		strings.Contains(strings.Split(signs[0], " | ")[0], "secret") {
+		t.Fatalf("sign calls %q, want the password on stdin only", signs)
 	}
 
-	_, err = newTarget(
-		self,
-		"h",
-	).Send(context.Background(), chain.Call{Func: "F", Args: []string{"a"}}, "secret")
-	if err == nil {
-		t.Fatal("want an error when gnokey prints no hash")
-	}
+	fields := strings.Fields(signs[0])
+	path := fields[slices.Index(fields, "-tx-path")+1]
 
-	for _, want := range []string{"-home h k", "-args a", "stdin secret\n"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q lacks %q", err, want)
-		}
+	_, err = os.Stat(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("signed transaction %s was left behind: %v", path, err)
 	}
 }
 
@@ -315,7 +337,11 @@ func chainTarget(
 	t.Helper()
 	t.Setenv(fakeEnv, "chain")
 
-	t.Setenv("FAKE_COUNT", filepath.Join(t.TempDir(), "count"))
+	dir := t.TempDir()
+
+	t.Setenv("FAKE_COUNT", filepath.Join(dir, "count"))
+	t.Setenv("FAKE_SIGNS", filepath.Join(dir, "signs"))
+	t.Setenv("FAKE_SENT", filepath.Join(dir, "sent"))
 	t.Setenv("FAKE_FAILS", strconv.Itoa(fails))
 	t.Setenv("FAKE_ERROR", errText)
 	t.Setenv("FAKE_RENDER", render)
@@ -327,6 +353,23 @@ func chainTarget(
 	}
 
 	return newTarget(self, "h")
+}
+
+// signings is how many times the call was signed, and sent the bytes of each broadcast.
+func signings(t *testing.T) []string {
+	t.Helper()
+
+	data, _ := os.ReadFile(os.Getenv("FAKE_SIGNS")) //nolint:gosec // the test's own temp file
+
+	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+}
+
+func sent(t *testing.T) []string {
+	t.Helper()
+
+	data, _ := os.ReadFile(os.Getenv("FAKE_SENT")) //nolint:gosec // the test's own temp file
+
+	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
 func broadcasts(t *testing.T) int {
@@ -410,6 +453,82 @@ func TestSendDoesNotRetryRefusedTransactions(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // t.Setenv in the helper
+func TestSendNeverSignsAgainAfterAStaleSequence(t *testing.T) {
+	stale := "std.UnauthorizedError: signature verification failed. Verify correct account"
+	tgt := chainTarget(t, 99, stale, "")
+
+	var log strings.Builder
+
+	tgt.Log = &log
+
+	asked := 0
+	stored := func(context.Context) (bool, error) {
+		asked++
+
+		return asked == 2, nil
+	}
+
+	hash, err := tgt.SendRetrying(
+		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, stored)
+	if err != nil || hash != "" || broadcasts(t) != 1 || asked != 2 {
+		t.Fatalf("hash %q, err %v, broadcasts %d, asked %d", hash, err, broadcasts(t), asked)
+	}
+
+	if !strings.Contains(log.String(), "signature verification failed") {
+		t.Fatalf("log %q does not say why", log.String())
+	}
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestSendDoesNotRepeatAStaleSequenceWithoutStored(t *testing.T) {
+	tgt := chainTarget(t, 99, "signature verification failed", "")
+
+	_, err := tgt.SendRetrying(
+		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick}, nil)
+	if err == nil || broadcasts(t) != 1 {
+		t.Fatalf("err %v, broadcasts %d, want an error after 1", err, broadcasts(t))
+	}
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestSendSignsAgainAfterARejectedStaleSequence(t *testing.T) {
+	tgt := chainTarget(t, 1,
+		"check transaction failed: std.UnauthorizedError: signature verification failed", "")
+
+	hash, err := tgt.SendRetrying(
+		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, nil)
+	if err != nil || hash != fakeHash || broadcasts(t) != 2 {
+		t.Fatalf("hash %q, err %v, broadcasts %d, want the hash after 2", hash, err, broadcasts(t))
+	}
+}
+
+// After a timeout the first run may be pending, so the stale sequence that follows must stop
+// all signing, even when the next question to the realm fails.
+//
+//nolint:paralleltest // t.Setenv in the helper
+func TestSendNeverSignsAgainAfterATimeoutThenAStaleSequence(t *testing.T) {
+	tgt := chainTarget(t, 2,
+		"request timed out||check transaction failed: signature verification failed", "")
+	asked := 0
+	stored := func(context.Context) (bool, error) {
+		asked++
+		if asked == 2 {
+			//nolint:err113 // a test error
+			return false, errors.New("gnokey query: exit status 1\n502 Bad Gateway")
+		}
+
+		return false, nil
+	}
+
+	_, err := tgt.SendRetrying(
+		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, stored)
+	if err == nil || broadcasts(t) != 2 || asked != 3 {
+		t.Fatalf("err %v, broadcasts %d, asked %d, want 2 broadcasts, 3 questions",
+			err, broadcasts(t), asked)
+	}
+}
+
 // retryResult is what a retried send came to.
 type retryResult struct {
 	hash string
@@ -479,5 +598,78 @@ func TestCatalogueMarksOwnFindsFromTheKnownList(t *testing.T) {
 
 	if got["mine"] != "true" || got["theirs"] != "false" {
 		t.Fatalf("found flags %v", got)
+	}
+}
+
+// A timeout may hide a landed broadcast, so the retry sends the very same bytes.
+//
+//nolint:paralleltest // t.Setenv in the helper
+func TestRetryBroadcastsTheSameSignedBytesAfterATimeout(t *testing.T) {
+	res := retryWithStore(t, "No runs from this address.")
+	if res.err != nil || res.hash != fakeHash || res.sent != 2 {
+		t.Fatalf("%+v, want the hash after two broadcasts", res)
+	}
+
+	if n := len(signings(t)); n != 1 {
+		t.Fatalf("signed %d times, want once", n)
+	}
+
+	if bytes := sent(t); len(bytes) != 2 || bytes[0] != bytes[1] {
+		t.Fatalf("broadcast bytes %q, want the same twice", bytes)
+	}
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestStaleSequenceRejectedInCheckTxIsSignedAgainOnce(t *testing.T) {
+	tgt := chainTarget(t, 99,
+		"check transaction failed: std.UnauthorizedError: signature verification failed", "")
+
+	_, err := tgt.SendRetrying(
+		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, nil)
+	if err == nil || broadcasts(t) != 2 || len(signings(t)) != 2 {
+		t.Fatalf("err %v, broadcasts %d, signings %d, want 2 and 2",
+			err, broadcasts(t), len(signings(t)))
+	}
+
+	if bytes := sent(t); bytes[0] == bytes[1] {
+		t.Fatalf("broadcast bytes %q, want a new signature", bytes)
+	}
+}
+
+// A mempool that already knows the transaction means an earlier broadcast landed or is pending.
+//
+//nolint:paralleltest // t.Setenv in the helper
+func TestRebroadcastOfAKnownTransactionCountsAsSent(t *testing.T) {
+	for _, known := range []string{"tx already exists in cache", "duplicate transaction"} {
+		tgt := chainTarget(t, 2, "request timed out||broadcasting bytes: "+known, "")
+
+		hash, err := tgt.SendRetrying(
+			context.Background(),
+			chain.Call{Func: "F"},
+			"p",
+			[]time.Duration{tick, tick, tick},
+			nil,
+		)
+		if err != nil || hash != "" || broadcasts(t) != 2 || len(signings(t)) != 1 {
+			t.Fatalf("%s: hash %q, err %v, broadcasts %d, signings %d, want sent after 2 and 1",
+				known, hash, err, broadcasts(t), len(signings(t)))
+		}
+	}
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestPendingCacheHitCountsOnlyWhenStoredSaysYes(t *testing.T) {
+	fake := "timed out waiting for tx to be included in a block||" +
+		"broadcasting bytes: error on broadcastTxCommit: Tx already exists in cache"
+	tgt := chainTarget(t, 2, fake, "")
+	stored := func(context.Context) (bool, error) { return false, nil }
+
+	waits := []time.Duration{tick, tick, tick}
+
+	call := chain.Call{Func: "Submit"}
+
+	hash, err := tgt.SendRetrying(context.Background(), call, "p", waits, stored)
+	if err == nil && hash == "" {
+		t.Error("a cache hit was reported as stored while stored said no")
 	}
 }

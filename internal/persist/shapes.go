@@ -151,10 +151,11 @@ type shapesRealm struct {
 
 // CheckShapes deploys the realm in dir on two fresh chains and runs the calls once as a transaction each, and once as
 // the MsgCall messages of a single transaction. It returns one line per difference, none when the shapes agree.
+// Each dep directory is deployed before the realm, as Deploy does.
 // When they agree the second result has one line per call with what it returned, and the Render text if any.
 //
 //nolint:revive,gocritic // the doc tells the two lists apart, and a struct would only wrap them
-func CheckShapes(dir string, calls []Call) ([]string, []string, error) {
+func CheckShapes(dir string, calls []Call, deps ...string) ([]string, []string, error) {
 	tc, err := loadToolchain()
 	if err != nil {
 		return nil, nil, err
@@ -165,12 +166,12 @@ func CheckShapes(dir string, calls []Call) ([]string, []string, error) {
 		return nil, nil, err
 	}
 
-	many, err := runShape(tc, realm, calls, runMany)
+	many, err := runShape(tc, realm, calls, deps, runMany)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	one, err := runShape(tc, realm, calls, runOne)
+	one, err := runShape(tc, realm, calls, deps, runOne)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -221,6 +222,7 @@ func runShape(
 	tc *toolchain,
 	realm *shapesRealm,
 	calls []Call,
+	deps []string,
 	run func(*chain, string, []Call) *shapeOutcome,
 ) (*shapeOutcome, error) {
 	c, err := newChain(tc)
@@ -228,7 +230,14 @@ func runShape(
 		return nil, err
 	}
 
-	missing, err := c.deployImports(tc.examplesDir, realm.files, map[string]bool{avlPath: true})
+	deployed := map[string]bool{avlPath: true}
+
+	err = c.deployDeps(tc.examplesDir, deps, deployed)
+	if err != nil {
+		return nil, fmt.Errorf("deploy dep: %w", err)
+	}
+
+	missing, err := c.deployImports(tc.examplesDir, realm.files, deployed)
 	if err != nil {
 		return nil, fmt.Errorf("deploy realm imports: %w", err)
 	}

@@ -277,7 +277,7 @@ func TestNightlyRunSeparatesUnsupportedFromFailed(t *testing.T) {
 		{"lang download fails", cmdLang, "download", false, false},
 		{"lang own build fails", cmdLang, "dg-build", false, false},
 		{"persist ok", cmdPersist, "", true, false},
-		{"persist does not build", cmdPersist, "persist-build", true, true},
+		{"persist does not build", cmdPersist, "persist-build", false, false},
 		{"persist get fails", cmdPersist, "get", false, false},
 		{"persist download fails", cmdPersist, "download", false, false},
 	}

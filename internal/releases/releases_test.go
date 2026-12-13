@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,6 +25,106 @@ func (f fake) Check(_ string, ref releases.Ref) (releases.Result, error) {
 	r.Ref = ref.Name
 
 	return r, nil
+}
+
+type progressRun struct{ table, progress string }
+
+// runProgress checks both refs through Progress and returns the table and what went to stderr.
+func runProgress(t *testing.T, checker fake) progressRun {
+	t.Helper()
+
+	var log strings.Builder
+
+	both := []releases.Ref{{Name: refMaster}, {Name: refOld}}
+
+	got, err := releases.CheckAll(&releases.Progress{Checker: checker, W: &log}, "pkg", both)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return progressRun{table: releases.Table("0.9", got), progress: log.String()}
+}
+
+func TestProgressWritesOneLinePerRefStartAndResult(t *testing.T) {
+	t.Parallel()
+
+	checker := fake{
+		refOld:    {Tests: releases.TestsPass},
+		refMaster: {Refused: "no cur", Tests: releases.TestsNotRun},
+	}
+
+	run := runProgress(t, checker)
+	table, progress := run.table, run.progress
+
+	if strings.Contains(table, "building") {
+		t.Error("progress leaked into the table")
+	}
+
+	lines := strings.Split(strings.TrimSpace(progress), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("want 4 lines, got %q", lines)
+	}
+
+	for _, want := range []string{
+		"v1.8.1: building",
+		"v1.8.1: deploy ok, tests pass, 0s",
+		"master: building",
+		"master: deploy refused: no cur, tests not run, 0s",
+	} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("progress lacks %q:\n%s", want, progress)
+		}
+	}
+}
+
+func TestProgressClosesABuildingLineWhenTheRefFails(t *testing.T) {
+	t.Parallel()
+
+	var log strings.Builder
+
+	p := &releases.Progress{Checker: fake{}, W: &log}
+
+	_, err := p.Check("pkg", releases.Ref{Name: "v9"})
+	if !errors.Is(err, errBuild) {
+		t.Fatalf("error %v", err)
+	}
+
+	if want := "v9: building\nv9: failed: does not build\n"; log.String() != want {
+		t.Errorf("progress %q, want %q", log.String(), want)
+	}
+}
+
+func TestProgressShowsHintAndFailureDetailUnderTheRow(t *testing.T) {
+	t.Parallel()
+
+	checker := fake{
+		refOld: {
+			Refused: "no mathx",
+			Tests:   releases.TestsNotRun,
+			Notes:   "v1.8.1: hint: pass -dep DIR",
+		},
+		refMaster: {
+			Tests:        releases.TestsFail,
+			FirstFailure: "TestPick",
+			Notes:        "    Pick(1) = 2, want 1\n    second",
+		},
+	}
+
+	run := runProgress(t, checker)
+	table, progress := run.table, run.progress
+
+	for _, want := range []string{
+		"v1.8.1: hint: pass -dep DIR\n",
+		"tests fail: TestPick, 0s\n    Pick(1) = 2, want 1\n    second\n",
+	} {
+		if !strings.Contains(progress, want) {
+			t.Errorf("progress lacks %q:\n%s", want, progress)
+		}
+	}
+
+	if strings.Contains(table, "want 1") || strings.Contains(table, "-dep") {
+		t.Errorf("progress text leaked into the table:\n%s", table)
+	}
 }
 
 func TestATestFailureAtOneRefIsNotADeployFailure(t *testing.T) {
@@ -125,8 +226,12 @@ func TestRealRefs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	b := &releases.Builder{Src: src, Work: t.TempDir()}
+	cache := t.TempDir()
+	b := &releases.Builder{Src: src, Work: t.TempDir(), CacheDir: cache}
 	both := []releases.Ref{{Name: refOld, Version: refOld}, {Name: refMaster, Version: refMaster}}
+
+	// The subtests run in parallel after this function returns, so the cache is checked once they are done.
+	t.Cleanup(func() { checkCache(t, cache, both) })
 
 	for _, tc := range realCases(both) {
 		t.Run(tc.name, func(t *testing.T) {
@@ -143,6 +248,22 @@ func TestRealRefs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// checkCache wants one finished entry per ref and no temporary one.
+func checkCache(t *testing.T, cache string, refs []releases.Ref) {
+	t.Helper()
+
+	entries, err := os.ReadDir(cache)
+	if err != nil || len(entries) != len(refs) {
+		t.Errorf("cache holds %d entries (%v), want one per ref", len(entries), err)
+	}
+
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "tmp-") {
+			t.Errorf("temporary entry %s left in the cache", e.Name())
+		}
 	}
 }
 

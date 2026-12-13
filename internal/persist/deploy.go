@@ -19,9 +19,10 @@ import (
 var ErrRefused = errors.New("deploy refused")
 
 // Deploy adds the package in dir to a fresh in-process keeper of the linked Gno release, the way a deploy
-// transaction does. The packages it imports from the release's examples go in first.
+// transaction does. The packages it imports from the release's examples go in first, then each dep in order.
+// A refused dep is reported with its directory.
 // A refusal is reported as ErrRefused, any other error means the check itself could not run.
-func Deploy(dir string) error {
+func Deploy(dir string, deps ...string) error {
 	tc, err := loadToolchain()
 	if err != nil {
 		return err
@@ -37,7 +38,37 @@ func Deploy(dir string) error {
 		return err
 	}
 
-	return c.deployTree(tc.examplesDir, mod.Module, dir, map[string]bool{avlPath: true})
+	deployed := map[string]bool{avlPath: true}
+
+	err = c.deployDeps(tc.examplesDir, deps, deployed)
+	if err != nil {
+		return err
+	}
+
+	return c.deployTree(tc.examplesDir, mod.Module, dir, deployed)
+}
+
+// deployDeps deploys each dep directory in order. A refused dep is reported with its directory.
+func (c *chain) deployDeps(examples string, deps []string, deployed map[string]bool) error {
+	for _, dep := range deps {
+		depMod, err := gnomod.ParseDir(dep)
+		if err != nil {
+			return fmt.Errorf("read gnomod.toml of dep %s: %w", dep, err)
+		}
+
+		err = c.deployTree(examples, depMod.Module, dep, deployed)
+		if errors.Is(err, ErrRefused) {
+			reasonText := strings.TrimPrefix(err.Error(), ErrRefused.Error()+": ")
+
+			return fmt.Errorf("%w: dep %s: %s", ErrRefused, dep, reasonText)
+		}
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // reason is the refusal's most specific line. The keeper puts the detail, such as the type error, on a message trace.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One nightly check of one Gno ref. Builds what the ref needs, runs the check and writes its report.
-# A ref whose Gno does not build is noted as unsupported in the job summary and is not a failure.
-# Every other failure, including a module download or a clone, fails the step.
+# For lang, a ref whose Gno does not build is noted as unsupported in the job summary and is not a failure.
+# Every other failure fails the step, including a persist build, since that is this repository's own code.
 # Usage: nightly-run.sh lang|persist
 # Environment: REF, COMMIT, SEED, CASES, GNO_SRC (a checkout of COMMIT), REPORT_DIR
 set -euo pipefail
@@ -30,8 +30,10 @@ persist)
 	# persist links Gno as a Go module, so each ref needs a binary built against it.
 	git clone --quiet "$root" "$work/src"
 	(cd "$work/src" && go get "github.com/gnolang/gno@$COMMIT" && go mod download)
-	(cd "$work/src" && go build -o "$work/dg" ./cmd/doppelgopher) ||
-		unsupported "the persist check does not build against it"
+	(cd "$work/src" && go build -o "$work/dg" ./cmd/doppelgopher) || {
+		echo "- persist on $REF: failed, the persist check does not build against it" >>"$summary"
+		exit 1
+	}
 	flags=()
 	;;
 *)

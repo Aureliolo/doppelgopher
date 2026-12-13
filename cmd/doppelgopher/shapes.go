@@ -15,6 +15,7 @@ func shapesCmd(args []string, stdout, stderr io.Writer) int {
 
 	pkg := fs.String("pkg", "", "directory of the realm")
 	callsFile := fs.String("calls", "", "file with one call per line")
+	deps := depFlag(fs)
 
 	err := fs.Parse(args)
 	if err != nil {
@@ -22,7 +23,7 @@ func shapesCmd(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *pkg == "" || *callsFile == "" {
-		say(stderr, "usage: doppelgopher shapes -pkg DIR -calls FILE")
+		say(stderr, "usage: doppelgopher shapes -pkg DIR -calls FILE [-dep DIR]")
 
 		return exitUsage
 	}
@@ -43,7 +44,7 @@ func shapesCmd(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	diffs, agreed, err := persist.CheckShapes(*pkg, calls)
+	diffs, agreed, err := persist.CheckShapes(*pkg, calls, *deps...)
 	if err != nil {
 		say(stderr, err.Error())
 

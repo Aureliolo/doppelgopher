@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Upgrades land weekly in one PR, and the gate must pass before merge.",
+  "description": "Upgrades land once a week in one pull request on Monday morning. Sessions merge locally, so landing one means running the tests.",
   "extends": [
     "config:best-practices",
     ":semanticCommitsDisabled"
@@ -15,5 +15,21 @@
   "vulnerabilityAlerts": {
     "enabled": false
   },
-  "osvVulnerabilityAlerts": false
+  "osvVulnerabilityAlerts": false,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on tuesday"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "One pull request for the week's raises, majors included",
+      "matchPackageNames": [
+        "*"
+      ],
+      "groupName": "the week's raises",
+      "groupSlug": "weekly"
+    }
+  ]
 }
