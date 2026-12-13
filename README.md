@@ -54,7 +54,7 @@ For realm authors:
 - [Across Gno releases](#across-gno-releases): the `releases` command
 - [Your calls as separate transactions or one](#your-calls-as-separate-transactions-or-one-shapes): the `shapes` command
 - [Use it in CI](#use-it-in-ci): a GitHub Actions job
-- [A hand check of 15 realms](#a-hand-check-of-15-realms)
+- [Running it on 15 realms](#running-it-on-15-realms)
 - [What a pass does not cover](#what-a-pass-does-not-cover)
 
 For Gno maintainers:
@@ -122,9 +122,21 @@ jobs:
 
 The step fails when a ref breaks the realm (exit code 1). The table appears in the job summary.
 
-## A hand check of 15 realms
+## Running it on 15 realms
 
-This was a by-hand check. We did not run `releases` on these realms. We ran the same deploy and test steps by hand, once, on 15 public realm repositories from this hackathon. We do not name them. Five of the 15 import their own `p/` packages, and the hand run deployed those first. Four of the 15 deployed at v1.7.0 and v1.8.1 and were refused by `master`, because of a local variable named `cur`. The other 11 passed at v1.7.0, v1.8.1 and `master`. `examples/cur` reproduces the pattern.
+We ran `releases` on 15 public realm repositories from this hackathon, at v1.8.1 and `master`. We do not name them. They hold 17 realm packages, and five of the 15 repos import their own `p/` packages, which we passed with `-dep`. All 17 deployed and passed their tests at v1.8.1. Four of the 15 repos (five packages) were refused by `master`, each for a local variable named `cur`. The other 11 deployed and passed at both refs. `examples/cur` reproduces the pattern. This is the output for one of the four, with the owner address and name replaced:
+
+```
+gnomod.toml gno: 0.9
+
+ref     deploy                                                                                                                                                               tests
+v1.8.1  ok                                                                                                                                                                   pass
+master  refused: gno.land/r/g1exampleowner/myrealm/v2/realm.gno:232:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  not run
+
+First break: master
+```
+
+The exit code was 1.
 
 `releases` deploys a realm's own `p/` packages first when you pass each one with `-dep`. Without it, three of the four realms that break would show as refused at every ref. It would name `master` correctly for the fourth.
 
