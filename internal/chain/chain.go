@@ -236,10 +236,10 @@ func (t *Target) Stored(ctx context.Context, r *report.Report) (bool, error) {
 
 	// Mirrors the run line of the realm's runner page (realm/render.gno).
 	line := regexp.MustCompile(fmt.Sprintf(
-		`(?m)(?:^|\s)- Run \d+, [^,]+, %s on %s, commit \[%s\]\(\S+\), `+
-			`seed %d, %d cases?, %d buckets?$`,
-		regexp.QuoteMeta(r.Mode), regexp.QuoteMeta(r.Gno.Ref),
-		regexp.QuoteMeta(r.Gno.Commit[:8]), r.Seed, r.Cases, len(r.Buckets)))
+		`(?m)(?:^|\s)- Run \d+, [^,]+, %s on (?:%s|\[%s\]\(\S+\)) `+
+			`\(\[%s\]\(\S+\)\), %d cases?, %d differences?$`,
+		regexp.QuoteMeta(r.Mode), regexp.QuoteMeta(r.Gno.Ref), regexp.QuoteMeta(r.Gno.Ref),
+		regexp.QuoteMeta(r.Gno.Commit[:8]), r.Cases, len(r.Buckets)))
 
 	return line.Match(page), nil
 }

@@ -3,7 +3,6 @@ package chain_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -21,14 +20,15 @@ import (
 )
 
 const (
-	fakeEnv     = "DOPPELGOPHER_FAKE_GNOKEY"
-	validPath   = "../report/testdata/valid.json"
-	fakeHash    = "aGFzaA=="
-	timeoutID   = "timeout"
-	mapOrderID  = "map-iteration-order"
-	listedID    = "a-first"
-	testGasFee  = "1ugnot"
-	testGasWant = 5
+	fakeEnv        = "DOPPELGOPHER_FAKE_GNOKEY"
+	validPath      = "../report/testdata/valid.json"
+	runnerFiletest = "../../realm/filetests/z_runner_filetest.gno"
+	fakeHash       = "aGFzaA=="
+	timeoutID      = "timeout"
+	mapOrderID     = "map-iteration-order"
+	listedID       = "a-first"
+	testGasFee     = "1ugnot"
+	testGasWant    = 5
 )
 
 // TestMain lets the test binary stand in for gnokey in mode "chain".
@@ -540,7 +540,12 @@ type retryResult struct {
 func retryWithStore(t *testing.T, render string) retryResult {
 	t.Helper()
 
-	r := readValid(t)
+	return retryWithStoreOf(t, readValid(t), render)
+}
+
+func retryWithStoreOf(t *testing.T, r *report.Report, render string) retryResult {
+	t.Helper()
+
 	tgt := chainTarget(t, 1, "request timed out", render)
 	stored := func(ctx context.Context) (bool, error) { return tgt.Stored(ctx, r) }
 
@@ -552,16 +557,59 @@ func retryWithStore(t *testing.T, render string) retryResult {
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestRetrySkipsAReportThatLanded(t *testing.T) {
-	r := readValid(t)
-	row := fmt.Sprintf("- Run 7, 2026-12-12 00:00 UTC, %s on %s, commit [%s](%s%s), "+
-		"seed %d, %d cases, %d buckets",
-		r.Mode, r.Gno.Ref, r.Gno.Commit[:8], "https://github.com/gnolang/gno/commit/",
-		r.Gno.Commit, r.Seed, r.Cases, len(r.Buckets))
+	r, row := realmRunReport(t), realmRunLine(t)
 
-	res := retryWithStore(t, row)
+	res := retryWithStoreOf(t, r, row)
 	if res.err != nil || res.hash != "" || res.sent != 1 {
 		t.Fatalf("%+v, want no hash and one broadcast only", res)
 	}
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestRetrySkipsAReportThatLandedForTheOfficialRunner(t *testing.T) {
+	r, row := realmRunReport(t), realmRunLine(t)
+	row = strings.Replace(row, " on "+r.Gno.Ref+" ",
+		" on ["+r.Gno.Ref+"](/r/doppelgopher/doppelgopher:release/"+r.Gno.Ref+") ", 1)
+
+	res := retryWithStoreOf(t, r, row)
+	if res.err != nil || res.hash != "" || res.sent != 1 {
+		t.Fatalf("%+v, want no hash and one broadcast only", res)
+	}
+}
+
+func realmRunReport(t *testing.T) *report.Report {
+	t.Helper()
+
+	r := readValid(t)
+	r.Mode, r.Gno.Ref, r.Gno.Commit, r.Cases = "lang", "v1.8.1", strings.Repeat("1", 40), 100
+	r.Buckets = r.Buckets[:1]
+
+	return r
+}
+
+// realmRunLine returns the run line the realm itself printed in its runner filetest, and
+// realmRunReport the report that line stands for.
+func realmRunLine(t *testing.T) string {
+	t.Helper()
+
+	data, err := os.ReadFile(runnerFiletest)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const prefix = "// - Run 1, "
+
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if !strings.HasPrefix(line, prefix) {
+			continue
+		}
+
+		return strings.TrimPrefix(line, "// ")
+	}
+
+	t.Fatalf("no %q line in %s", prefix, runnerFiletest)
+
+	return ""
 }
 
 //nolint:paralleltest // t.Setenv in the helper
