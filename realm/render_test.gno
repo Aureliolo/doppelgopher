@@ -78,7 +78,7 @@ func TestAboutExplainsTheBoard(cur realm, t *testing.T) {
 		"- **Cases** is", "- **Buckets** group", "- **New** is", "- **Found by Doppelgopher** is",
 		"- **Known** is", "- **Intended** is", "- **Uncatalogued** is",
 		"- The **catalogue owner** is", "- The **official runner** is",
-		"Rows are often equal across releases. That is expected",
+		"Results are often equal across releases. That is expected",
 		"A change in Gno shows up as a difference between releases.",
 	} {
 		uassert.True(t, strings.Contains(page, want), "intro lacks: "+want)
@@ -106,7 +106,7 @@ func TestHomeGrammarForOneRunner(cur realm, t *testing.T) {
 	official = alice
 	testing.SetRealm(testing.NewUserRealm(alice))
 	Submit(cross(cur), "lang", "v1", commit, "", 1, 10, "")
-	hasLine(t, Render("about"), "1 run from 1 runner are stored.")
+	hasLine(t, Render("about"), "1 run from 1 runner is stored.")
 	Submit(cross(cur), "lang", "v2", commit, "", 1, 10, "")
 	hasLine(t, Render("about"), "2 runs from 1 runner are stored.")
 	uassert.True(t, strings.Contains(Render(""), "10 cases, 0 buckets"))
@@ -252,7 +252,7 @@ func TestLegendFollowsTheCheckTheBucketWasSeenIn(cur realm, t *testing.T) {
 	uassert.True(t, strings.Contains(lang, "Left is what Go printed. Right is what Gno printed."))
 	uassert.False(t, strings.Contains(lang, "transaction"))
 	persist := Render("bucket/persist-one")
-	uassert.True(t, strings.Contains(persist, "Left is the run as one transaction. Right is the run with one transaction per operation."))
+	uassert.True(t, strings.Contains(persist, "Left is the run as one transaction or as one crossing call. Right is the run with one transaction per operation."))
 	uassert.True(t, strings.Contains(persist, "Left says it was not run and Right holds the error."))
 	uassert.False(t, strings.Contains(persist, "what Go printed"))
 }
@@ -551,9 +551,9 @@ func TestLongListsPageAndKeepEveryEntryReachable(cur realm, t *testing.T) {
 		seen += strings.Count(out, "\n- [bucket-")
 	}
 	uassert.Equal(t, 60, seen)
-	uassert.True(t, strings.Contains(Render("differences"), "[Older]("+baseURL+":differences/2)"))
-	uassert.False(t, strings.Contains(Render("differences/3"), "[Older]"))
-	uassert.True(t, strings.Contains(Render("differences/3"), "[Newer]("+baseURL+":differences/2)"))
+	uassert.True(t, strings.Contains(Render("differences"), "[Next]("+baseURL+":differences/2)"))
+	uassert.False(t, strings.Contains(Render("differences/3"), "[Next]"))
+	uassert.True(t, strings.Contains(Render("differences/3"), "[Previous]("+baseURL+":differences/2)"))
 
 	count := 0
 	for page := 1; page <= 3; page++ {
@@ -570,5 +570,57 @@ func TestViewsWithoutOfficialRunnerStayShort(cur realm, t *testing.T) {
 		page := Render(p)
 		uassert.Equal(t, navLinks(p), strings.Split(page, "\n")[0])
 		uassert.True(t, strings.Contains(page, "No official runner is set yet."), p)
+	}
+}
+
+func TestDifferencesPagerDoesNotClaimAnAge(cur realm, t *testing.T) {
+	seedMany(cur, 60)
+	page := Render("differences/2")
+	uassert.False(t, strings.Contains(page, "Newer"))
+	uassert.False(t, strings.Contains(page, "Older"))
+}
+
+func TestOverviewLatestRunIsTheNewestByTime(cur realm, t *testing.T) {
+	reset()
+	official = alice
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1", 1, 10, "")
+	Submit(cross(cur), "lang", "master", commit, "go1", 1, 10, "")
+	officialRun("lang", "master").Time = 1
+	page := Render("")
+	uassert.True(t, strings.Contains(page, "**lang** on [v1.8.1]"), "the newer run leads")
+	uassert.False(t, strings.Contains(page, "**lang** on [master]"))
+}
+
+func TestWrapKeepsMultiByteCharactersWhole(cur realm, t *testing.T) {
+	long := strings.Repeat("é", wrapAt+5)
+	out := wrap(long)
+	uassert.False(t, strings.Contains(out, "\xef\xbf\xbd"))
+	uassert.Equal(t, long, strings.ReplaceAll(out, "\n", ""))
+	for _, line := range strings.Split(wrap(strings.Repeat("日本語 ", 30)), "\n") {
+		uassert.True(t, len([]rune(line)) <= wrapAt, line)
+	}
+}
+
+func TestChartLabelsNeverCollideAtAnyCount(cur realm, t *testing.T) {
+	for n := 2; n <= chartMax; n++ {
+		var labels []string
+		var counts []int
+		for i := 1; i <= n; i++ {
+			labels = append(labels, "v1."+strconv.Itoa(i)+".0")
+			counts = append(counts, i)
+		}
+		svg := chartSVG("x", labels, counts)
+		prev := -1000
+		for _, part := range strings.Split(svg, "<text class=\"tx\" x=\"")[1:] {
+			if !strings.Contains(part, ">v1.") {
+				continue
+			}
+			x, err := strconv.Atoi(part[:strings.Index(part, "\"")])
+			uassert.NoError(t, err)
+			uassert.True(t, x-prev >= labelGap, "labels collide at "+strconv.Itoa(n))
+			prev = x
+		}
+		uassert.True(t, strings.Contains(svg, ">v1."+strconv.Itoa(n)+".0</text>"), "newest keeps its label")
 	}
 }

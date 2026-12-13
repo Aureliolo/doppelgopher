@@ -82,7 +82,7 @@ func chartSVG(id string, labels []string, counts []int) string {
 		if len(label) > labelMax {
 			label = label[:labelMax-1] + "~"
 		}
-		if i%step != 0 && i != len(counts)-1 {
+		if (len(counts)-1-i)%step != 0 {
 			continue
 		}
 		b.WriteString("<text class=\"tx\" x=\"" + x + "\" y=\"" + strconv.Itoa(chartH-chartBottom+20) + "\" text-anchor=\"middle\">" + label + "</text>")

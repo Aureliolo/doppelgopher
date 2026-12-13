@@ -85,17 +85,17 @@ func pageCount(total, per int) int {
 	return (total + per - 1) / per
 }
 
-// pager links the neighbouring pages of a view, newest page first.
-func pager(view string, page, pages int) string {
+// pager links the neighbouring pages of a view. before and after name the links to the lower and higher page.
+func pager(view string, page, pages int, before, after string) string {
 	if pages <= 1 {
 		return ""
 	}
 	out := "Page " + strconv.Itoa(page) + " of " + strconv.Itoa(pages) + "."
 	if page > 1 {
-		out += " [Newer](" + baseURL + ":" + view + "/" + strconv.Itoa(page-1) + ")"
+		out += " [" + before + "](" + baseURL + ":" + view + "/" + strconv.Itoa(page-1) + ")"
 	}
 	if page < pages {
-		out += " [Older](" + baseURL + ":" + view + "/" + strconv.Itoa(page+1) + ")"
+		out += " [" + after + "](" + baseURL + ":" + view + "/" + strconv.Itoa(page+1) + ")"
 	}
 	return out + "\n"
 }
@@ -252,7 +252,7 @@ const about = "Doppelgopher is a differential tester for the GnoVM. It checks th
 	"- **Intended** is a difference Gno documents as deliberate, with a link to the compatibility doc.\n" +
 	"- **Uncatalogued** is a bucket the catalogue has no entry for yet.\n" +
 	"- The **catalogue owner** is the address that deployed this realm. Only it writes bucket titles, verdicts and examples.\n" +
-	"- The **official runner** is the one address whose runs fill these tables and charts. Runs from other addresses show on their own runner page only.\n"
+	"- The **official runner** is the one address whose runs are counted on every page and chart. Runs from other addresses show on their own runner page only.\n"
 
 const glossary = "A **bucket** groups differing cases by one cause. Each is **new** (on no list yet), **found by Doppelgopher** " +
 	"(its GitHub issue came from this tool), **known** (someone else filed it), **intended** (Gno documents it as deliberate) " +
@@ -265,7 +265,11 @@ func renderAbout() string {
 	if official != "" {
 		b.WriteString("- Official runner: [" + official.String() + "](" + baseURL + ":runner/" + official.String() + ")\n")
 	}
-	b.WriteString("\n" + plural(runs.Size(), "run") + " from " + plural(byRunner.Size(), "runner") + " are stored.\n")
+	verb := " are"
+	if runs.Size() == 1 {
+		verb = " is"
+	}
+	b.WriteString("\n" + plural(runs.Size(), "run") + " from " + plural(byRunner.Size(), "runner") + verb + " stored.\n")
 	return b.String()
 }
 
@@ -302,13 +306,17 @@ func renderOverview() string {
 	var lines []string
 	var last int64
 	for _, mode := range modes {
-		for i := len(refs) - 1; i >= 0; i-- {
-			if run := officialRun(mode, refs[i]); run != nil {
-				lines = append(lines, runSummary(run, " on "+releaseLink(refs[i])))
-				if run.Time > last {
-					last = run.Time
-				}
-				break
+		var newest *Run
+		at := ""
+		for _, ref := range refs {
+			if run := officialRun(mode, ref); run != nil && (newest == nil || run.Time >= newest.Time) {
+				newest, at = run, ref
+			}
+		}
+		if newest != nil {
+			lines = append(lines, runSummary(newest, " on "+releaseLink(at)))
+			if newest.Time > last {
+				last = newest.Time
 			}
 		}
 	}
@@ -340,7 +348,7 @@ func renderReleases(page int) string {
 	}
 	var b strings.Builder
 	b.WriteString(nav("releases") + "\n\n# Releases\n\n")
-	b.WriteString("Rows are often equal across releases. That is expected: the same programs ran on each release, and Gno behaved the same. " +
+	b.WriteString("Results are often equal across releases. That is expected: the same programs ran on each release, and Gno behaved the same. " +
 		"A change in Gno shows up as a difference between releases. Releases run from oldest to newest, with master last, and the newest page comes first.\n")
 	for _, ref := range refs[start:end] {
 		b.WriteString("\n### " + releaseLink(ref) + "\n\n")
@@ -350,7 +358,7 @@ func renderReleases(page int) string {
 			}
 		}
 	}
-	b.WriteString("\n" + pager("releases", page, pages))
+	b.WriteString("\n" + pager("releases", page, pages, "Newer", "Older"))
 	return b.String()
 }
 
@@ -374,7 +382,7 @@ func renderDifferences(page int) string {
 	if newest != "" {
 		b.WriteString(" on " + newest)
 	}
-	b.WriteString("\n\nEach one opens an example program with the Go and Gno results.\n\n")
+	b.WriteString("\n\nEach one opens an example program with its results.\n\n")
 	if len(lines) == 0 {
 		b.WriteString("No differences found.\n")
 		return b.String()
@@ -386,7 +394,7 @@ func renderDifferences(page int) string {
 	for _, l := range lines[(page-1)*differencesPerPage : end] {
 		b.WriteString(l + "\n")
 	}
-	b.WriteString("\n" + pager("differences", page, pages))
+	b.WriteString("\n" + pager("differences", page, pages, "Previous", "Next"))
 	return b.String()
 }
 
@@ -463,7 +471,7 @@ func legend(mode string) string {
 	case ModeLang:
 		return "Left is what Go printed. Right is what Gno printed. Lines starting with @ are the checked results."
 	case ModePersist:
-		return "Both sides run the same operations on the same realm. Left is the run as one transaction. " +
+		return "Both sides run the same operations on the same realm. Left is the run as one transaction or as one crossing call. " +
 			"Right is the run with one transaction per operation. " +
 			"When an operation fails as a transaction of its own there is nothing to compare, so Left says it was not run and Right holds the error."
 	}
@@ -520,15 +528,17 @@ func renderBucket(id string) string {
 func wrap(s string) string {
 	var out []string
 	for _, line := range strings.Split(s, "\n") {
-		for len(line) > wrapAt {
-			cut := strings.LastIndex(line[:wrapAt], " ")
-			if cut <= 0 {
-				cut = wrapAt
+		runes := []rune(line)
+		for len(runes) > wrapAt {
+			n := wrapAt
+			window := string(runes[:wrapAt])
+			if cut := strings.LastIndex(window, " "); cut > 0 {
+				n = len([]rune(window[:cut]))
 			}
-			out = append(out, line[:cut])
-			line = strings.TrimLeft(line[cut:], " ")
+			out = append(out, string(runes[:n]))
+			runes = []rune(strings.TrimLeft(string(runes[n:]), " "))
 		}
-		out = append(out, line)
+		out = append(out, string(runes))
 	}
 	return strings.Join(out, "\n")
 }
