@@ -50,37 +50,31 @@ func commitURLOf(c string) string { return "https://github.com/gnolang/gno/commi
 func TestReleasesShowsLatestOfficialRunPerModeAndRelease(cur realm, t *testing.T) {
 	seed(cur)
 	page := Render("releases")
-	hasLine(t, page, "- **lang**, "+stamp()+", commit [22222222]("+commitURLOf(commit2)+"): 100 cases, 5 buckets. 1 new, 1 found by Doppelgopher, 1 known, 1 intended, 1 uncatalogued.")
-	hasLine(t, page, "- **persist**, "+stamp()+", commit [22222222]("+commitURLOf(commit2)+"): 50 cases, 0 buckets. 0 new, 0 found by Doppelgopher, 0 known, 0 intended, 0 uncatalogued.")
-	hasLine(t, page, "- **lang**, "+stamp()+", commit [01234567]("+commitURLOf(commit)+"): 100 cases, 2 buckets. 0 new, 0 found by Doppelgopher, 1 known, 1 intended, 0 uncatalogued.")
-	hasLine(t, page, "### [v1.8.1]("+baseURL+":release/v1.8.1)")
+	hasLine(t, page, "- [v1.8.1]("+baseURL+":release/v1.8.1): lang 5 buckets (1 new), persist 0 buckets (0 new)")
+	hasLine(t, page, "- [v1.7.1]("+baseURL+":release/v1.7.1): lang 2 buckets (0 new)")
 	uassert.False(t, strings.Contains(page, "v1.9.0"), "a release with only other runners must not appear")
-	about := Render("about")
-	hasLine(t, about, "- Official runner: ["+alice.String()+"]("+baseURL+":runner/"+alice.String()+")")
-	hasLine(t, about, "6 runs from 2 runners are stored.")
 }
 
 func TestOverviewShowsTheLatestRunOfEachCheck(cur realm, t *testing.T) {
 	seed(cur)
 	page := Render("")
-	hasLine(t, page, "- **lang** on [v1.8.1]("+baseURL+":release/v1.8.1), "+stamp()+", commit [22222222]("+commitURLOf(commit2)+"): 100 cases, 5 buckets. 1 new, 1 found by Doppelgopher, 1 known, 1 intended, 1 uncatalogued.")
-	hasLine(t, page, "- **persist** on [v1.8.1]("+baseURL+":release/v1.8.1), "+stamp()+", commit [22222222]("+commitURLOf(commit2)+"): 50 cases, 0 buckets. 0 new, 0 found by Doppelgopher, 0 known, 0 intended, 0 uncatalogued.")
+	hasLine(t, page, "- **lang** on [v1.8.1]("+baseURL+":release/v1.8.1): 100 cases, 5 buckets: 1 new, 1 found, 1 known, 1 intended, 1 uncatalogued.")
+	hasLine(t, page, "- **persist** on [v1.8.1]("+baseURL+":release/v1.8.1): 50 cases, 0 buckets: 0 new, 0 found, 0 known, 0 intended, 0 uncatalogued.")
 	uassert.False(t, strings.Contains(page, "v1.7.1"), "only the newest run of each check")
-	uassert.True(t, strings.Contains(page, "A **bucket** groups"))
+	uassert.True(t, strings.Contains(page, "[About]("+baseURL+":about)"))
 }
 
 func TestAboutExplainsTheBoard(cur realm, t *testing.T) {
 	seed(cur)
-	page := Render("about") + Render("releases")
+	page := Render("about")
 	for _, want := range []string{
 		"[github.com/Aureliolo/doppelgopher](https://github.com/Aureliolo/doppelgopher)",
 		"- **lang** runs random programs",
 		"- **persist** runs random realms",
-		"- **Cases** is", "- **Buckets** group", "- **New** is", "- **Found by Doppelgopher** is",
-		"- **Known** is", "- **Intended** is", "- **Uncatalogued** is",
-		"- The **catalogue owner** is", "- The **official runner** is",
-		"Results are often equal across releases. That is expected",
-		"A change in Gno shows up as a difference between releases.",
+		"A **bucket** groups differing cases by one cause.",
+		"**new** (on no list)", "**found** (issue filed from this tool)", "**known** (issue filed by others)",
+		"**intended** (documented by Gno)", "**uncatalogued**",
+		"Only the official runner's runs count: [" + alice.String() + "](" + baseURL + ":runner/" + alice.String() + ").",
 	} {
 		uassert.True(t, strings.Contains(page, want), "intro lacks: "+want)
 	}
@@ -107,9 +101,7 @@ func TestHomeGrammarForOneRunner(cur realm, t *testing.T) {
 	official = alice
 	testing.SetRealm(testing.NewUserRealm(alice))
 	Submit(cross(cur), "lang", "v1", commit, "", 1, 10, "")
-	hasLine(t, Render("about"), "1 run from 1 runner is stored.")
 	Submit(cross(cur), "lang", "v2", commit, "", 1, 10, "")
-	hasLine(t, Render("about"), "2 runs from 1 runner are stored.")
 	uassert.True(t, strings.Contains(Render(""), "10 cases, 0 buckets"))
 	uassert.True(t, strings.Contains(plural(1, "bucket"), "1 bucket") && !strings.Contains(plural(1, "bucket"), "buckets"))
 }
@@ -118,8 +110,8 @@ func TestDifferencesListsTheNewestRelease(cur realm, t *testing.T) {
 	seed(cur)
 	page := Render("differences")
 	hasLine(t, page, "# Differences on v1.8.1")
-	hasLine(t, page, "- [own-find]("+baseURL+":bucket/own-find) (lang): 4 cases, found by Doppelgopher, [#77](https://github.com/gnolang/gno/issues/77). Found by the tool")
-	hasLine(t, page, "- [slice-cap]("+baseURL+":bucket/slice-cap) (lang): 3 cases, known, [#4242](https://github.com/gnolang/gno/issues/4242). Append growth differs")
+	hasLine(t, page, "- [own-find]("+baseURL+":bucket/own-find) (lang): 4 cases, found by Doppelgopher, [#77](https://github.com/gnolang/gno/issues/77).")
+	hasLine(t, page, "- [slice-cap]("+baseURL+":bucket/slice-cap) (lang): 3 cases, known, [#4242](https://github.com/gnolang/gno/issues/4242).")
 }
 
 func TestOwnFindsAreSeparateFromKnownIssues(cur realm, t *testing.T) {
@@ -157,7 +149,8 @@ func TestNoTableHasMoreThanFourColumns(cur realm, t *testing.T) {
 
 func TestEveryPageFillsTheContentsSidebar(cur realm, t *testing.T) {
 	seed(cur)
-	for p, min := range map[string]int{"": 3, "about": 3, "releases": 2, "release/v1.8.1": 2, "bucket/slice-cap": 2, "bucket/zero-day": 1, "runner/" + bob.String(): 1} {
+	// The four views have no headings below the title: each one must fit a screen, and a heading costs a line.
+	for p, min := range map[string]int{"release/v1.8.1": 2, "bucket/slice-cap": 2, "bucket/zero-day": 1, "runner/" + bob.String(): 1} {
 		count := 0
 		for _, line := range strings.Split(Render(p), "\n") {
 			if strings.HasPrefix(line, "## ") || strings.HasPrefix(line, "### ") {
@@ -170,7 +163,7 @@ func TestEveryPageFillsTheContentsSidebar(cur realm, t *testing.T) {
 
 func TestCommitsAreShortAndLinkedToGno(cur realm, t *testing.T) {
 	seed(cur)
-	for _, p := range []string{"", "releases", "release/v1.8.1", "runner/" + alice.String()} {
+	for _, p := range []string{"release/v1.8.1", "runner/" + alice.String()} {
 		page := Render(p)
 		uassert.True(t, strings.Contains(page, "[22222222]("+commitURLOf(commit2)+")") || p == "runner/"+alice.String(), p)
 		uassert.Equal(t, strings.Count(page, commit2), strings.Count(page, commitURLOf(commit2)), p+": a full hash outside a link")
@@ -191,7 +184,7 @@ func TestReleasesAreOldestFirstWithMasterLastOnEveryPage(cur realm, t *testing.T
 	chart := decodeChart(t, bucket)
 	prevHome, prevBucket, prevChart := -1, -1, -1
 	for _, ref := range want {
-		h := strings.Index(home, "### ["+ref+"]")
+		h := strings.Index(home, "- ["+ref+"]")
 		b := strings.Index(bucket, "| ["+ref+"]")
 		c := strings.Index(chart, ">"+ref+"</text>")
 		uassert.True(t, h > prevHome && b > prevBucket && c > prevChart, ref)
@@ -380,7 +373,7 @@ func TestSetOfficialIndexesItsEarlierRuns(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(carol))
 	SetOfficial(cross(cur), alice)
 	uassert.Equal(t, 1, refOrder.Size())
-	uassert.True(t, strings.Contains(Render("releases"), "### [v1.8.1]"))
+	uassert.True(t, strings.Contains(Render("releases"), "- [v1.8.1]"))
 }
 
 // The gate runs this package at a second path too, so a link hard-coded to
@@ -480,7 +473,56 @@ func TestUncataloguedBucketPageHasCountsPerRelease(cur realm, t *testing.T) {
 	hasLine(t, page, "| [v1.8.1]("+baseURL+":release/v1.8.1) | 1 |")
 }
 
-const lineBudget = 40
+// A view must fit one screen at 1280x720 under gnoweb's own header and footer, which leave room for
+// about a dozen markdown lines and ten rows of text. rowChars is how many characters one row holds there.
+const (
+	lineBudget = 12
+	rowBudget  = 10
+	rowChars   = 104
+)
+
+// visible is the text a reader sees: link targets and bold marks are dropped.
+func visible(line string) string {
+	line = strings.ReplaceAll(line, "**", "")
+	var b strings.Builder
+	inURL := false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case inURL:
+			inURL = c != ')'
+		case c == ']' && i+1 < len(line) && line[i+1] == '(':
+			inURL = true
+			i++
+		case c != '[':
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// rows estimates the rows of text a view takes. A title counts as two.
+func rows(page string) int {
+	n := 0
+	for _, line := range strings.Split(page, "\n") {
+		v := visible(line)
+		if v == "" {
+			continue
+		}
+		n += (len(v) + rowChars - 1) / rowChars
+		if strings.HasPrefix(line, "# ") {
+			n++
+		}
+	}
+	return n
+}
+
+func assertFits(t *testing.T, name, page string) {
+	t.Helper()
+	lines := len(strings.Split(page, "\n"))
+	uassert.True(t, lines <= lineBudget, name+": "+strconv.Itoa(lines)+" lines")
+	uassert.True(t, rows(page) <= rowBudget, name+": "+strconv.Itoa(rows(page))+" rows")
+}
 
 // navLinks spells the expected navigation out, so the test does not reuse nav.
 func navLinks(current string) string {
@@ -532,36 +574,55 @@ func TestEveryViewStartsWithNavLinkingTheOthers(cur realm, t *testing.T) {
 func TestNoViewExceedsTheLineBudget(cur realm, t *testing.T) {
 	for _, buckets := range []int{4, 12} {
 		seedMany(cur, buckets)
-		for _, p := range []string{"", "about", "releases", "releases/2", "releases/3", "differences", "release/v1.13.0"} {
-			n := len(strings.Split(Render(p), "\n"))
-			uassert.True(t, n <= lineBudget, p+": "+strconv.Itoa(n)+" lines")
+		for _, p := range []string{"", "about", "releases", "releases/2", "releases/3", "differences", "differences/2"} {
+			assertFits(t, p, Render(p))
 		}
 	}
 	seed(cur)
 	for _, p := range []string{"", "about", "releases", "differences"} {
-		uassert.True(t, len(strings.Split(Render(p), "\n")) <= lineBudget, p)
+		assertFits(t, p, Render(p))
+	}
+}
+
+func TestLongNamesStillTakeOneRowPerListItem(cur realm, t *testing.T) {
+	reset()
+	deployer = carol
+	official = alice
+	testing.SetRealm(testing.NewUserRealm(carol))
+	id := "unreal-object-after-aliased-save-and-load"
+	SetBucket(cross(cur), id, "T", "known", 12345, true, "", "", "")
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "persist", "v1.10.0-rc.1", commit, "", 1, 1000, id+":1000")
+	Submit(cross(cur), "lang", "v1.10.0-rc.1", commit, "go1.27.4", 1, 1000, id+":1000")
+	for _, p := range []string{"", "releases", "differences"} {
+		for _, line := range strings.Split(Render(p), "\n") {
+			if strings.HasPrefix(line, "- ") {
+				uassert.True(t, len(visible(line)) <= rowChars, p+": "+line)
+			}
+		}
 	}
 }
 
 func TestLongListsPageAndKeepEveryEntryReachable(cur realm, t *testing.T) {
 	seedMany(cur, 60)
 	seen := 0
-	for page := 1; page <= 3; page++ {
+	last := 60 / differencesPerPage
+	for page := 1; page <= last; page++ {
 		out := Render("differences/" + strconv.Itoa(page))
-		uassert.True(t, len(strings.Split(out, "\n")) <= lineBudget, "differences page "+strconv.Itoa(page))
+		assertFits(t, "differences page "+strconv.Itoa(page), out)
 		seen += strings.Count(out, "\n- [bucket-")
 	}
 	uassert.Equal(t, 60, seen)
 	uassert.True(t, strings.Contains(Render("differences"), "[Next]("+baseURL+":differences/2)"))
-	uassert.False(t, strings.Contains(Render("differences/3"), "[Next]"))
-	uassert.True(t, strings.Contains(Render("differences/3"), "[Previous]("+baseURL+":differences/2)"))
+	uassert.False(t, strings.Contains(Render("differences/"+strconv.Itoa(last)), "[Next]"))
+	uassert.True(t, strings.Contains(Render("differences/"+strconv.Itoa(last)), "[Previous]("+baseURL+":differences/"+strconv.Itoa(last-1)+")"))
 
 	count := 0
 	for page := 1; page <= 3; page++ {
-		count += strings.Count(Render("releases/"+strconv.Itoa(page)), "\n### [")
+		count += strings.Count(Render("releases/"+strconv.Itoa(page)), "\n- [")
 	}
 	uassert.Equal(t, 14, count)
-	uassert.True(t, strings.Contains(Render("releases"), "### [master]"))
+	uassert.True(t, strings.Contains(Render("releases"), "- [master]"))
 	uassert.True(t, strings.Contains(Render("releases"), "[Older]("+baseURL+":releases/2)"))
 }
 

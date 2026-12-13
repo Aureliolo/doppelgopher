@@ -24,12 +24,6 @@ func main(cur realm) {
 //
 // # Doppelgopher scoreboard
 //
-// Doppelgopher is a differential tester for the GnoVM. It runs the same programs under Go and Gno, and the same realms as one transaction and as many, and reports every difference. Source and method: [github.com/Aureliolo/doppelgopher](https://github.com/Aureliolo/doppelgopher).
-//
-// ## Glossary
-//
-// A **bucket** groups differing cases by one cause. Each is **new** (on no list yet), **found by Doppelgopher** (its GitHub issue came from this tool), **known** (someone else filed it), **intended** (Gno documents it as deliberate) or **uncatalogued** (no catalogue entry yet). Only the official runner's runs are counted.
-//
-// ## Latest status
+// Doppelgopher is a differential tester for the GnoVM. It runs the same programs under Go and Gno, and the same realms in one transaction and in many. [About](/r/doppelgopher/doppelgopher:about) has the method and the glossary.
 //
 // No official runner is set yet.

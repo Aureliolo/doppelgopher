@@ -237,50 +237,31 @@ const nightWindow = 6 * 3600
 
 const (
 	releasesPerPage    = 5
-	differencesPerPage = 28
+	differencesPerPage = 5
 )
 
-const about = "Doppelgopher is a differential tester for the GnoVM. It checks that Gno does what Go and its own rules say, " +
-	"and reports every difference it finds. Its source and method are at [github.com/Aureliolo/doppelgopher](" + repoURL + ").\n\n" +
-	"## What it checks\n\n" +
-	"- **lang** runs random programs that are valid in both languages under real Go and under Gno. Any difference in output, panic or exit is a finding.\n" +
-	"- **persist** runs random realms with tangled state as one transaction, as one transaction per operation and as one crossing call. Any difference in state, panic or error is a finding.\n\n" +
-	"## How to read the numbers\n\n" +
-	"- **Cases** is how many generated programs or realms ran. Most match, and the rest land in buckets.\n" +
-	"- **Buckets** group differing cases by cause. A bucket's number is how many cases landed in it.\n" +
-	"- **New** is a difference on no list yet.\n" +
-	"- **Found by Doppelgopher** is a difference whose GitHub issue was filed from this tool's own findings.\n" +
-	"- **Known** is a difference that already has an issue filed by someone else.\n" +
-	"- **Intended** is a difference Gno documents as deliberate, with a link to the compatibility doc.\n" +
-	"- **Uncatalogued** is a bucket the catalogue has no entry for yet.\n" +
-	"- The **catalogue owner** is the address that deployed this realm. Only it writes bucket titles, verdicts and examples.\n" +
-	"- The **official runner** is the one address whose runs are counted on every page and chart. Runs from other addresses show on their own runner page only.\n"
+const about = "A differential tester for the GnoVM. Source and method: [github.com/Aureliolo/doppelgopher](" + repoURL + ").\n\n" +
+	"- **lang** runs random programs under Go and Gno. Any difference in output, panic or exit counts.\n" +
+	"- **persist** runs random realms as one transaction, as many and as one crossing call. Any difference counts.\n\n"
 
-const glossary = "A **bucket** groups differing cases by one cause. Each is **new** (on no list yet), **found by Doppelgopher** " +
-	"(its GitHub issue came from this tool), **known** (someone else filed it), **intended** (Gno documents it as deliberate) " +
-	"or **uncatalogued** (no catalogue entry yet). Only the official runner's runs are counted."
+const glossary = "A **bucket** groups differing cases by one cause. It is **new** (on no list), **found** (issue filed from this tool), " +
+	"**known** (issue filed by others), **intended** (documented by Gno) or **uncatalogued**. Only the official runner's runs count"
 
 func renderAbout() string {
 	var b strings.Builder
-	b.WriteString(nav("about") + "\n\n# About Doppelgopher\n\n" + about)
-	b.WriteString("\n## Who runs this\n\n- Catalogue owner: " + deployer.String() + "\n")
+	b.WriteString(nav("about") + "\n\n# About Doppelgopher\n\n" + about + glossary)
 	if official != "" {
-		b.WriteString("- Official runner: [" + official.String() + "](" + baseURL + ":runner/" + official.String() + ")\n")
+		b.WriteString(": [" + official.String() + "](" + baseURL + ":runner/" + official.String() + ")")
 	}
-	verb := " are"
-	if runs.Size() == 1 {
-		verb = " is"
-	}
-	b.WriteString("\n" + plural(runs.Size(), "run") + " from " + plural(byRunner.Size(), "runner") + verb + " stored.\n")
+	b.WriteString(".\n")
 	return b.String()
 }
 
-// runSummary is the one-line result of a run. at is " on <release link>" or empty.
+// runSummary is the one-line result of a run. at is " on <release link>".
 func runSummary(run *Run, at string) string {
 	n := tally(run)
-	return "- **" + run.Mode + "**" + at + ", " + when(run.Time) + ", commit " + commitLink(run.GnoCommit) + ": " +
-		plural(run.Cases, "case") + ", " + plural(run.Buckets.Size(), "bucket") + ". " +
-		strconv.Itoa(n[VerdictNew]) + " new, " + strconv.Itoa(n["found"]) + " found by Doppelgopher, " +
+	return "- **" + run.Mode + "**" + at + ": " + plural(run.Cases, "case") + ", " + plural(run.Buckets.Size(), "bucket") + ": " +
+		strconv.Itoa(n[VerdictNew]) + " new, " + strconv.Itoa(n["found"]) + " found, " +
 		strconv.Itoa(n[VerdictKnown]) + " known, " + strconv.Itoa(n[VerdictIntended]) + " intended, " +
 		strconv.Itoa(n["uncatalogued"]) + " uncatalogued.\n"
 }
@@ -296,10 +277,8 @@ func noOfficial(view string) string {
 func renderOverview() string {
 	var b strings.Builder
 	b.WriteString(nav("") + "\n\n# Doppelgopher scoreboard\n\n")
-	b.WriteString("Doppelgopher is a differential tester for the GnoVM. It runs the same programs under Go and Gno, and the same realms as one " +
-		"transaction and as many, and reports every difference. Source and method: [github.com/Aureliolo/doppelgopher](" + repoURL + ").\n\n")
-	b.WriteString("## Glossary\n\n" + glossary + "\n\n")
-	b.WriteString("## Latest status\n\n")
+	b.WriteString("Doppelgopher is a differential tester for the GnoVM. It runs the same programs under Go and Gno, and the same realms in one " +
+		"transaction and in many. [About](" + baseURL + ":about) has the method and the glossary.\n\n")
 	if official == "" {
 		b.WriteString("No official runner is set yet.\n")
 		return b.String()
@@ -334,10 +313,6 @@ func renderOverview() string {
 		b.WriteString(" The latest official run is from " + when(last) + ".")
 	}
 	b.WriteString("\n\n" + strings.Join(lines, ""))
-	b.WriteString("\n## Explore\n\n")
-	b.WriteString("- [Releases](" + baseURL + ":releases): every release with its results\n")
-	b.WriteString("- [Differences](" + baseURL + ":differences): what differs on the newest release\n")
-	b.WriteString("- [About](" + baseURL + ":about): what is checked, how to read the numbers, who runs this\n")
 	return b.String()
 }
 
@@ -357,15 +332,14 @@ func renderReleases(page int) string {
 	}
 	var b strings.Builder
 	b.WriteString(nav("releases") + "\n\n# Releases\n\n")
-	b.WriteString("Results are often equal across releases. That is expected: the same programs ran on each release, and Gno behaved the same. " +
-		"A change in Gno shows up as a difference between releases. Releases run from oldest to newest, with master last, and the newest page comes first.\n")
 	for _, ref := range refs[start:end] {
-		b.WriteString("\n### " + releaseLink(ref) + "\n\n")
+		var parts []string
 		for _, mode := range modes {
 			if run := officialRun(mode, ref); run != nil {
-				b.WriteString(runSummary(run, ""))
+				parts = append(parts, mode+" "+plural(run.Buckets.Size(), "bucket")+" ("+strconv.Itoa(tally(run)[VerdictNew])+" new)")
 			}
 		}
+		b.WriteString("- " + releaseLink(ref) + ": " + strings.Join(parts, ", ") + "\n")
 	}
 	b.WriteString("\n" + pager("releases", page, pages, "Newer", "Older"))
 	return b.String()
@@ -391,7 +365,7 @@ func renderDifferences(page int) string {
 	if newest != "" {
 		b.WriteString(" on " + newest)
 	}
-	b.WriteString("\n\nEach one opens an example program with its results.\n\n")
+	b.WriteString("\n\n")
 	if len(lines) == 0 {
 		b.WriteString("No differences found.\n")
 		return b.String()
@@ -421,11 +395,7 @@ func bucketLines(ref string) []string {
 			if info != nil && info.Issue > 0 {
 				line += ", " + issueLink(info.Issue)
 			}
-			line += "."
-			if info != nil {
-				line += " " + info.Title
-			}
-			out = append(out, line)
+			out = append(out, line+".")
 			return false
 		})
 	}
