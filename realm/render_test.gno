@@ -85,7 +85,7 @@ func TestOverviewSaysRunsAreNightlyAndShowsTheLatestRunDate(cur realm, t *testin
 	page := Render("")
 	uassert.True(t, strings.Contains(page, "submits a run every night"))
 	uassert.True(t, strings.Contains(page, "The latest official run is from "+stamp()+"."))
-	uassert.True(t, strings.Contains(Render("release/v1.8.1"), "- Run 3 on "+stamp()))
+	uassert.True(t, strings.Contains(Render("release/v1.8.1"), ": run 3 on "+stamp()))
 	uassert.True(t, strings.Contains(Render("runner/"+bob.String()), "Run 6, "+stamp()+", lang on v1.9.0"))
 }
 
@@ -116,9 +116,8 @@ func TestDifferencesListsTheNewestRelease(cur realm, t *testing.T) {
 
 func TestOwnFindsAreSeparateFromKnownIssues(cur realm, t *testing.T) {
 	seed(cur)
-	release := Render("release/v1.8.1")
-	hasLine(t, release, "- [own-find]("+baseURL+":bucket/own-find) (4 cases): found by Doppelgopher, [#77](https://github.com/gnolang/gno/issues/77). Found by the tool")
-	hasLine(t, release, "- [slice-cap]("+baseURL+":bucket/slice-cap) (3 cases): known, [#4242](https://github.com/gnolang/gno/issues/4242). Append growth differs")
+	hasLine(t, Render("release/v1.8.1/2"), "- [own-find]("+baseURL+":bucket/own-find) (lang): 4 cases, found by Doppelgopher, [#77](https://github.com/gnolang/gno/issues/77).")
+	hasLine(t, Render("release/v1.8.1/2"), "- [slice-cap]("+baseURL+":bucket/slice-cap) (lang): 3 cases, known, [#4242](https://github.com/gnolang/gno/issues/4242).")
 	bucket := Render("bucket/own-find")
 	hasLine(t, bucket, "Verdict: found by Doppelgopher")
 	hasLine(t, bucket, "Issue: [#77](https://github.com/gnolang/gno/issues/77)")
@@ -150,7 +149,7 @@ func TestNoTableHasMoreThanFourColumns(cur realm, t *testing.T) {
 func TestEveryPageFillsTheContentsSidebar(cur realm, t *testing.T) {
 	seed(cur)
 	// The four views have no headings below the title: each one must fit a screen, and a heading costs a line.
-	for p, min := range map[string]int{"release/v1.8.1": 2, "bucket/slice-cap": 2, "bucket/zero-day": 1, "runner/" + bob.String(): 1} {
+	for p, min := range map[string]int{"bucket/slice-cap": 2, "bucket/zero-day": 1, "runner/" + bob.String(): 1} {
 		count := 0
 		for _, line := range strings.Split(Render(p), "\n") {
 			if strings.HasPrefix(line, "## ") || strings.HasPrefix(line, "### ") {
@@ -274,14 +273,13 @@ func TestReleasePageListsBucketsWithVerdictAndIssue(cur realm, t *testing.T) {
 	seed(cur)
 	page := Render("release/v1.8.1")
 	hasLine(t, page, "# Gno release v1.8.1")
-	hasLine(t, page, "- Run 3 on "+stamp())
-	hasLine(t, page, "- Commit [22222222]("+commitURLOf(commit2)+")")
-	hasLine(t, page, "- Seed 3, 100 cases")
-	hasLine(t, page, "- Go go1.27.4")
-	hasLine(t, page, "- [fresh-bug]("+baseURL+":bucket/fresh-bug) (2 cases): new. Fresh bug")
-	hasLine(t, page, "- [map-order]("+baseURL+":bucket/map-order) (5 cases): intended. Map iteration order differs")
-	hasLine(t, page, "- [zero-day]("+baseURL+":bucket/zero-day) (1 case): uncatalogued.")
-	hasLine(t, page, "No differences found.")
+	hasLine(t, page, "- lang: run 3 on "+stamp()+", commit [22222222]("+commitURLOf(commit2)+"), seed 3, 100 cases, go1.27.4")
+	hasLine(t, page, "- [fresh-bug]("+baseURL+":bucket/fresh-bug) (lang): 2 cases, new.")
+	hasLine(t, page, "- [map-order]("+baseURL+":bucket/map-order) (lang): 5 cases, intended.")
+	hasLine(t, page, "Page 1 of 3. [Next]("+baseURL+":release/v1.8.1/2)")
+	hasLine(t, Render("release/v1.8.1/3"), "- [zero-day]("+baseURL+":bucket/zero-day) (lang): 1 case, uncatalogued.")
+	uassert.True(t, strings.Contains(Render("release/v1.8.1/3"), "[Previous]("+baseURL+":release/v1.8.1/2)"))
+	uassert.True(t, strings.Contains(Render("release/v1.8.1/4"), "# Not found"))
 	uassert.False(t, strings.Contains(page, "99"), "other runners must not appear")
 	uassert.True(t, strings.Contains(Render("release/v1.9.0"), "No official run for this release."))
 }
@@ -418,8 +416,7 @@ func TestBucketPageOmitsIssueLineWithoutIssue(cur realm, t *testing.T) {
 func TestReleasePageOmitsGoVersionForPersist(cur realm, t *testing.T) {
 	seed(cur)
 	page := Render("release/v1.8.1")
-	hasLine(t, page, "- Seed 4, 50 cases")
-	uassert.False(t, strings.Contains(page, "- Go go1.27.4\n\n## persist"))
+	hasLine(t, page, "- persist: run 4 on "+stamp()+", commit [22222222]("+commitURLOf(commit2)+"), seed 4, 50 cases")
 }
 
 func TestRunnerPageShowsFiftyNewestRuns(cur realm, t *testing.T) {
@@ -574,12 +571,12 @@ func TestEveryViewStartsWithNavLinkingTheOthers(cur realm, t *testing.T) {
 func TestNoViewExceedsTheLineBudget(cur realm, t *testing.T) {
 	for _, buckets := range []int{4, 12} {
 		seedMany(cur, buckets)
-		for _, p := range []string{"", "about", "releases", "releases/2", "releases/3", "differences", "differences/2"} {
+		for _, p := range []string{"", "about", "releases", "releases/2", "releases/3", "differences", "differences/2", "release/v1.13.0", "release/v1.13.0/2", "release/master"} {
 			assertFits(t, p, Render(p))
 		}
 	}
 	seed(cur)
-	for _, p := range []string{"", "about", "releases", "differences"} {
+	for _, p := range []string{"", "about", "releases", "differences", "release/v1.8.1", "release/v1.8.1/2"} {
 		assertFits(t, p, Render(p))
 	}
 }

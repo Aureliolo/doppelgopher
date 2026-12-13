@@ -35,8 +35,11 @@ func Render(path string) string {
 		if page, ok := pageNumber(arg); ok {
 			return renderDifferences(page)
 		}
-	case kind == "release" && validToken(arg, maxRef):
-		return renderRelease(arg)
+	case kind == "release":
+		ref, rest, _ := strings.Cut(arg, "/")
+		if page, ok := pageNumber(rest); ok && validToken(ref, maxRef) {
+			return renderRelease(ref, page)
+		}
 	case kind == "bucket" && validKebab(arg):
 		return renderBucket(arg)
 	case kind == "runner" && address(arg).IsValid():
@@ -236,8 +239,9 @@ func orderedRefs() []string {
 const nightWindow = 6 * 3600
 
 const (
-	releasesPerPage    = 5
-	differencesPerPage = 5
+	releasesPerPage       = 5
+	differencesPerPage    = 5
+	releaseBucketsPerPage = 2
 )
 
 const about = "A differential tester for the GnoVM. Source and method: [github.com/Aureliolo/doppelgopher](" + repoURL + ").\n\n" +
@@ -402,45 +406,40 @@ func bucketLines(ref string) []string {
 	return out
 }
 
-func renderRelease(ref string) string {
-	var b strings.Builder
-	b.WriteString(nav("release") + "\n\n# Gno release " + ref + "\n")
-	found := false
+func renderRelease(ref string, page int) string {
+	var facts []string
 	for _, mode := range modes {
-		run := officialRun(mode, ref)
-		if run == nil {
-			continue
-		}
-		found = true
-		b.WriteString("\n## " + mode + "\n\n")
-		b.WriteString("- Run " + strconv.Itoa(run.ID) + " on " + when(run.Time) + "\n")
-		b.WriteString("- Commit " + commitLink(run.GnoCommit) + "\n")
-		b.WriteString("- Seed " + strconv.FormatInt(run.Seed, 10) + ", " + plural(run.Cases, "case") + "\n")
-		if run.GoVersion != "" {
-			b.WriteString("- Go " + run.GoVersion + "\n")
-		}
-		b.WriteString("\n")
-		if run.Buckets.Size() == 0 {
-			b.WriteString("No differences found.\n")
-			continue
-		}
-		run.Buckets.Iterate("", "", func(id string, count any) bool {
-			info := catalogueEntry(id)
-			b.WriteString("- [" + id + "](" + baseURL + ":bucket/" + id + ") (" + plural(count.(int), "case") + "): " + verdictLabel(info))
-			if info != nil && info.Issue > 0 {
-				b.WriteString(", " + issueLink(info.Issue))
+		if run := officialRun(mode, ref); run != nil {
+			f := "- " + mode + ": run " + strconv.Itoa(run.ID) + " on " + when(run.Time) + ", commit " + commitLink(run.GnoCommit) +
+				", seed " + strconv.FormatInt(run.Seed, 10) + ", " + plural(run.Cases, "case")
+			if run.GoVersion != "" {
+				f += ", " + run.GoVersion
 			}
-			b.WriteString(".")
-			if info != nil {
-				b.WriteString(" " + info.Title)
-			}
-			b.WriteString("\n")
-			return false
-		})
+			facts = append(facts, f)
+		}
 	}
-	if !found {
-		b.WriteString("\nNo official run for this release.\n")
+	lines := bucketLines(ref)
+	pages := pageCount(len(lines), releaseBucketsPerPage)
+	if page > pages {
+		return notFound()
 	}
+	var b strings.Builder
+	b.WriteString(nav("release") + "\n\n# Gno release " + ref + "\n\n")
+	if len(facts) == 0 {
+		b.WriteString("No official run for this release.\n")
+		return b.String()
+	}
+	b.WriteString(strings.Join(facts, "\n") + "\n\n")
+	if len(lines) == 0 {
+		b.WriteString("No differences found.\n")
+		return b.String()
+	}
+	end := page * releaseBucketsPerPage
+	if end > len(lines) {
+		end = len(lines)
+	}
+	b.WriteString(strings.Join(lines[(page-1)*releaseBucketsPerPage:end], "\n") + "\n")
+	b.WriteString("\n" + pager("release/"+ref, page, pages, "Previous", "Next"))
 	return b.String()
 }
 
