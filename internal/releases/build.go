@@ -405,7 +405,7 @@ func failureDetail(out, test string) string {
 			break
 		}
 
-		if line != "" && len(lines) < maxDetailLines {
+		if line != "" && !isDiffHeader(line) && len(lines) < maxDetailLines {
 			lines = append(lines, "    "+line[:min(len(line), maxDetailWidth)])
 		}
 	}
@@ -413,17 +413,24 @@ func failureDetail(out, test string) string {
 	return strings.Join(lines, "\n")
 }
 
-// detailStart says how the detail of test ends when line opens it, or is nil. A filetest has no RUN line:
-// its detail follows its FAIL line and ends at "<file> failed".
+// detailStart says how the detail of test ends when line opens it, or is nil. A filetest's detail runs past
+// its own "--- FAIL" line and ends at "<file> failed".
 func detailStart(line, test string) func(string) bool {
-	switch {
-	case strings.HasPrefix(line, "=== RUN") && strings.HasSuffix(line, " "+test):
-		return endsTest
-	case strings.HasPrefix(line, "--- FAIL: "+test+" "):
-		return endsFiletest
-	default:
+	if !strings.HasPrefix(line, "=== RUN") || !strings.HasSuffix(line, " "+test) {
 		return nil
 	}
+
+	if strings.HasSuffix(test, "_filetest.gno") {
+		return endsFiletest
+	}
+
+	return endsTest
+}
+
+// isDiffHeader is a line that frames a filetest's diff or fail line and says nothing about what differed.
+func isDiffHeader(line string) bool {
+	return strings.HasPrefix(line, "--- FAIL: ") || strings.HasPrefix(line, "@@") ||
+		line == "--- Expected" || line == "+++ Actual"
 }
 
 func endsTest(line string) bool {
@@ -431,7 +438,8 @@ func endsTest(line string) bool {
 }
 
 func endsFiletest(line string) bool {
-	return strings.HasPrefix(line, "FAIL") || strings.HasSuffix(line, " failed")
+	return line == "FAIL" || strings.HasPrefix(line, "FAIL\t") ||
+		strings.HasSuffix(line, "_filetest.gno failed")
 }
 
 // firstReason is the first line of gno's output that is not a note about copying a package.
