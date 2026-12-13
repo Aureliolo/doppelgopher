@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"gno.land/p/nt/uassert/v0"
 )
@@ -592,11 +593,29 @@ func TestOverviewLatestRunIsTheNewestByTime(cur realm, t *testing.T) {
 	uassert.False(t, strings.Contains(page, "**lang** on [master]"))
 }
 
+func TestOverviewShowsMasterAfterANightlyRunInGlobOrder(cur realm, t *testing.T) {
+	reset()
+	official = alice
+	testing.SetRealm(testing.NewUserRealm(alice))
+	at := int64(1000000)
+	for _, ref := range []string{"master", "v1.10.0", "v1.7.0", "v1.8.1"} {
+		Submit(cross(cur), "lang", ref, commit, "go1", 1, 10, "")
+		officialRun("lang", ref).Time = at
+		at += 6
+	}
+	uassert.True(t, strings.Contains(Render(""), "**lang** on [master]"))
+	officialRun("lang", "master").Time = 1000
+	uassert.False(t, strings.Contains(Render(""), "**lang** on [master]"), "a stale master run does not lead")
+}
+
 func TestWrapKeepsMultiByteCharactersWhole(cur realm, t *testing.T) {
 	long := strings.Repeat("é", wrapAt+5)
 	out := wrap(long)
 	uassert.False(t, strings.Contains(out, "\xef\xbf\xbd"))
 	uassert.Equal(t, long, strings.ReplaceAll(out, "\n", ""))
+	for _, line := range strings.Split(wrap("a"+strings.Repeat("é", 80)), "\n") {
+		uassert.True(t, utf8.ValidString(line), "a line was cut inside a character")
+	}
 	for _, line := range strings.Split(wrap(strings.Repeat("日本語 ", 30)), "\n") {
 		uassert.True(t, len([]rune(line)) <= wrapAt, line)
 	}

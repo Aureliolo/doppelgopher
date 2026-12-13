@@ -233,6 +233,8 @@ func orderedRefs() []string {
 	return out
 }
 
+const nightWindow = 6 * 3600
+
 const (
 	releasesPerPage    = 5
 	differencesPerPage = 28
@@ -308,9 +310,17 @@ func renderOverview() string {
 	for _, mode := range modes {
 		var newest *Run
 		at := ""
+		var latest int64
 		for _, ref := range refs {
-			if run := officialRun(mode, ref); run != nil && (newest == nil || run.Time >= newest.Time) {
+			if run := officialRun(mode, ref); run != nil && run.Time > latest {
+				latest = run.Time
+			}
+		}
+		// The nightly sends refs one after another, so one night spans a window: within it the first ref in release order wins.
+		for _, ref := range refs {
+			if run := officialRun(mode, ref); run != nil && run.Time > latest-nightWindow {
 				newest, at = run, ref
+				break
 			}
 		}
 		if newest != nil {
