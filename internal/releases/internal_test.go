@@ -99,21 +99,7 @@ func TestHalfWrittenEntryIsNeverUsed(t *testing.T) {
 func TestCacheKeyFollowsCommitAndSource(t *testing.T) {
 	t.Parallel()
 
-	src := t.TempDir()
-
-	for _, name := range []string{"cmd", "internal"} {
-		err := os.Mkdir(filepath.Join(src, name), dirMode)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	for _, name := range []string{"go.mod", "go.sum"} {
-		err := os.WriteFile(filepath.Join(src, name), []byte(name), fileMode)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	src := newFakeSrc(t)
 
 	before, err := srcDigest(src)
 	if err != nil {

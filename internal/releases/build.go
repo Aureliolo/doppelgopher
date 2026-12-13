@@ -47,6 +47,9 @@ type Builder struct {
 	// CacheDir holds the finished builds of refs, keyed by commit, for later runs. Empty means no cache.
 	CacheDir string
 
+	// run replaces the go command in tests.
+	run func(args ...string) (string, error)
+
 	mu     sync.Mutex
 	builds map[string]*build
 }
@@ -110,6 +113,10 @@ func (b *Builder) build(ref Ref) (tools, error) {
 }
 
 func (b *Builder) goCmd(args ...string) (string, error) {
+	if b.run != nil {
+		return b.run(args...)
+	}
+
 	cmd := exec.Command("go", args...) //nolint:gosec,noctx // fixed program, arguments made here
 	cmd.Dir = b.Src
 	cmd.Env = append(
@@ -150,7 +157,7 @@ func (b *Builder) buildOnce(ref Ref) (tools, error) {
 	}
 
 	if b.CacheDir == "" {
-		return b.compile(ref, modfile, dir)
+		return b.compile(ref.Version, modfile, dir)
 	}
 
 	return b.cachedBuild(ref, modfile)
@@ -179,7 +186,7 @@ func (b *Builder) cachedBuild(ref Ref, modfile string) (tools, error) {
 		return tools{}, err
 	}
 
-	t, err := b.compile(ref, modfile, tmp)
+	t, err := b.compile(commit, modfile, tmp)
 	if err != nil {
 		_ = os.RemoveAll(tmp)
 
@@ -189,16 +196,17 @@ func (b *Builder) cachedBuild(ref Ref, modfile string) (tools, error) {
 	return publish(b.CacheDir, key, tmp, t.gnoRoot)
 }
 
-// compile builds the two binaries for ref into out.
-func (b *Builder) compile(ref Ref, modfile, out string) (tools, error) {
+// compile builds the two binaries at version into out. A cached build passes the commit it keyed on, so a moving
+// ref cannot be stored under another commit's key.
+func (b *Builder) compile(version, modfile, out string) (tools, error) {
 	t := entryTools(out)
 
 	steps := [][]string{
 		{
 			"get",
 			modfile,
-			gnoModule + "@" + ref.Version,
-			gnoModule + "/gnovm/cmd/gno@" + ref.Version,
+			gnoModule + "@" + version,
+			gnoModule + "/gnovm/cmd/gno@" + version,
 		},
 		{"build", modfile, "-o", t.doppelgopher, "./cmd/doppelgopher"},
 		{"build", modfile, "-o", t.gno, gnoModule + "/gnovm/cmd/gno"},
