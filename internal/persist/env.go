@@ -3,6 +3,8 @@ package persist
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"strings"
 
 	"github.com/gnolang/gno/gno.land/pkg/gnoland/ugnot"
@@ -140,10 +142,25 @@ func (c *chain) loadStdlib(dir string) {
 	c.keeper.Initialize(log.NewNoopLogger(), boot)
 
 	stdlibCtx := c.keeper.MakeGnoTransactionStore(c.ctx.WithMultiStore(boot))
-	c.keeper.LoadStdlibCached(stdlibCtx, dir)
+	loadStdlibCached(c.keeper.LoadStdlibCached, stdlibCtx, dir)
 	c.keeper.CommitGnoTransactionStore(stdlibCtx)
 	boot.MultiWrite()
 	c.keeper.PopulateStdlibCache()
+}
+
+// loadStdlibCached calls the keeper's LoadStdlibCached, which takes a directory path up to Gno v1.8 and an fs.FS on
+// master. The type switch compiles against both, so one source builds at every ref.
+//
+//nolint:gocritic // ctx is handed on by value, as the keeper takes it
+func loadStdlibCached[A any](load func(sdk.Context, A), ctx sdk.Context, dir string) {
+	switch f := any(load).(type) {
+	case func(sdk.Context, string):
+		f(ctx, dir)
+	case func(sdk.Context, fs.FS):
+		f(ctx, os.DirFS(dir))
+	default:
+		panic("unsupported LoadStdlibCached signature")
+	}
 }
 
 func (c *chain) fund() error {
