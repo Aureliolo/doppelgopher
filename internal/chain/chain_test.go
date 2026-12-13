@@ -2,6 +2,7 @@ package chain_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -87,7 +88,9 @@ func fakeChain() bool {
 
 		fails, _ := strconv.Atoi(os.Getenv("FAKE_FAILS"))
 		if n < fails {
-			_, _ = os.Stderr.WriteString(os.Getenv("FAKE_ERROR") + "\n")
+			// FAKE_ERROR may list one error per attempt, separated by ||; the last repeats.
+			errs := strings.Split(os.Getenv("FAKE_ERROR"), "||")
+			_, _ = os.Stderr.WriteString(errs[min(n, len(errs)-1)] + "\n")
 
 			return false
 		}
@@ -427,6 +430,44 @@ func TestSendDoesNotRepeatAStaleSequenceWithoutStored(t *testing.T) {
 		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick}, nil)
 	if err == nil || broadcasts(t) != 1 {
 		t.Fatalf("err %v, broadcasts %d, want an error after 1", err, broadcasts(t))
+	}
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestSendSignsAgainAfterARejectedStaleSequence(t *testing.T) {
+	tgt := chainTarget(t, 1,
+		"check transaction failed: std.UnauthorizedError: signature verification failed", "")
+
+	hash, err := tgt.SendRetrying(
+		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, nil)
+	if err != nil || hash != fakeHash || broadcasts(t) != 2 {
+		t.Fatalf("hash %q, err %v, broadcasts %d, want the hash after 2", hash, err, broadcasts(t))
+	}
+}
+
+// After a timeout the first run may be pending, so the stale sequence that follows must stop
+// all signing, even when the next question to the realm fails.
+//
+//nolint:paralleltest // t.Setenv in the helper
+func TestSendNeverSignsAgainAfterATimeoutThenAStaleSequence(t *testing.T) {
+	tgt := chainTarget(t, 2,
+		"request timed out||check transaction failed: signature verification failed", "")
+	asked := 0
+	stored := func(context.Context) (bool, error) {
+		asked++
+		if asked == 2 {
+			//nolint:err113 // a test error
+			return false, errors.New("gnokey query: exit status 1\n502 Bad Gateway")
+		}
+
+		return false, nil
+	}
+
+	_, err := tgt.SendRetrying(
+		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, stored)
+	if err == nil || broadcasts(t) != 2 || asked != 3 {
+		t.Fatalf("err %v, broadcasts %d, asked %d, want 2 broadcasts, 3 questions",
+			err, broadcasts(t), asked)
 	}
 }
 

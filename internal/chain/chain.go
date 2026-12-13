@@ -177,6 +177,8 @@ var (
 		`(?i)connection refused|connection reset|\b50[234]\b|bad gateway|service unavailable|` +
 			`timeout|timed out|deadline exceeded|signature verification failed`)
 	stale = regexp.MustCompile(`(?i)signature verification failed`)
+	// notBroadcast marks failures before the transaction reached the mempool.
+	notBroadcast = regexp.MustCompile(`(?i)query account|simulate tx|check transaction failed`)
 )
 
 const feeMargin = 2
@@ -242,21 +244,23 @@ func (t *Target) Stored(ctx context.Context, r *report.Report) (bool, error) {
 
 // SendRetrying is Send, repeated after each wait in waits when the failure is a transient RPC
 // error. stored, when not nil, is asked before every repeat, since the broadcast may have landed
-// despite the error. When it says yes the call is not sent again and the hash is empty. After a
-// stale-sequence error an earlier broadcast is probably still pending, so the call is never signed
-// again: only stored is asked, and without it the call is not repeated.
+// despite the error. When it says yes the call is not sent again and the hash is empty. A stale
+// sequence after an attempt that may have been broadcast means that attempt is probably pending,
+// so from then on the call is never signed again: only stored is asked, and without it the call
+// is not repeated. A stale sequence of an attempt rejected before the mempool is safe to sign again.
 func (t *Target) SendRetrying(
 	ctx context.Context, c Call, password string, waits []time.Duration,
 	stored func(context.Context) (bool, error),
 ) (string, error) {
+	var seen sendHistory
+
 	hash, err := t.Send(ctx, c, password)
+	seen.note(err)
 
 	for _, wait := range waits {
-		if !retryable(err, stored != nil) {
+		if !retryable(err, stored != nil, seen.noSign) {
 			break
 		}
-
-		wasStale := stale.MatchString(err.Error())
 
 		t.logRetry(wait, err)
 
@@ -278,22 +282,42 @@ func (t *Target) SendRetrying(
 			}
 		}
 
-		if wasStale {
+		if seen.noSign {
 			continue
 		}
 
 		hash, err = t.Send(ctx, c, password)
+		seen.note(err)
 	}
 
 	return hash, err
 }
 
-func retryable(err error, canAsk bool) bool {
+// sendHistory is what the attempts of one call so far allow: whether any may have been
+// broadcast, and whether the call must not be signed again.
+type sendHistory struct {
+	maybeSent, noSign bool
+}
+
+func (h *sendHistory) note(err error) {
+	if err == nil {
+		return
+	}
+
+	rejected := notBroadcast.MatchString(err.Error())
+	if stale.MatchString(err.Error()) && (h.maybeSent || !rejected) {
+		h.noSign = true
+	}
+
+	h.maybeSent = h.maybeSent || !rejected
+}
+
+func retryable(err error, canAsk, noSign bool) bool {
 	if err == nil || !transient.MatchString(err.Error()) {
 		return false
 	}
 
-	return canAsk || !stale.MatchString(err.Error())
+	return canAsk || !noSign
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
