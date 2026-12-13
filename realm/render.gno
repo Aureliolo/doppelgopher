@@ -266,13 +266,13 @@ func orderedRefs() []string {
 // Page sizes are what fits under gnoweb's header and footer at 1280x720, measured with the fit check.
 // A heading is set larger than the text, so it costs about two rows of list.
 const (
-	releasesPerPage       = 8
+	releasesPerPage       = 7
 	differencesPerPage    = 5
 	releaseBucketsPerPage = 3
 	runnerRunsPerPage     = 7
 	exampleRowsPerPage    = 7
 	programRowsPerPage    = 7
-	bucketReleasesPerPage = 8
+	bucketReleasesPerPage = 7
 	overviewRows          = 2
 	overviewColumns       = 5
 	diffContextRows       = 2

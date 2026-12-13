@@ -742,6 +742,10 @@ func visible(line string) string {
 	return b.String()
 }
 
+// listItemExtra is the pixels a list item takes beyond its text rows, measured: eight items of the Releases list
+// came out 17 over the page when counted as plain rows.
+const listItemExtra = 3
+
 // imagePixels is the chart image's height in pixels.
 const imagePixels = chartH
 
@@ -797,6 +801,9 @@ func pixels(page string) int {
 			continue
 		}
 		n += 24 * ((len(v) + rowChars - 1) / rowChars)
+		if strings.HasPrefix(line, "- ") {
+			n += listItemExtra
+		}
 	}
 	return n
 }
