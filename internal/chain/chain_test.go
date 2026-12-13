@@ -392,6 +392,33 @@ func TestSendDoesNotRetryRefusedTransactions(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // t.Setenv in the helper
+func TestSendRetriesAStaleSequence(t *testing.T) {
+	stale := "std.UnauthorizedError: signature verification failed; verify correct account"
+	tgt := chainTarget(t, 2, stale, "")
+
+	var log strings.Builder
+
+	tgt.Log = &log
+
+	hash, err := tgt.SendRetrying(
+		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, nil)
+	if err != nil || hash != fakeHash || broadcasts(t) != 3 || log.Len() == 0 {
+		t.Fatalf("hash %q, err %v, broadcasts %d, log %q", hash, err, broadcasts(t), log.String())
+	}
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestSendGivesUpOnAStaleSequenceAfterFourTries(t *testing.T) {
+	tgt := chainTarget(t, 99, "unauthorized: signature verification failed", "")
+
+	_, err := tgt.SendRetrying(
+		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, nil)
+	if err == nil || broadcasts(t) != 4 {
+		t.Fatalf("err %v, broadcasts %d, want an error after 4", err, broadcasts(t))
+	}
+}
+
 // retryResult is what a retried send came to.
 type retryResult struct {
 	hash string

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -37,6 +38,8 @@ type Target struct {
 	Home      string
 	GasFee    string
 	GasWanted int64
+	// Log, when set, gets one line per retry saying why.
+	Log io.Writer
 }
 
 // SubmitCall is the Submit call that stores report r. Buckets are encoded as "id:count;id:count".
@@ -172,7 +175,7 @@ var (
 	priceText = regexp.MustCompile(`^(\d+)([a-z][a-z0-9]*)$`)
 	transient = regexp.MustCompile(
 		`(?i)connection refused|connection reset|\b50[234]\b|bad gateway|service unavailable|` +
-			`timeout|timed out|deadline exceeded`)
+			`timeout|timed out|deadline exceeded|signature verification failed|unauthorized`)
 )
 
 const feeMargin = 2
@@ -250,6 +253,10 @@ func (t *Target) SendRetrying(
 			break
 		}
 
+		if t.Log != nil {
+			_, _ = fmt.Fprintf(t.Log, "retrying in %s after: %s\n", wait, firstLine(err.Error()))
+		}
+
 		select {
 		case <-ctx.Done():
 			return "", fmt.Errorf("retry wait: %w", ctx.Err())
@@ -273,6 +280,12 @@ func (t *Target) SendRetrying(
 	}
 
 	return hash, err
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+
+	return line
 }
 
 func (t *Target) minimumFee(ctx context.Context) (string, error) {
