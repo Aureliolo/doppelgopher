@@ -159,12 +159,9 @@ func listVerdict(info *BucketInfo) string {
 	return verdictLabel(info)
 }
 
-// listTitleMax is what a list row holds. gridTitleMax is the narrower first column of the overview grid.
-// Catalogue titles are written to fit listTitleMax, with their verb in it.
-const (
-	listTitleMax = 40
-	gridTitleMax = 28
-)
+// listTitleMax is what a title may hold in a list row or the overview grid.
+// Catalogue titles are written to fit it, with their verb in it.
+const listTitleMax = 40
 
 // listTitle is the one-line summary of a bucket for lists: its title cut at a word, or its id when it has none.
 // Characters that would break a link or a table cell are dropped.
@@ -453,7 +450,7 @@ func overviewTable(mode string, cols []string) (table string, total int) {
 		if shown == overviewRows {
 			break
 		}
-		b.WriteString("| [" + listTitle(ids[n], catalogueEntry(ids[n]), gridTitleMax) + "](" + baseURL + ":bucket/" + ids[n] + ") |")
+		b.WriteString("| [" + listTitle(ids[n], catalogueEntry(ids[n]), listTitleMax) + "](" + baseURL + ":bucket/" + ids[n] + ") |")
 		prev := cellNotRun
 		for _, st := range rows[n] {
 			text := cellText[st]
@@ -705,13 +702,26 @@ func bucketMode(id string) string {
 	return found
 }
 
-// exampleMode is the check that made an example: the one that shows the bucket on its release, else bucketMode.
+// latestShownMode is the check that shows the bucket on the newest release that shows it in either check, or "" when none does.
+func latestShownMode(id string) string {
+	refs := orderedRefs()
+	for i := len(refs) - 1; i >= 0; i-- {
+		for _, mode := range modes {
+			if run := officialRun(mode, refs[i]); run != nil && run.Buckets.Has(id) {
+				return mode
+			}
+		}
+	}
+	return ""
+}
+
+// exampleMode is the check that made an example: the one that shows the bucket on its release, else the one that showed it last.
 func exampleMode(id, ref string) string {
 	found := ""
 	for _, mode := range modes {
 		if run := officialRun(mode, ref); run != nil && run.Buckets.Has(id) {
 			if found != "" {
-				return bucketMode(id)
+				return latestShownMode(id)
 			}
 			found = mode
 		}
@@ -719,7 +729,7 @@ func exampleMode(id, ref string) string {
 	if found != "" {
 		return found
 	}
-	return bucketMode(id)
+	return latestShownMode(id)
 }
 
 // bucketTabs is the second line of a bucket page, in the style of nav. An entry without an example or program has no such tab.

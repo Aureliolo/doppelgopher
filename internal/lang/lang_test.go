@@ -15,6 +15,11 @@ import (
 	"github.com/Aureliolo/doppelgopher/internal/lang"
 )
 
+const (
+	idAppendGrowth = "append-capacity-growth"
+	idArrayOrder   = "out-of-order-array-literal"
+)
+
 func TestCaseIsDeterministic(t *testing.T) {
 	t.Parallel()
 
@@ -194,9 +199,9 @@ func TestJudge(t *testing.T) {
 		{"panic-nil-recover", verdictIntended, 0},
 		{"math-log", verdictIntended, 0},
 		{"math-log-normal-input", verdictNew, 0},
-		{"append-capacity-growth", verdictKnown, 6613},
+		{idAppendGrowth, verdictKnown, 6613},
 		{"nil-dereference", verdictKnown, 6612},
-		{"out-of-order-array-literal", verdictKnown, 6614},
+		{idArrayOrder, verdictKnown, 6614},
 		{"timeout", verdictNew, 0},
 	}
 	for _, tc := range tests {
@@ -270,6 +275,23 @@ func TestMinMaxTitleDoesNotClaimGoRejectsThem(t *testing.T) {
 	got := lang.Judge("builtin-min-max").Title
 	if !strings.Contains(got, "Go 1.21") || strings.Contains(got, "after Go 1.17") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestShortenedTitlesKeepWhatMakesThemTrue(t *testing.T) {
+	t.Parallel()
+
+	for id, want := range map[string][]string{
+		idAppendGrowth:                {"quadratic gas"},
+		"foreign-object-direct-write": {"direct"},
+		idArrayOrder:                  {"keys", "Array literal"},
+	} {
+		got := lang.Judge(id).Title
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: title %q lacks %q", id, got, w)
+			}
+		}
 	}
 }
 

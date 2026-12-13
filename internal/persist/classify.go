@@ -163,7 +163,7 @@ func (r shapeResult) agreesWith(many shapeResult) bool {
 // titles says in one line what each bucket id means.
 var titles = map[string]string{
 	idDeployError:   "The generated realm failed to deploy",
-	idForeignWrite:  "Another realm's object cannot be written",
+	idForeignWrite:  "Another realm's object: no direct writes",
 	idOpFailure:     "Operation failed alone, error not listed",
 	idOpAloneOnly:   "Operation fails alone, not in one tx",
 	idUnrealOtherOp: "Unreal object in one op, unknown cause",

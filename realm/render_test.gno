@@ -745,6 +745,16 @@ func visible(line string) string {
 // imagePixels is the chart image's height in pixels.
 const imagePixels = chartH
 
+// tableRowChars is the width a table row asks for: each cell's text plus about three characters of padding.
+// A row wider than rowChars wraps its widest cell onto more lines.
+func tableRowChars(line string) int {
+	w := 0
+	for _, c := range strings.Split(strings.Trim(visible(line), "| "), "|") {
+		w += len(strings.TrimSpace(c)) + 3
+	}
+	return w
+}
+
 // pixels estimates the height of a view under gnoweb's styles.
 func pixels(page string) int {
 	n, code, block := 0, 0, false
@@ -780,6 +790,9 @@ func pixels(page string) int {
 		if strings.HasPrefix(line, "|") {
 			if !strings.HasPrefix(line, "| ---") {
 				n += 41
+				if tableRowChars(line) > rowChars {
+					n += 24 * ((tableRowChars(line) - 1) / rowChars)
+				}
 			}
 			continue
 		}
@@ -1154,6 +1167,23 @@ func TestABucketBothChecksReportKeepsItsCasesReleasesAndSides(cur realm, t *test
 	uassert.False(t, strings.Contains(example, "Gno "), example)
 }
 
+func TestABucketNeitherCheckShowsOnTheExampleReleaseKeepsItsNoteAndSides(cur realm, t *testing.T) {
+	reset()
+	deployer = carol
+	official = alice
+	testing.SetRealm(testing.NewUserRealm(carol))
+	SetBucket(cross(cur), "timeout", "The case did not finish in time", "new", 0, false, "prog", "a", "b", "master")
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 200, "timeout:2")
+	Submit(cross(cur), "persist", "v1.8.1", commit, "", 2, 100, "timeout:3")
+	Submit(cross(cur), "lang", "master", commit, "go1.27.4", 3, 200, "")
+	Submit(cross(cur), "persist", "master", commit, "", 4, 100, "")
+	example := Render("bucket/timeout/example")
+	uassert.True(t, strings.Contains(example, "(the latest run there no longer shows it)"), example)
+	uassert.True(t, strings.Contains(example, "Go and Gno"), example)
+	uassert.False(t, strings.Contains(example, "left"), example)
+}
+
 func TestOfficialRunnerPageFitsWithFourDigitRunIDsAndManyDifferences(cur realm, t *testing.T) {
 	reset()
 	official = alice
@@ -1177,6 +1207,17 @@ func TestOfficialRunnerPageFitsWithFourDigitRunIDsAndManyDifferences(cur realm, 
 		}
 	}
 	uassert.True(t, assertEveryPageFits(t, "runner/"+alice.String()) >= 2)
+}
+
+func TestOverviewGridShowsAFortyCharacterTitleWholeAndFitsOneScreen(cur realm, t *testing.T) {
+	seed(cur)
+	whole := "Shadowing a predeclared name is rejected"
+	testing.SetRealm(testing.NewUserRealm(carol))
+	SetBucket(cross(cur), "fresh-bug", whole, "new", 0, false, "", "", "", "")
+	testing.SetRealm(testing.NewUserRealm(alice))
+	page := Render("overview/lang")
+	hasLine(t, page, "| ["+whole+"]("+baseURL+":bucket/fresh-bug) | no | **yes** |")
+	assertFits(t, "overview/lang", page)
 }
 
 func TestListTitleKeepsATitleOfFortyCharactersWhole(cur realm, t *testing.T) {
