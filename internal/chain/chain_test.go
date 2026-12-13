@@ -72,7 +72,7 @@ func fakeChain() bool {
 	case strings.HasPrefix(args, "list"):
 		_, _ = os.Stdout.WriteString("0. k (local) - addr: g1abc pub: gpub1x, path: <nil>\n")
 	case strings.HasPrefix(args, "query vm/qrender"):
-		_, _ = os.Stdout.WriteString("height: 0\ndata: " + os.Getenv("FAKE_RENDER") + "\n")
+		return fakeRender()
 	case strings.HasPrefix(args, "maketx call"):
 		_, _ = os.Stdout.WriteString("{\"msg\":[],\"signatures\":null}\n")
 	case strings.HasPrefix(args, "query auth/accounts/"):
@@ -102,6 +102,30 @@ func fakeChain() bool {
 	}
 
 	return true
+}
+
+func fakeRender() bool {
+	if fakeRenderFails() {
+		_, _ = os.Stderr.WriteString("request timed out\n")
+
+		return false
+	}
+
+	_, _ = os.Stdout.WriteString("height: 0\ndata: " + os.Getenv("FAKE_RENDER") + "\n")
+
+	return true
+}
+
+// fakeRenderFails counts runner page reads in FAKE_RENDER_COUNT and fails the first
+// FAKE_RENDER_FAILS of them.
+func fakeRenderFails() bool {
+	fails, _ := strconv.Atoi(os.Getenv("FAKE_RENDER_FAILS"))
+	path := os.Getenv("FAKE_RENDER_COUNT")
+	prev, _ := os.ReadFile(path) //nolint:gosec // a test stand-in
+
+	_ = os.WriteFile(path, append(prev, 'x'), 0o600) //nolint:gosec // a test stand-in
+
+	return len(prev) < fails
 }
 
 func fakeAppend(env, text string) {
@@ -611,6 +635,48 @@ func TestNewestRunReadsTheHighestNumber(t *testing.T) {
 	got, err := chainTarget(t, 0, "", page).NewestRun(context.Background())
 	if err != nil || got != 12 {
 		t.Fatalf("newest %d, err %v, want 12", got, err)
+	}
+}
+
+func failRenders(t *testing.T, n int) {
+	t.Helper()
+	t.Setenv("FAKE_RENDER_COUNT", filepath.Join(t.TempDir(), "renders"))
+	t.Setenv("FAKE_RENDER_FAILS", strconv.Itoa(n))
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestNewestRunReadRetriesThenSubmitSendsOnce(t *testing.T) {
+	tgt := chainTarget(t, 0, "", "- "+realmRunLine(t))
+	failRenders(t, 1)
+
+	waits := []time.Duration{time.Millisecond, time.Millisecond}
+
+	newest, err := tgt.NewestRunRetrying(context.Background(), waits)
+	if err != nil || newest != 1 {
+		t.Fatalf("newest %d, err %v, want 1", newest, err)
+	}
+
+	_, err = tgt.SendRetrying(context.Background(), chain.Call{Func: "F"}, "p", waits, nil)
+	if err != nil || broadcasts(t) != 1 {
+		t.Fatalf("err %v, %d broadcasts, want one", err, broadcasts(t))
+	}
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestNewestRunReadThatAlwaysFailsSendsNothing(t *testing.T) {
+	tgt := chainTarget(t, 0, "", "- "+realmRunLine(t))
+	failRenders(t, 100)
+
+	newest, err := tgt.NewestRunRetrying(
+		context.Background(), []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond})
+	if err == nil || newest != 0 {
+		t.Fatalf("newest %d, err %v, want an error", newest, err)
+	}
+
+	//nolint:gosec // the test's own temp file
+	data, _ := os.ReadFile(os.Getenv("FAKE_RENDER_COUNT"))
+	if len(data) != 4 || broadcasts(t) != 0 {
+		t.Fatalf("%d reads, %d broadcasts, want 4 and 0", len(data), broadcasts(t))
 	}
 }
 

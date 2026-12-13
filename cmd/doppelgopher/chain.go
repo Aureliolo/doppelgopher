@@ -136,7 +136,7 @@ func submitCmd(args []string, stdout, stderr io.Writer) int {
 
 	before := 0
 	c.mark = func(ctx context.Context) error {
-		newest, err := c.target.NewestRun(ctx)
+		newest, err := c.target.NewestRunRetrying(ctx, retryWaits)
 		if err != nil {
 			return fmt.Errorf("newest run: %w", err)
 		}
