@@ -393,29 +393,40 @@ func TestSendDoesNotRetryRefusedTransactions(t *testing.T) {
 }
 
 //nolint:paralleltest // t.Setenv in the helper
-func TestSendRetriesAStaleSequence(t *testing.T) {
+func TestSendNeverSignsAgainAfterAStaleSequence(t *testing.T) {
 	stale := "std.UnauthorizedError: signature verification failed; verify correct account"
-	tgt := chainTarget(t, 2, stale, "")
+	tgt := chainTarget(t, 99, stale, "")
 
 	var log strings.Builder
 
 	tgt.Log = &log
 
+	asked := 0
+	stored := func(context.Context) (bool, error) {
+		asked++
+
+		return asked == 2, nil
+	}
+
 	hash, err := tgt.SendRetrying(
-		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, nil)
-	if err != nil || hash != fakeHash || broadcasts(t) != 3 || log.Len() == 0 {
-		t.Fatalf("hash %q, err %v, broadcasts %d, log %q", hash, err, broadcasts(t), log.String())
+		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, stored)
+	if err != nil || hash != "" || broadcasts(t) != 1 || asked != 2 {
+		t.Fatalf("hash %q, err %v, broadcasts %d, asked %d", hash, err, broadcasts(t), asked)
+	}
+
+	if !strings.Contains(log.String(), "signature verification failed") {
+		t.Fatalf("log %q does not say why", log.String())
 	}
 }
 
 //nolint:paralleltest // t.Setenv in the helper
-func TestSendGivesUpOnAStaleSequenceAfterFourTries(t *testing.T) {
-	tgt := chainTarget(t, 99, "unauthorized: signature verification failed", "")
+func TestSendDoesNotRepeatAStaleSequenceWithoutStored(t *testing.T) {
+	tgt := chainTarget(t, 99, "signature verification failed", "")
 
 	_, err := tgt.SendRetrying(
-		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, nil)
-	if err == nil || broadcasts(t) != 4 {
-		t.Fatalf("err %v, broadcasts %d, want an error after 4", err, broadcasts(t))
+		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick}, nil)
+	if err == nil || broadcasts(t) != 1 {
+		t.Fatalf("err %v, broadcasts %d, want an error after 1", err, broadcasts(t))
 	}
 }
 

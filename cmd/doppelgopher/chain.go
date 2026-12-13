@@ -35,7 +35,7 @@ type chainFlags struct {
 }
 
 // retryWaits are the pauses before the repeats of a call that failed on a transient RPC error.
-var retryWaits = []time.Duration{10 * time.Second, 20 * time.Second, 40 * time.Second}
+var retryWaits = []time.Duration{20 * time.Second, 60 * time.Second, 60 * time.Second}
 
 func newChainFlags(name string, stderr io.Writer) (*flag.FlagSet, *chainFlags) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)

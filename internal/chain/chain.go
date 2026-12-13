@@ -175,7 +175,8 @@ var (
 	priceText = regexp.MustCompile(`^(\d+)([a-z][a-z0-9]*)$`)
 	transient = regexp.MustCompile(
 		`(?i)connection refused|connection reset|\b50[234]\b|bad gateway|service unavailable|` +
-			`timeout|timed out|deadline exceeded|signature verification failed|unauthorized`)
+			`timeout|timed out|deadline exceeded|signature verification failed`)
+	stale = regexp.MustCompile(`(?i)signature verification failed`)
 )
 
 const feeMargin = 2
@@ -241,7 +242,9 @@ func (t *Target) Stored(ctx context.Context, r *report.Report) (bool, error) {
 
 // SendRetrying is Send, repeated after each wait in waits when the failure is a transient RPC
 // error. stored, when not nil, is asked before every repeat, since the broadcast may have landed
-// despite the error. When it says yes the call is not sent again and the hash is empty.
+// despite the error. When it says yes the call is not sent again and the hash is empty. After a
+// stale-sequence error an earlier broadcast is probably still pending, so the call is never signed
+// again: only stored is asked, and without it the call is not repeated.
 func (t *Target) SendRetrying(
 	ctx context.Context, c Call, password string, waits []time.Duration,
 	stored func(context.Context) (bool, error),
@@ -249,18 +252,17 @@ func (t *Target) SendRetrying(
 	hash, err := t.Send(ctx, c, password)
 
 	for _, wait := range waits {
-		if err == nil || !transient.MatchString(err.Error()) {
+		if !retryable(err, stored != nil) {
 			break
 		}
 
-		if t.Log != nil {
-			_, _ = fmt.Fprintf(t.Log, "retrying in %s after: %s\n", wait, firstLine(err.Error()))
-		}
+		wasStale := stale.MatchString(err.Error())
 
-		select {
-		case <-ctx.Done():
-			return "", fmt.Errorf("retry wait: %w", ctx.Err())
-		case <-time.After(wait):
+		t.logRetry(wait, err)
+
+		werr := sleepCtx(ctx, wait)
+		if werr != nil {
+			return "", werr
 		}
 
 		if stored != nil {
@@ -276,16 +278,48 @@ func (t *Target) SendRetrying(
 			}
 		}
 
+		if wasStale {
+			continue
+		}
+
 		hash, err = t.Send(ctx, c, password)
 	}
 
 	return hash, err
 }
 
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
+func retryable(err error, canAsk bool) bool {
+	if err == nil || !transient.MatchString(err.Error()) {
+		return false
+	}
 
-	return line
+	return canAsk || !stale.MatchString(err.Error())
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("retry wait: %w", ctx.Err())
+	case <-time.After(d):
+		return nil
+	}
+}
+
+func (t *Target) logRetry(wait time.Duration, err error) {
+	if t.Log != nil {
+		_, _ = fmt.Fprintf(t.Log, "retrying in %s after: %s\n", wait, why(err.Error()))
+	}
+}
+
+// why is the line of a gnokey error that matched the transient pattern.
+func why(s string) string {
+	for line := range strings.SplitSeq(s, "\n") {
+		if transient.MatchString(line) {
+			return line
+		}
+	}
+
+	return s
 }
 
 func (t *Target) minimumFee(ctx context.Context) (string, error) {
