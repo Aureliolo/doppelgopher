@@ -22,6 +22,8 @@ gnokey maketx call -pkgpath gno.land/r/<address>/doppelgopher -func SetOfficial 
 doppelgopher catalogue -realm gno.land/r/<address>/doppelgopher -remote https://rpc.onyx.testnets.gno.land:443 -chainid onyx-1 -key <key name>
 ```
 
+The `addpkg` at `-gas-wanted 200000000` was accepted on Onyx and used 150,785,611 gas.
+
 `SetOfficial` names the one official runner, once, and only the deployer may call it. Then `catalogue` fills the bucket titles. For the nightly submit job, set the secrets `GNO_KEY_ARMOR` and `GNO_KEY_PASSWORD` and the variable `GNO_REALM` (the package path above).
 
 ## Sending the reports to the chain

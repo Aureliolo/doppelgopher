@@ -67,7 +67,7 @@ Both take `-cases`, `-seed`, `-workers` (default 4) and `-out`. Without `-out`, 
 Edit one of two files and add one entry with the bucket id and a title.
 
 - `internal/lang/data/intended.json`: `{"id": "...", "title": "...", "link": "..."}`, with a link to Gno's compatibility documentation.
-- `internal/lang/data/known.json`: `{"id": "...", "title": "...", "issue": 1234}`, with the number of the issue in gnolang/gno.
+- `internal/lang/data/known.json`: `{"id": "...", "title": "...", "issue": 1234, "found": true}`, with the number of the issue in gnolang/gno. `found` is optional. Set it to `true` when the issue was filed from Doppelgopher's own findings, and the scoreboard then shows `found by Doppelgopher`.
 
 The lists are embedded in the binary, so rebuild after a change. Both `lang` and `persist` read them. A `persist` bucket also needs a line in `titles` in `internal/persist/classify.go`.
 
