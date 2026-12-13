@@ -123,6 +123,12 @@ func SetBucket(cur realm, id, title, verdict string, issue int, found bool, prog
 	if ref != "" && !validToken(ref, maxRef) {
 		panic("ref must be a release name")
 	}
+	if program == "" && left == "" && right == "" {
+		if old := catalogue.Get(id); old != nil {
+			prev := old.(*BucketInfo)
+			program, left, right, ref = prev.Program, prev.Left, prev.Right, prev.Ref
+		}
+	}
 	catalogue.Set(id, &BucketInfo{Title: title, Verdict: verdict, Issue: issue, Found: found, Program: program, Left: left, Right: right, Ref: ref})
 }
 

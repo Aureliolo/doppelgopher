@@ -62,7 +62,7 @@ func TestOverviewTableShowsWhereEachDifferenceAppears(cur realm, t *testing.T) {
 	hasLine(t, page, "| [map-order]("+baseURL+":bucket/map-order) | ● | ● |")
 	hasLine(t, page, "| [fresh-bug]("+baseURL+":bucket/fresh-bug) | - | ● |")
 	uassert.True(t, strings.Contains(page, "**lang** | [persist]("+baseURL+":overview/persist)"))
-	uassert.True(t, strings.Contains(page, "[5 differences on v1.8.1]("+baseURL+":differences)"))
+	uassert.True(t, strings.Contains(page, "[5 lang differences on v1.8.1]("+baseURL+":differences)"))
 	persist := Render("")
 	uassert.Equal(t, persist, Render("overview/persist"))
 	uassert.True(t, strings.Contains(persist, "[lang]("+baseURL+":overview/lang) | **persist**"))
@@ -121,7 +121,7 @@ func TestOverviewTableKeepsToTheRowBudgetAndLinksTheRest(cur realm, t *testing.T
 	seedMany(cur, 40)
 	page := Render("overview/lang")
 	uassert.Equal(t, overviewRows, strings.Count(page, "\n| [bucket-"))
-	uassert.True(t, strings.Contains(page, "[40 differences on master]("+baseURL+":differences)"))
+	uassert.True(t, strings.Contains(page, "[40 lang differences on master]("+baseURL+":differences)"))
 }
 
 func TestAboutExplainsTheBoard(cur realm, t *testing.T) {
@@ -930,15 +930,35 @@ func TestChartLabelsNeverCollideAtAnyCount(cur realm, t *testing.T) {
 	}
 }
 
-func TestOverviewLinkCountsTheNewestReleaseAcrossBothChecks(cur realm, t *testing.T) {
+func TestOverviewLinkCountsOnlyTheTabsCheck(cur realm, t *testing.T) {
 	reset()
 	official = alice
 	testing.SetRealm(testing.NewUserRealm(alice))
-	Submit(cross(cur), "lang", "v1.0.0", commit, "go1", 1, 10, "a:1")
 	Submit(cross(cur), "lang", "v1.1.0", commit, "go1", 1, 10, "b:1")
 	Submit(cross(cur), "persist", "v1.1.0", commit, "", 1, 10, "p:1;q:1;r:1")
-	page := Render("overview/lang")
-	uassert.True(t, strings.Contains(page, "[4 differences on v1.1.0]("+baseURL+":differences)"), page)
+	lang := Render("overview/lang")
+	uassert.True(t, strings.Contains(lang, "[1 lang difference on v1.1.0]("+baseURL+":differences)"), lang)
+	persist := Render("overview/persist")
+	uassert.True(t, strings.Contains(persist, "[3 persist differences on v1.1.0]("+baseURL+":differences)"), persist)
+}
+
+func TestSetBucketKeepsTheExampleWhenTheNewCallBringsNone(cur realm, t *testing.T) {
+	reset()
+	deployer = carol
+	testing.SetRealm(testing.NewUserRealm(carol))
+	SetBucket(cross(cur), "keep", "Old title", "new", 0, false, "prog", "L", "R", "v1.0.0")
+	SetBucket(cross(cur), "keep", "New title", "known", 5, false, "", "", "", "")
+	b := catalogue.Get("keep").(*BucketInfo)
+	uassert.Equal(t, "New title", b.Title)
+	uassert.Equal(t, "known", b.Verdict)
+	uassert.Equal(t, "prog", b.Program)
+	uassert.Equal(t, "L", b.Left)
+	uassert.Equal(t, "R", b.Right)
+	uassert.Equal(t, "v1.0.0", b.Ref)
+	SetBucket(cross(cur), "keep", "New title", "known", 5, false, "p2", "L2", "R2", "v1.1.0")
+	b = catalogue.Get("keep").(*BucketInfo)
+	uassert.Equal(t, "p2", b.Program)
+	uassert.Equal(t, "v1.1.0", b.Ref)
 }
 
 func TestOverviewLinkIsAbsentWhenTheNewestRefHasNoRuns(cur realm, t *testing.T) {

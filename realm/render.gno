@@ -431,8 +431,8 @@ func renderOverview(mode string) string {
 	if total > 0 {
 		out += "\n"
 		newest := refs[len(refs)-1]
-		if n := len(bucketLines(newest)); n > 0 {
-			out += "[" + plural(n, "difference") + " on " + newest + "](" + baseURL + ":differences). "
+		if n := len(bucketLines(newest, mode)); n > 0 {
+			out += "[" + plural(n, mode+" difference") + " on " + newest + "](" + baseURL + ":differences). "
 		}
 		out += "● appears, - absent, ? not run.\n"
 	}
@@ -477,7 +477,7 @@ func renderDifferences(page int) string {
 	newest := ""
 	if len(refs) > 0 {
 		newest = refs[len(refs)-1]
-		lines = bucketLines(newest)
+		lines = bucketLines(newest, "")
 	}
 	pages := pageCount(len(lines), differencesPerPage)
 	if page > pages {
@@ -505,9 +505,13 @@ func renderDifferences(page int) string {
 }
 
 // bucketLines is one line per bucket of the official runs of a release, with its check named.
-func bucketLines(ref string) []string {
+// A non-empty only limits it to that check.
+func bucketLines(ref, only string) []string {
 	var out []string
 	for _, mode := range modes {
+		if only != "" && mode != only {
+			continue
+		}
 		run := officialRun(mode, ref)
 		if run == nil {
 			continue
@@ -537,7 +541,7 @@ func renderRelease(ref string, page int) string {
 			facts = append(facts, f)
 		}
 	}
-	lines := bucketLines(ref)
+	lines := bucketLines(ref, "")
 	pages := pageCount(len(lines), releaseBucketsPerPage)
 	if page > pages {
 		return notFound()
