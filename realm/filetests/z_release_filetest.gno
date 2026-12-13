@@ -22,6 +22,6 @@ func main(cur realm) {
 // Output:
 // [Overview](/r/doppelgopher/doppelgopher) | [Releases](/r/doppelgopher/doppelgopher:releases) | [Differences](/r/doppelgopher/doppelgopher:differences) | [About](/r/doppelgopher/doppelgopher:about)
 //
-// **Gno release v1.8.1**
+// ## Gno release v1.8.1
 //
 // No official run for this release.

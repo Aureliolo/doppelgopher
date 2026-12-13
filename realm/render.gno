@@ -124,25 +124,6 @@ func officialRun(mode, ref string) *Run {
 	return nil
 }
 
-// tally counts a run's buckets by catalogue verdict. A bucket missing from the
-// catalogue is uncatalogued.
-func tally(run *Run) (n map[string]int) {
-	n = map[string]int{}
-	run.Buckets.Iterate("", "", func(id string, _ any) bool {
-		if info := catalogueEntry(id); info != nil {
-			if info.Found {
-				n["found"]++
-			} else {
-				n[info.Verdict]++
-			}
-		} else {
-			n["uncatalogued"]++
-		}
-		return false
-	})
-	return n
-}
-
 func catalogueEntry(id string) *BucketInfo {
 	if v := catalogue.Get(id); v != nil {
 		return v.(*BucketInfo)
@@ -153,7 +134,7 @@ func catalogueEntry(id string) *BucketInfo {
 const (
 	repoURL   = "https://github.com/Aureliolo/doppelgopher"
 	commitURL = "https://github.com/gnolang/gno/commit/"
-	wrapAt    = 72
+	wrapAt    = 67
 )
 
 // verdictLabel is how a catalogue verdict reads on a page.
@@ -164,7 +145,32 @@ func verdictLabel(info *BucketInfo) string {
 	case info.Found:
 		return "found by Doppelgopher"
 	}
+	if info.Verdict == VerdictNew {
+		return "unreported"
+	}
 	return info.Verdict
+}
+
+const listTitleMax = 28
+
+// listTitle is the one-line summary of a bucket for lists: its title cut at a word, or its id when it has none.
+// Characters that would break a link or a table cell are dropped.
+func listTitle(id string, info *BucketInfo) string {
+	if info == nil || info.Title == "" {
+		return id
+	}
+	t := []rune(strings.NewReplacer("[", " ", "]", " ", "|", " ", "`", " ").Replace(info.Title))
+	if len(t) <= listTitleMax {
+		return string(t)
+	}
+	cut := listTitleMax
+	for i := listTitleMax; i > listTitleMax/2; i-- {
+		if t[i] == ' ' {
+			cut = i
+			break
+		}
+	}
+	return strings.TrimSpace(string(t[:cut])) + "..."
 }
 
 func issueLink(issue int) string {
@@ -256,20 +262,20 @@ const (
 	runnerRunsPerPage     = 7
 	exampleRowsPerPage    = 7
 	programRowsPerPage    = 7
-	bucketReleasesPerPage = 7
+	bucketReleasesPerPage = 8
 	overviewRows          = 2
 	overviewColumns       = 5
 	diffContextRows       = 2
 )
 
-const verdictLegend = "new: on no list. found: issue filed from this tool. known: issue filed by others. intended: documented by Gno."
+const verdictLegend = "unreported: on no list. found: our issue. known: others' issue. intended: Gno documents it."
 
 const about = "A differential tester for the GnoVM. Source and method: [github.com/Aureliolo/doppelgopher](" + repoURL + ").\n\n" +
 	"- **lang** runs random programs under Go and Gno. Any difference in output, panic or exit counts.\n" +
-	"- **persist** runs random realms as one transaction, as many and as one crossing call. Any difference counts.\n\n"
+	"- **persist** runs random realms three ways: as one transaction, as one transaction per operation, and as one crossing call, which is one call into another realm. Any difference counts.\n\n"
 
-const glossary = "A **bucket** groups differing cases by one cause. It is **new** (on no list), **found** (issue filed from this tool), " +
-	"**known** (issue filed by others), **intended** (documented by Gno) or **uncatalogued**. Only the official runner's runs count"
+const glossary = "A **difference** (the tool calls it a bucket) groups differing cases by one cause. It is **unreported** (on no list), **found** (we filed the issue), " +
+	"**known** (others filed it) or **intended** (Gno documents it). Only the official runner's runs count"
 
 func renderAbout() string {
 	var b strings.Builder
@@ -303,7 +309,7 @@ func overviewTabs(mode string) string {
 			parts[i] = "[" + m + "](" + baseURL + ":overview/" + m + ")"
 		}
 	}
-	return strings.Join(parts, " | ")
+	return strings.Join(parts, " | ") + ". lang: same code in Go and Gno. persist: one transaction against many."
 }
 
 // checkWords names what a check compares, for the headline.
@@ -324,20 +330,17 @@ func newestRelease(refs []string) string {
 	return ""
 }
 
-// headline answers whether master (the newest ref) and the newest release show the same differences.
+// headline asks whether master (the newest ref) and the newest release show the same differences, and answers.
 func headline(mode string, refs []string) string {
-	subject := "Realm code"
-	if mode == ModeLang {
-		subject = "Go code"
-	}
+	subject, between := checkWords(mode)
 	newest, release := refs[len(refs)-1], newestRelease(refs)
 	run := officialRun(mode, newest)
 	if run == nil {
-		return "No official " + mode + " run on " + newest + " yet."
+		return "**Doppelgopher.** No official " + mode + " run on " + newest + " yet."
 	}
 	other := officialRun(mode, release)
 	if release == "" || release == newest || other == nil {
-		return subject + " shows " + plural(run.Buckets.Size(), "difference") + " on " + newest + "."
+		return "**Doppelgopher.** " + subject + " shows " + plural(run.Buckets.Size(), "difference") + " on " + newest + "."
 	}
 	both := 0
 	run.Buckets.Iterate("", "", func(id string, _ any) bool {
@@ -347,17 +350,55 @@ func headline(mode string, refs []string) string {
 		return false
 	})
 	pair := newest + " and " + release
+	ask := "**Doppelgopher.** Do Gno " + pair + " show the same differences between " + between + "? "
 	switch {
 	case both != run.Buckets.Size() || both != other.Buckets.Size():
-		return "No. " + subject + " differs: " + newest + " shows " + plural(run.Buckets.Size(), "difference") + ", " +
+		return ask + "No. " + subject + " differs: " + newest + " shows " + plural(run.Buckets.Size(), "difference") + ", " +
 			release + " shows " + strconv.Itoa(other.Buckets.Size()) + ", and they share " + strconv.Itoa(both) + "."
 	case both == 0:
-		return "Yes. " + subject + " behaves the same on " + pair + ", with no differences."
+		return ask + "Yes. " + subject + " behaves the same on " + pair + ", with no differences."
 	}
-	return "Yes. " + subject + " behaves the same on " + pair + ": the same " + plural(both, "difference") + " on both."
+	return ask + "Yes. " + subject + " behaves the same on " + pair + ": the same " + plural(both, "difference") + " on both."
 }
 
-// overviewTable has one row per bucket seen in the last columns, newest columns first, and a mark where the bucket appears.
+// Cell states of the overview grid.
+const (
+	cellNotRun = iota
+	cellAbsent
+	cellPresent
+)
+
+func cellState(mode, ref, id string) int {
+	run := officialRun(mode, ref)
+	switch {
+	case run == nil:
+		return cellNotRun
+	case run.Buckets.Has(id):
+		return cellPresent
+	}
+	return cellAbsent
+}
+
+var cellText = [...]string{"not run", "no", "yes"}
+
+// changes is true when the bucket's state differs between two columns that ran.
+func changes(states []int) bool {
+	first := -1
+	for _, st := range states {
+		if st == cellNotRun {
+			continue
+		}
+		if first >= 0 && st != first {
+			return true
+		}
+		first = st
+	}
+	return false
+}
+
+// overviewTable has one row per bucket seen in the shown columns, columns oldest first. Rows whose state changes
+// between columns come first, then the rest, newest column first. At most overviewRows rows are shown.
+// total is how many buckets the columns hold.
 func overviewTable(mode string, cols []string) (table string, total int) {
 	var ids []string
 	seen := map[string]bool{}
@@ -375,28 +416,41 @@ func overviewTable(mode string, cols []string) (table string, total int) {
 	if len(ids) == 0 {
 		return "No differences found.\n", 0
 	}
+	rows := make([][]int, len(ids))
+	var moving, steady []int
+	for n, id := range ids {
+		for _, ref := range cols {
+			rows[n] = append(rows[n], cellState(mode, ref, id))
+		}
+		if changes(rows[n]) {
+			moving = append(moving, n)
+		} else {
+			steady = append(steady, n)
+		}
+	}
 	var b strings.Builder
-	b.WriteString("| Difference |")
+	b.WriteString("| Difference (seen on) |")
 	rule := "| --- |"
 	for _, ref := range cols {
 		b.WriteString(" " + ref + " |")
 		rule += " --- |"
 	}
 	b.WriteString("\n" + rule + "\n")
-	for n, id := range ids {
-		if n == overviewRows {
+	for shown, n := range append(moving, steady...) {
+		if shown == overviewRows {
 			break
 		}
-		b.WriteString("| [" + id + "](" + baseURL + ":bucket/" + id + ") |")
-		for _, ref := range cols {
-			mark := "?"
-			if run := officialRun(mode, ref); run != nil {
-				mark = "-"
-				if run.Buckets.Has(id) {
-					mark = "●"
-				}
+		b.WriteString("| [" + listTitle(ids[n], catalogueEntry(ids[n])) + "](" + baseURL + ":bucket/" + ids[n] + ") |")
+		prev := cellNotRun
+		for _, st := range rows[n] {
+			text := cellText[st]
+			if st != cellNotRun && prev != cellNotRun && st != prev {
+				text = "**" + text + "**"
 			}
-			b.WriteString(" " + mark + " |")
+			if st != cellNotRun {
+				prev = st
+			}
+			b.WriteString(" " + text + " |")
 		}
 		b.WriteString("\n")
 	}
@@ -432,9 +486,12 @@ func renderOverview(mode string) string {
 		out += "\n"
 		newest := refs[len(refs)-1]
 		if n := len(bucketLines(newest, mode)); n > 0 {
-			out += "[" + plural(n, mode+" difference") + " on " + newest + "](" + baseURL + ":differences). "
+			out += "[" + plural(n, mode+" difference") + " on " + newest + "](" + baseURL + ":differences)."
 		}
-		out += "● appears, - absent, ? not run.\n"
+		if total > overviewRows {
+			out += " Showing " + strconv.Itoa(overviewRows) + " of " + strconv.Itoa(total) + " seen on these releases, changes first."
+		}
+		out += "\n"
 	}
 	return out
 }
@@ -454,18 +511,43 @@ func renderReleases(page int) string {
 		start = 0
 	}
 	var b strings.Builder
-	b.WriteString(nav("releases") + "\n\n")
-	for _, ref := range refs[start:end] {
+	b.WriteString(nav("releases") + "\n\nCounts are differences. +n appeared and -n went away since the release before.\n\n")
+	for i := end - 1; i >= start; i-- {
 		var parts []string
 		for _, mode := range modes {
-			if run := officialRun(mode, ref); run != nil {
-				parts = append(parts, mode+" "+plural(run.Buckets.Size(), "bucket")+" ("+strconv.Itoa(tally(run)[VerdictNew])+" new)")
+			if run := officialRun(mode, refs[i]); run != nil {
+				part := mode + " " + plural(run.Buckets.Size(), "difference")
+				if prev := earlierRun(mode, refs[:i]); prev != nil {
+					part += " (+" + strconv.Itoa(missingFrom(run, prev)) + ", -" + strconv.Itoa(missingFrom(prev, run)) + ")"
+				}
+				parts = append(parts, part)
 			}
 		}
-		b.WriteString("- " + releaseLink(ref) + ": " + strings.Join(parts, ", ") + "\n")
+		b.WriteString("- " + releaseLink(refs[i]) + ": " + strings.Join(parts, ", ") + "\n")
 	}
 	b.WriteString("\n" + pager("releases", page, pages, "Newer", "Older"))
 	return b.String()
+}
+
+// earlierRun is the newest official run of a check among refs, or nil.
+func earlierRun(mode string, refs []string) *Run {
+	for i := len(refs) - 1; i >= 0; i-- {
+		if run := officialRun(mode, refs[i]); run != nil {
+			return run
+		}
+	}
+	return nil
+}
+
+// missingFrom counts the buckets of a that b lacks.
+func missingFrom(a, b *Run) (n int) {
+	a.Buckets.Iterate("", "", func(id string, _ any) bool {
+		if !b.Buckets.Has(id) {
+			n++
+		}
+		return false
+	})
+	return n
 }
 
 func renderDifferences(page int) string {
@@ -484,11 +566,11 @@ func renderDifferences(page int) string {
 		return notFound()
 	}
 	var b strings.Builder
-	b.WriteString(nav("differences") + "\n\n**Differences")
+	b.WriteString(nav("differences") + "\n\n## Differences")
 	if newest != "" {
 		b.WriteString(" on " + newest)
 	}
-	b.WriteString("**\n\n")
+	b.WriteString("\n\n")
 	if len(lines) == 0 {
 		b.WriteString("No differences found.\n")
 		return b.String()
@@ -518,7 +600,7 @@ func bucketLines(ref, only string) []string {
 		}
 		run.Buckets.Iterate("", "", func(id string, count any) bool {
 			info := catalogueEntry(id)
-			line := "- [" + id + "](" + baseURL + ":bucket/" + id + ") (" + mode + "): " + plural(count.(int), "case") + ", " + verdictLabel(info)
+			line := "- [" + listTitle(id, info) + "](" + baseURL + ":bucket/" + id + ") (" + mode + "): " + strconv.Itoa(count.(int)) + " of " + plural(run.Cases, "case") + ", " + verdictLabel(info)
 			if info != nil && info.Issue > 0 {
 				line += ", " + issueLink(info.Issue)
 			}
@@ -533,12 +615,11 @@ func renderRelease(ref string, page int) string {
 	var facts []string
 	for _, mode := range modes {
 		if run := officialRun(mode, ref); run != nil {
-			f := "- " + mode + ": run " + strconv.Itoa(run.ID) + " on " + when(run.Time) + ", commit " + commitLink(run.GnoCommit) +
-				", seed " + strconv.FormatInt(run.Seed, 10) + ", " + plural(run.Cases, "case")
+			f := mode + ": commit " + commitLink(run.GnoCommit) + ", " + plural(run.Cases, "case")
 			if run.GoVersion != "" {
 				f += ", " + run.GoVersion
 			}
-			facts = append(facts, f)
+			facts = append(facts, f+".")
 		}
 	}
 	lines := bucketLines(ref, "")
@@ -546,13 +627,17 @@ func renderRelease(ref string, page int) string {
 	if page > pages {
 		return notFound()
 	}
+	name := "Gno " + ref
+	if _, tagged := refRank(ref); tagged {
+		name = "Gno release " + ref
+	}
 	var b strings.Builder
-	b.WriteString(nav("release") + "\n\n**Gno release " + ref + "**\n\n")
+	b.WriteString(nav("release") + "\n\n## " + name + "\n\n")
 	if len(facts) == 0 {
 		b.WriteString("No official run for this release.\n")
 		return b.String()
 	}
-	b.WriteString(strings.Join(facts, "\n") + "\n\n")
+	b.WriteString(strings.Join(facts, " ") + "\n\n")
 	if len(lines) == 0 {
 		b.WriteString("No differences found.\n")
 		return b.String()
@@ -566,17 +651,28 @@ func renderRelease(ref string, page int) string {
 	return b.String()
 }
 
-// legend says what Left and Right mean for the check a bucket was seen in.
+// sides names the two results of an example for a check, as the code box and its label show them.
+func sides(mode string) (left, right string) {
+	switch mode {
+	case ModeLang:
+		return "Go", "Gno"
+	case ModePersist:
+		return "one tx", "per op"
+	}
+	return "left", "right"
+}
+
+// legend says what the two sides of an example are for the check a bucket was seen in.
 func legend(mode string) string {
 	switch mode {
 	case ModeLang:
-		return "Left is what Go printed. Right is what Gno printed. Lines starting with @ are the checked results."
+		return "Go is what Go printed. Gno is what Gno printed. Lines starting with @ are the checked results."
 	case ModePersist:
-		return "Both sides run the same operations on the same realm. Left is the run as one transaction or as one crossing call. " +
-			"Right is the run with one transaction per operation. " +
-			"When an operation fails as a transaction of its own there is nothing to compare, so Left says it was not run and Right holds the error."
+		return "Both sides run the same operations on the same realm. one tx is the run as one transaction or as one crossing call. " +
+			"per op is the run with one transaction per operation. " +
+			"When an operation fails as a transaction of its own there is nothing to compare, so one tx says it was not run and per op holds the error."
 	}
-	return "Left and Right are the two results being compared, Go and Gno for lang, one transaction and many for persist."
+	return "The two sides are the two results being compared, Go and Gno for lang, one transaction and many for persist."
 }
 
 // bucketMode is the check whose official runs contain the bucket, or "".
@@ -613,7 +709,7 @@ func bucketTabs(id string, info *BucketInfo, current string) string {
 
 func renderBucket(id, tab string, page int) string {
 	info := catalogueEntry(id)
-	labels, counts := bucketSeries(id)
+	labels, counts, cases := bucketSeries(id)
 	if info == nil && !anyPositive(counts) {
 		return notFound()
 	}
@@ -633,13 +729,20 @@ func renderBucket(id, tab string, page int) string {
 		}
 	case "chart":
 		if page == 1 {
-			if len(labels) > chartMax {
-				labels, counts = labels[len(labels)-chartMax:], counts[len(counts)-chartMax:]
+			var ranLabels []string
+			var ranCounts []int
+			for i, c := range cases {
+				if c >= 0 {
+					ranLabels, ranCounts = append(ranLabels, labels[i]), append(ranCounts, counts[i])
+				}
 			}
-			return head + chartImage(id, labels, counts) + "\n"
+			if len(ranLabels) > chartMax {
+				ranLabels, ranCounts = ranLabels[len(ranLabels)-chartMax:], ranCounts[len(ranCounts)-chartMax:]
+			}
+			return head + chartImage(id, ranLabels, ranCounts) + "\n"
 		}
 	case "releases":
-		return renderBucketReleases(id, head, labels, counts, page)
+		return renderBucketReleases(id, head, labels, counts, cases, page)
 	}
 	return notFound()
 }
@@ -655,8 +758,8 @@ func bucketSummary(id string, info *BucketInfo) string {
 	return out + "\n\n" + verdictLegend + "\n\n" + legend(bucketMode(id)) + "\n"
 }
 
-// codeRows wraps one line of an example into rows of a code box. mark is "  " for a line both sides share,
-// "L " or "R ". A continuation row shows ".." for its number, so a long line is never cut without a sign.
+// codeRows wraps one line of an example into rows of a code box. mark is markWidth blanks for a line both sides share,
+// the side's name. A continuation row shows ".." for its number, so a long line is never cut without a sign.
 func codeRows(mark string, num, width int, text string) []string {
 	parts := strings.Split(wrap(text), "\n")
 	for i, p := range parts {
@@ -669,6 +772,11 @@ func codeRows(mark string, num, width int, text string) []string {
 	return parts
 }
 
+// markWidth is the width of the side name column of an example, one blank after the name included.
+const markWidth = 7
+
+func mark(name string) string { return name + strings.Repeat(" ", markWidth-len(name)) }
+
 func splitLines(s string) []string { return strings.Split(s, "\n") }
 
 // numWidth is how many columns line numbers up to n take, at least two so ".." fits.
@@ -679,9 +787,9 @@ func numWidth(n int) int {
 	return 2
 }
 
-// diffRows lines Left and Right up by line number. A line that differs shows both sides, marked L and R.
+// diffRows lines the two sides up by line number. A line that differs shows both sides, marked with their names.
 // first is the row of the first difference and line its line number.
-func diffRows(left, right string) (rows []string, first, line int) {
+func diffRows(left, right string, names [2]string) (rows []string, first, line int) {
 	l, r := splitLines(left), splitLines(right)
 	n := len(l)
 	if len(r) > n {
@@ -691,17 +799,17 @@ func diffRows(left, right string) (rows []string, first, line int) {
 	first, line = -1, 0
 	for i := 0; i < n; i++ {
 		if i < len(l) && i < len(r) && l[i] == r[i] {
-			rows = append(rows, codeRows("  ", i+1, width, l[i])...)
+			rows = append(rows, codeRows(mark(""), i+1, width, l[i])...)
 			continue
 		}
 		if first < 0 {
 			first, line = len(rows), i+1
 		}
 		if i < len(l) {
-			rows = append(rows, codeRows("L ", i+1, width, l[i])...)
+			rows = append(rows, codeRows(mark(names[0]), i+1, width, l[i])...)
 		}
 		if i < len(r) {
-			rows = append(rows, codeRows("R ", i+1, width, r[i])...)
+			rows = append(rows, codeRows(mark(names[1]), i+1, width, r[i])...)
 		}
 	}
 	if first < 0 {
@@ -726,9 +834,11 @@ func paged(view string, head string, rows []string, per, page int) string {
 	return strings.TrimSuffix(head, "\n") + "\n\n" + codeBlock(strings.Join(rows[(page-1)*per:end], "\n"))
 }
 
-// renderExample opens at the first line where Left and Right differ, with a little context before it.
+// renderExample opens at the first line where the two sides differ, with a little context before it.
 func renderExample(id string, info *BucketInfo, head string, page int) string {
-	rows, first, line := diffRows(info.Left, info.Right)
+	mode := bucketMode(id)
+	l, r := sides(mode)
+	rows, first, line := diffRows(info.Left, info.Right, [2]string{l, r})
 	start := first - diffContextRows
 	if start < 0 {
 		start = 0
@@ -736,11 +846,14 @@ func renderExample(id string, info *BucketInfo, head string, page int) string {
 	label := "**Example**"
 	if info.Ref != "" {
 		label += " from " + releaseLink(info.Ref)
+		if run := officialRun(mode, info.Ref); run != nil && !run.Buckets.Has(id) {
+			label += " (the latest run there no longer shows it)"
+		}
 	}
 	if page == 1 && line == 0 {
-		label += ": Left and Right are the same."
+		label += ": " + l + " and " + r + " are the same."
 	} else if page == 1 {
-		label += ": Left and Right first differ at line " + strconv.Itoa(line) + ". L is Left, R is Right."
+		label += ": " + l + " and " + r + " first differ at line " + strconv.Itoa(line) + "."
 	} else {
 		label += ", continued."
 	}
@@ -756,7 +869,7 @@ func renderProgram(id string, info *BucketInfo, head string, page int) string {
 	return paged("bucket/"+id+"/program", head+"**Program**", rows, programRowsPerPage, page)
 }
 
-func renderBucketReleases(id, head string, labels []string, counts []int, page int) string {
+func renderBucketReleases(id, head string, labels []string, counts, cases []int, page int) string {
 	pages := pageCount(len(labels), bucketReleasesPerPage)
 	if page > pages {
 		return notFound()
@@ -768,8 +881,15 @@ func renderBucketReleases(id, head string, labels []string, counts []int, page i
 	}
 	var b strings.Builder
 	b.WriteString(head)
-	for i := start; i < end; i++ {
-		b.WriteString("- [" + labels[i] + "](" + baseURL + ":release/" + labels[i] + "): " + plural(counts[i], "case") + "\n")
+	for i := end - 1; i >= start; i-- {
+		state := strconv.Itoa(counts[i]) + " of " + plural(cases[i], "case")
+		switch {
+		case cases[i] < 0:
+			state = "not run"
+		case counts[i] == 0:
+			state = "absent"
+		}
+		b.WriteString("- [" + labels[i] + "](" + baseURL + ":release/" + labels[i] + "): " + state + "\n")
 	}
 	return b.String() + "\n" + pager("bucket/"+id+"/releases", page, pages, "Newer", "Older")
 }
@@ -794,12 +914,13 @@ func wrap(s string) string {
 }
 
 // bucketSeries reads official runs only, oldest release first and master last,
-// for every release that has an official run. The caller cuts it to the chart window.
-func bucketSeries(id string) (labels []string, counts []int) {
+// for every release that has an official run. cases is how many cases the bucket's check ran there, -1 when it did not run.
+func bucketSeries(id string) (labels []string, counts, cases []int) {
+	mode := bucketMode(id)
 	for _, ref := range orderedRefs() {
-		seen, total := false, 0
-		for _, mode := range modes {
-			run := officialRun(mode, ref)
+		seen, total, ran := false, 0, -1
+		for _, m := range modes {
+			run := officialRun(m, ref)
 			if run == nil {
 				continue
 			}
@@ -807,13 +928,20 @@ func bucketSeries(id string) (labels []string, counts []int) {
 			if c := run.Buckets.Get(id); c != nil {
 				total += c.(int)
 			}
+			if mode == "" || m == mode {
+				if ran < 0 {
+					ran = 0
+				}
+				ran += run.Cases
+			}
 		}
 		if seen {
 			labels = append(labels, ref)
 			counts = append(counts, total)
+			cases = append(cases, ran)
 		}
 	}
-	return labels, counts
+	return labels, counts, cases
 }
 
 func anyPositive(counts []int) bool {
@@ -827,7 +955,7 @@ func anyPositive(counts []int) bool {
 
 func renderRunner(addr address, page int) string {
 	var b strings.Builder
-	b.WriteString(nav("runner") + "\n\n**Runner** `" + addr.String() + "`")
+	b.WriteString(nav("runner") + "\n\n## Runner `" + addr.String() + "`")
 	if addr == official {
 		b.WriteString(" is the official runner.")
 	}
@@ -843,9 +971,13 @@ func renderRunner(addr address, page int) string {
 	var lines []string
 	v.(*avl.Tree).ReverseIterateByOffset(0, pageLimit, func(_ string, r any) bool {
 		run := r.(*Run)
-		lines = append(lines, "- Run "+strconv.Itoa(run.ID)+", "+when(run.Time)+", "+run.Mode+" on "+run.GnoRef+
+		ref := run.GnoRef
+		if addr == official {
+			ref = releaseLink(ref)
+		}
+		lines = append(lines, "- Run "+strconv.Itoa(run.ID)+", "+when(run.Time)+", "+run.Mode+" on "+ref+
 			", commit "+commitLink(run.GnoCommit)+
-			", "+plural(run.Cases, "case")+", "+plural(run.Buckets.Size(), "bucket"))
+			", "+plural(run.Cases, "case")+", "+plural(run.Buckets.Size(), "difference"))
 		return false
 	})
 	pages := pageCount(len(lines), runnerRunsPerPage)
