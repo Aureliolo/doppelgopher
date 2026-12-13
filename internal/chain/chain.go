@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,7 +19,14 @@ import (
 	"github.com/Aureliolo/doppelgopher/internal/report"
 )
 
-var errNoHash = errors.New("gnokey printed no transaction hash")
+var (
+	errNoHash    = errors.New("gnokey printed no transaction hash")
+	errNoTx      = errors.New("gnokey printed no transaction")
+	errNoAccount = errors.New("no account in the chain's answer")
+)
+
+// unsignedLine is the one compact JSON line gnokey maketx prints without -broadcast.
+var unsignedLine = regexp.MustCompile(`(?m)^\{.*\}$`)
 
 var hashLine = regexp.MustCompile(`(?m)^TX HASH:\s+(\S+)\s*$`)
 
@@ -117,26 +125,14 @@ func setBucket(id, title, verdict string, issue int, ex report.Example) Call {
 	}}
 }
 
-// Argv is the gnokey command line for c. The key password is read from stdin.
+// Argv is the one-shot gnokey command line for c, which signs and broadcasts together. It is
+// for showing only: sending goes through sign and broadcast, so a retry sends the same bytes.
 func (t *Target) Argv(c Call) []string {
-	argv := []string{
-		t.Gnokey, "maketx", "call",
-		"-pkgpath", t.Realm, "-func", c.Func,
-	}
-	for _, a := range c.Args {
-		argv = append(argv, "-args", a)
-	}
-
+	argv := t.callArgv(c)
 	argv = append(argv,
-		"-gas-fee", t.GasFee, "-gas-wanted", strconv.FormatInt(t.GasWanted, 10),
-		"-broadcast", "-chainid", t.ChainID, "-remote", t.Remote,
-		"-insecure-password-stdin",
-	)
-	if t.Home != "" {
-		argv = append(argv, "-home", t.Home)
-	}
+		"-broadcast", "-chainid", t.ChainID, "-remote", t.Remote, "-insecure-password-stdin")
 
-	return append(argv, t.Key)
+	return t.withKey(argv)
 }
 
 // Shell quotes argv as one POSIX shell command.
@@ -147,21 +143,6 @@ func Shell(argv []string) string {
 	}
 
 	return strings.Join(words, " ")
-}
-
-// Send runs c through gnokey, giving it password on stdin, and returns the transaction hash.
-func (t *Target) Send(ctx context.Context, c Call, password string) (string, error) {
-	out, err := run(ctx, password+"\n", t.Argv(c)...)
-	if err != nil {
-		return "", err
-	}
-
-	m := hashLine.FindSubmatch(out)
-	if m == nil {
-		return "", fmt.Errorf("%w:\n%s", errNoHash, out)
-	}
-
-	return string(m[1]), nil
 }
 
 var (
@@ -177,11 +158,17 @@ var (
 		`(?i)connection refused|connection reset|\b50[234]\b|bad gateway|service unavailable|` +
 			`timeout|timed out|deadline exceeded|signature verification failed`)
 	stale = regexp.MustCompile(`(?i)signature verification failed`)
-	// notBroadcast marks failures before the transaction reached the mempool.
-	notBroadcast = regexp.MustCompile(`(?i)query account|simulate tx|check transaction failed`)
+	// checkRejected marks a broadcast the chain refused in CheckTx, so it never reached the mempool.
+	checkRejected = regexp.MustCompile(`(?i)check transaction failed|(?:^|\n|: )transaction failed`)
+	// alreadyKnown is the mempool's answer to a transaction it holds or has had.
+	alreadyKnown = regexp.MustCompile(
+		`(?i)already exists in cache|already in cache|duplicate transaction|duplicate tx`)
 )
 
-const feeMargin = 2
+const (
+	feeMargin  = 2
+	txFileMode = 0o600
+)
 
 // ResolveFee sets GasFee to twice the chain's minimum for GasWanted, rounded up, unless it is
 // already set. When the price cannot be read it uses fallback.
@@ -214,24 +201,13 @@ func run(ctx context.Context, stdin string, argv ...string) ([]byte, error) {
 // Stored says whether the realm already lists a run of this key's address like r. A run of the
 // same seed on the same commit is the same report, so it counts.
 func (t *Target) Stored(ctx context.Context, r *report.Report) (bool, error) {
-	args := []string{t.Gnokey, "list"}
-	if t.Home != "" {
-		args = append(args, "-home", t.Home)
-	}
-
-	list, err := run(ctx, "", args...)
+	addr, err := t.address(ctx)
 	if err != nil {
 		return false, err
 	}
 
-	m := regexp.MustCompile(`(?m)^\d+\.\s+` + regexp.QuoteMeta(t.Key) + `\s+\(.*?\)\s+-\s+addr:\s+(g1\w+)`).
-		FindSubmatch(list)
-	if m == nil {
-		return false, fmt.Errorf("%w: %s", errNoAddress, t.Key)
-	}
-
 	page, err := run(ctx, "", t.Gnokey, "query", "vm/qrender", "-remote", t.Remote,
-		"-data", t.Realm+":runner/"+string(m[1]))
+		"-data", t.Realm+":runner/"+addr)
 	if err != nil {
 		return false, err
 	}
@@ -242,23 +218,30 @@ func (t *Target) Stored(ctx context.Context, r *report.Report) (bool, error) {
 	return strings.Contains(string(page), row), nil
 }
 
-// SendRetrying is Send, repeated after each wait in waits when the failure is a transient RPC
-// error. stored, when not nil, is asked before every repeat, since the broadcast may have landed
-// despite the error. When it says yes the call is not sent again and the hash is empty. A stale
-// sequence after an attempt that may have been broadcast means that attempt is probably pending,
-// so from then on the call is never signed again: only stored is asked, and without it the call
-// is not repeated. A stale sequence of an attempt rejected before the mempool is safe to sign again.
+// SendRetrying signs c once and broadcasts that signed transaction, again after each wait in
+// waits when the failure is a transient RPC error. The same bytes go out on every repeat, so a
+// repeat cannot store the call twice, and a mempool answer that the transaction is already known
+// counts as sent. stored, when not nil, is asked before every repeat, since the broadcast may have
+// landed despite the error. When it says yes the call is not sent again and the hash is empty.
+// The call is signed again only after the chain refused the first broadcast in CheckTx for a stale
+// sequence, once, since such a transaction can never land. A stale sequence after a broadcast that
+// may have reached the mempool means it is probably pending, so from then on only stored is asked.
 func (t *Target) SendRetrying(
 	ctx context.Context, c Call, password string, waits []time.Duration,
 	stored func(context.Context) (bool, error),
 ) (string, error) {
-	var seen sendHistory
+	dir, err := os.MkdirTemp("", "doppelgopher-tx-")
+	if err != nil {
+		return "", fmt.Errorf("tx dir: %w", err)
+	}
 
-	hash, err := t.Send(ctx, c, password)
-	seen.note(err)
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	s := &sending{t: t, ctx: ctx, call: c, password: password, dir: dir}
+	hash, err := s.attempt()
 
 	for _, wait := range waits {
-		if !retryable(err, stored != nil, seen.noSign) {
+		if landed(err, stored != nil) || !retryable(err, stored, s.seen.noSign) {
 			break
 		}
 
@@ -269,51 +252,119 @@ func (t *Target) SendRetrying(
 			return "", werr
 		}
 
-		if stored != nil {
-			done, qerr := stored(ctx)
-			if qerr != nil {
-				err = qerr
+		done, qerr := askStored(ctx, stored)
+		if qerr != nil {
+			err = qerr
 
-				continue
-			}
-
-			if done {
-				return "", nil
-			}
-		}
-
-		if seen.noSign {
 			continue
 		}
 
-		hash, err = t.Send(ctx, c, password)
-		seen.note(err)
+		if done {
+			return "", nil
+		}
+
+		if !s.seen.noSign {
+			hash, err = s.attempt()
+		}
+	}
+
+	if landed(err, stored != nil) {
+		return "", nil
 	}
 
 	return hash, err
 }
 
-// sendHistory is what the attempts of one call so far allow: whether any may have been
-// broadcast, and whether the call must not be signed again.
-type sendHistory struct {
-	maybeSent, noSign bool
+// askStored is stored(ctx), or "not yet" when there is no stored.
+func askStored(ctx context.Context, stored func(context.Context) (bool, error)) (bool, error) {
+	if stored == nil {
+		return false, nil
+	}
+
+	return stored(ctx)
 }
 
-func (h *sendHistory) note(err error) {
+// landed says the mempool already knows the transaction. A cache hit also covers a transaction
+// still pending that may yet fail, so when stored can be asked only its answer counts.
+func landed(err error, canAsk bool) bool {
+	return !canAsk && err != nil && alreadyKnown.MatchString(err.Error())
+}
+
+// sending is one call on its way: signed once into path, then broadcast as often as it takes.
+type sending struct {
+	t        *Target
+	ctx      context.Context //nolint:containedctx // lives for one SendRetrying call
+	call     Call
+	password string
+	dir      string
+	path     string
+	seen     sendHistory
+}
+
+func (s *sending) attempt() (string, error) {
+	if s.seen.resign {
+		s.path, s.seen.resign = "", false
+	}
+
+	if s.path == "" {
+		var err error
+
+		s.path, err = s.t.sign(s.ctx, s.call, s.password, s.dir)
+		if err != nil {
+			s.seen.note(err, false)
+
+			return "", err
+		}
+	}
+
+	hash, err := s.t.broadcast(s.ctx, s.path)
+	s.seen.note(err, true)
+
+	return hash, err
+}
+
+// sendHistory is what the attempts of one call so far allow: whether any may have been
+// broadcast, whether the call must not be signed again, and whether it should be now.
+type sendHistory struct {
+	maybeSent, noSign, resign, resigned bool
+}
+
+// note records the outcome of an attempt. reached says the attempt got as far as broadcasting.
+func (h *sendHistory) note(err error, reached bool) {
 	if err == nil {
 		return
 	}
 
-	rejected := notBroadcast.MatchString(err.Error())
-	if stale.MatchString(err.Error()) && (h.maybeSent || !rejected) {
+	text := err.Error()
+	if alreadyKnown.MatchString(text) {
 		h.noSign = true
+	}
+
+	rejected := !reached || checkRejected.MatchString(text)
+
+	switch {
+	case !stale.MatchString(text):
+	case h.maybeSent || !rejected || h.resigned:
+		h.noSign = true
+	default:
+		h.resign, h.resigned = true, true
 	}
 
 	h.maybeSent = h.maybeSent || !rejected
 }
 
-func retryable(err error, canAsk, noSign bool) bool {
-	if err == nil || !transient.MatchString(err.Error()) {
+func retryable(err error, stored func(context.Context) (bool, error), noSign bool) bool {
+	canAsk := stored != nil
+
+	if err == nil {
+		return false
+	}
+
+	if canAsk && alreadyKnown.MatchString(err.Error()) {
+		return true
+	}
+
+	if !transient.MatchString(err.Error()) {
 		return false
 	}
 
@@ -382,4 +433,145 @@ func (t *Target) minimumFee(ctx context.Context) (string, error) {
 	perTx := (amount*t.GasWanted + gas - 1) / gas
 
 	return strconv.FormatInt(perTx*feeMargin, 10) + pm[2], nil
+}
+
+// callArgv is the start of every maketx call line.
+func (t *Target) callArgv(c Call) []string {
+	argv := []string{
+		t.Gnokey, "maketx", "call",
+		"-pkgpath", t.Realm, "-func", c.Func,
+	}
+	for _, a := range c.Args {
+		argv = append(argv, "-args", a)
+	}
+
+	return append(argv, "-gas-fee", t.GasFee, "-gas-wanted", strconv.FormatInt(t.GasWanted, 10))
+}
+
+func (t *Target) withKey(argv []string) []string {
+	if t.Home != "" {
+		argv = append(argv, "-home", t.Home)
+	}
+
+	return append(argv, t.Key)
+}
+
+// sign writes c as a signed transaction file in dir and returns its path. The password goes to
+// gnokey sign on stdin. The unsigned transaction and the signing parameters hold no secret.
+func (t *Target) sign(ctx context.Context, c Call, password, dir string) (string, error) {
+	made, err := run(ctx, "", t.withKey(append(t.callArgv(c), "-broadcast=false"))...)
+	if err != nil {
+		return "", err
+	}
+
+	tx := unsignedLine.Find(made)
+	if tx == nil {
+		return "", fmt.Errorf("%w:\n%s", errNoTx, made)
+	}
+
+	acct, err := t.account(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	path := filepath.Join(dir, "tx.json")
+
+	err = os.WriteFile(path, tx, txFileMode)
+	if err != nil {
+		return "", fmt.Errorf("write tx: %w", err)
+	}
+
+	argv := []string{
+		t.Gnokey,
+		"sign",
+		"-tx-path",
+		path,
+		"-chainid",
+		t.ChainID,
+		"-account-number",
+		acct.Number.String(),
+		"-account-sequence",
+		acct.Sequence.String(),
+		"-insecure-password-stdin",
+	}
+
+	_, err = run(ctx, password+"\n", t.withKey(argv)...)
+	if err != nil {
+		return "", err
+	}
+
+	return path, nil
+}
+
+// account is the key's account number and sequence as the chain has them now.
+func (t *Target) account(ctx context.Context) (baseAccount, error) {
+	addr, err := t.address(ctx)
+	if err != nil {
+		return baseAccount{}, err
+	}
+
+	out, err := run(ctx, "", t.Gnokey, "query", "auth/accounts/"+addr, "-remote", t.Remote)
+	if err != nil {
+		return baseAccount{}, err
+	}
+
+	m := dataLine.FindSubmatch(out)
+	if m == nil {
+		return baseAccount{}, fmt.Errorf("%w:\n%s", errNoAccount, out)
+	}
+
+	var a accountAnswer
+
+	err = json.Unmarshal(m[1], &a)
+	if err != nil {
+		return baseAccount{}, fmt.Errorf("account: %w", err)
+	}
+
+	return a.BaseAccount, nil
+}
+
+// accountAnswer is the part of the chain's account answer that signing needs.
+type accountAnswer struct {
+	BaseAccount baseAccount `json:"BaseAccount"` //nolint:tagliatelle // the chain's own names
+}
+
+type baseAccount struct {
+	Number   json.Number `json:"account_number"` //nolint:tagliatelle // the chain's own names
+	Sequence json.Number `json:"sequence"`
+}
+
+// broadcast sends the signed transaction file and returns its hash.
+func (t *Target) broadcast(ctx context.Context, path string) (string, error) {
+	out, err := run(ctx, "", t.Gnokey, "broadcast", "-remote", t.Remote, path)
+	if err != nil {
+		return "", err
+	}
+
+	m := hashLine.FindSubmatch(out)
+	if m == nil {
+		return "", fmt.Errorf("%w:\n%s", errNoHash, out)
+	}
+
+	return string(m[1]), nil
+}
+
+// address is the key's bech32 address.
+func (t *Target) address(ctx context.Context) (string, error) {
+	args := []string{t.Gnokey, "list"}
+	if t.Home != "" {
+		args = append(args, "-home", t.Home)
+	}
+
+	list, err := run(ctx, "", args...)
+	if err != nil {
+		return "", err
+	}
+
+	m := regexp.MustCompile(`(?m)^\d+\.\s+` + regexp.QuoteMeta(t.Key) + `\s+\(.*?\)\s+-\s+addr:\s+(g1\w+)`).
+		FindSubmatch(list)
+	if m == nil {
+		return "", fmt.Errorf("%w: %s", errNoAddress, t.Key)
+	}
+
+	return string(m[1]), nil
 }
