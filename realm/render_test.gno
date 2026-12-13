@@ -929,3 +929,46 @@ func TestChartLabelsNeverCollideAtAnyCount(cur realm, t *testing.T) {
 		uassert.True(t, strings.Contains(svg, ">v1."+strconv.Itoa(n)+".0</text>"), "newest keeps its label")
 	}
 }
+
+func TestOverviewLinkCountsTheNewestReleaseAcrossBothChecks(cur realm, t *testing.T) {
+	reset()
+	official = alice
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.0.0", commit, "go1", 1, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.1.0", commit, "go1", 1, 10, "b:1")
+	Submit(cross(cur), "persist", "v1.1.0", commit, "", 1, 10, "p:1;q:1;r:1")
+	page := Render("overview/lang")
+	uassert.True(t, strings.Contains(page, "[4 differences on v1.1.0]("+baseURL+":differences)"), page)
+}
+
+func TestOverviewLinkIsAbsentWhenTheNewestRefHasNoRuns(cur realm, t *testing.T) {
+	reset()
+	official = alice
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "persist", "v1.8.1", commit, "", 1, 10, "p:1")
+	Submit(cross(cur), "lang", "master", commit, "go1", 1, 10, "")
+	page := Render("overview/persist")
+	uassert.False(t, strings.Contains(page, " on master]"), page)
+}
+
+func TestEqualSidesAreNotReportedAsDifferingAtLineOne(cur realm, t *testing.T) {
+	reset()
+	deployer = carol
+	testing.SetRealm(testing.NewUserRealm(carol))
+	SetBucket(cross(cur), "eq", "Same", "new", 0, false, "p", "x\ny", "x\ny", "v1")
+	page := Render("bucket/eq/example")
+	uassert.False(t, strings.Contains(page, "first differ"), page)
+	uassert.True(t, strings.Contains(page, "Left and Right are the same."), page)
+}
+
+func TestEntryWithoutAnExampleHasNoExampleOrProgramTab(cur realm, t *testing.T) {
+	reset()
+	deployer = carol
+	testing.SetRealm(testing.NewUserRealm(carol))
+	SetBucket(cross(cur), "listed", "Listed", "intended", 0, false, "", "", "", "")
+	page := Render("bucket/listed")
+	uassert.False(t, strings.Contains(page, "Example"), page)
+	uassert.False(t, strings.Contains(page, "Program"), page)
+	uassert.True(t, strings.Contains(Render("bucket/listed/example"), "Not found"), Render("bucket/listed/example"))
+	uassert.True(t, strings.Contains(Render("bucket/listed/program"), "Not found"), Render("bucket/listed/program"))
+}

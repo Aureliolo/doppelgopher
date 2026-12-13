@@ -429,8 +429,12 @@ func renderOverview(mode string) string {
 	table, total := overviewTable(mode, cols)
 	out := nav("") + "\n\n" + headline(mode, refs) + "\n\n" + overviewTabs(mode) + "\n\n" + table
 	if total > 0 {
-		out += "\n[" + plural(total, "difference") + " on " + refs[len(refs)-1] + "](" + baseURL + ":differences). ● appears, - absent, ? not run."
 		out += "\n"
+		newest := refs[len(refs)-1]
+		if n := len(bucketLines(newest)); n > 0 {
+			out += "[" + plural(n, "difference") + " on " + newest + "](" + baseURL + ":differences). "
+		}
+		out += "● appears, - absent, ? not run.\n"
 	}
 	return out
 }
@@ -583,13 +587,15 @@ func bucketMode(id string) string {
 	return ""
 }
 
-// bucketTabs is the second line of a bucket page, in the style of nav. Without a catalogue entry there is no example.
-func bucketTabs(id string, hasExample bool, current string) string {
+// bucketTabs is the second line of a bucket page, in the style of nav. An entry without an example or program has no such tab.
+func bucketTabs(id string, info *BucketInfo, current string) string {
+	hasExample := info != nil && (info.Left != "" || info.Right != "")
+	hasProgram := info != nil && info.Program != ""
 	tabs := [][2]string{{"", "Summary"}, {"example", "Example"}, {"program", "Program"}, {"chart", "Chart"}, {"releases", "Releases"}}
 	var parts []string
 	for _, t := range tabs {
 		switch {
-		case (t[0] == "example" || t[0] == "program") && !hasExample:
+		case t[0] == "example" && !hasExample, t[0] == "program" && !hasProgram:
 		case t[0] == current:
 			parts = append(parts, "**"+t[1]+"**")
 		case t[0] == "":
@@ -607,18 +613,18 @@ func renderBucket(id, tab string, page int) string {
 	if info == nil && !anyPositive(counts) {
 		return notFound()
 	}
-	head := nav("bucket") + "\n\n" + bucketTabs(id, info != nil, tab) + "\n\n"
+	head := nav("bucket") + "\n\n" + bucketTabs(id, info, tab) + "\n\n"
 	switch tab {
 	case "":
 		if page == 1 {
 			return head + bucketSummary(id, info)
 		}
 	case "example":
-		if info != nil {
+		if info != nil && (info.Left != "" || info.Right != "") {
 			return renderExample(id, info, head, page)
 		}
 	case "program":
-		if info != nil {
+		if info != nil && info.Program != "" {
 			return renderProgram(id, info, head, page)
 		}
 	case "chart":
@@ -678,7 +684,7 @@ func diffRows(left, right string) (rows []string, first, line int) {
 		n = len(r)
 	}
 	width := numWidth(n)
-	first, line = -1, 1
+	first, line = -1, 0
 	for i := 0; i < n; i++ {
 		if i < len(l) && i < len(r) && l[i] == r[i] {
 			rows = append(rows, codeRows("  ", i+1, width, l[i])...)
@@ -727,7 +733,9 @@ func renderExample(id string, info *BucketInfo, head string, page int) string {
 	if info.Ref != "" {
 		label += " from " + releaseLink(info.Ref)
 	}
-	if page == 1 {
+	if page == 1 && line == 0 {
+		label += ": Left and Right are the same."
+	} else if page == 1 {
 		label += ": Left and Right first differ at line " + strconv.Itoa(line) + ". L is Left, R is Right."
 	} else {
 		label += ", continued."
