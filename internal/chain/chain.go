@@ -220,28 +220,49 @@ func run(ctx context.Context, stdin string, argv ...string) ([]byte, error) {
 	return out, nil
 }
 
-// Stored says whether the realm already lists a run of this key's address like r. A run of the
-// same seed on the same commit is the same report, so it counts.
-func (t *Target) Stored(ctx context.Context, r *report.Report) (bool, error) {
-	addr, err := t.address(ctx)
+var runNumber = regexp.MustCompile(`(?m)(?:^|\s)- Run (\d+), `)
+
+// NewestRun is the highest run number on this key's runner page, 0 when it has none. Ask it
+// before the first broadcast and pass it to Stored.
+func (t *Target) NewestRun(ctx context.Context) (int, error) {
+	page, err := t.runnerPage(ctx)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 
-	page, err := run(ctx, "", t.Gnokey, "query", "vm/qrender", "-remote", t.Remote,
-		"-data", t.Realm+":runner/"+addr)
+	newest := 0
+
+	for _, m := range runNumber.FindAllSubmatch(page, -1) {
+		n, _ := strconv.Atoi(string(m[1]))
+		newest = max(newest, n)
+	}
+
+	return newest, nil
+}
+
+// Stored says whether the realm lists a run of this key's address like r with a run number above
+// after. The realm's run line has no seed, so an earlier identical run (the same release, commit,
+// cases and differences) is told apart only by its lower number.
+func (t *Target) Stored(ctx context.Context, r *report.Report, after int) (bool, error) {
+	page, err := t.runnerPage(ctx)
 	if err != nil {
 		return false, err
 	}
 
 	// Mirrors the run line of the realm's runner page (realm/render.gno).
 	line := regexp.MustCompile(fmt.Sprintf(
-		`(?m)(?:^|\s)- Run \d+, [^,]+, %s on (?:%s|\[%s\]\(\S+\)) `+
+		`(?m)(?:^|\s)- Run (\d+), [^,]+, %s on (?:%s|\[%s\]\(\S+\)) `+
 			`\(\[%s\]\(\S+\)\), %d cases?, %d differences?$`,
 		regexp.QuoteMeta(r.Mode), regexp.QuoteMeta(r.Gno.Ref), regexp.QuoteMeta(r.Gno.Ref),
 		regexp.QuoteMeta(r.Gno.Commit[:8]), r.Cases, len(r.Buckets)))
 
-	return line.Match(page), nil
+	for _, m := range line.FindAllSubmatch(page, -1) {
+		if n, _ := strconv.Atoi(string(m[1])); n > after {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 // SendRetrying signs c once and broadcasts that signed transaction, again after each wait in
@@ -299,6 +320,16 @@ func (t *Target) SendRetrying(
 	}
 
 	return hash, err
+}
+
+func (t *Target) runnerPage(ctx context.Context) ([]byte, error) {
+	addr, err := t.address(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return run(ctx, "", t.Gnokey, "query", "vm/qrender", "-remote", t.Remote,
+		"-data", t.Realm+":runner/"+addr)
 }
 
 // askStored is stored(ctx), or "not yet" when there is no stored.

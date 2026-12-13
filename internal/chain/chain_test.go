@@ -547,7 +547,7 @@ func retryWithStoreOf(t *testing.T, r *report.Report, render string) retryResult
 	t.Helper()
 
 	tgt := chainTarget(t, 1, "request timed out", render)
-	stored := func(ctx context.Context) (bool, error) { return tgt.Stored(ctx, r) }
+	stored := func(ctx context.Context) (bool, error) { return tgt.Stored(ctx, r, 0) }
 
 	hash, err := tgt.SendRetrying(
 		context.Background(), chain.SubmitCall(r), "p", []time.Duration{tick}, stored)
@@ -574,6 +574,43 @@ func TestRetrySkipsAReportThatLandedForTheOfficialRunner(t *testing.T) {
 	res := retryWithStoreOf(t, r, row)
 	if res.err != nil || res.hash != "" || res.sent != 1 {
 		t.Fatalf("%+v, want no hash and one broadcast only", res)
+	}
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestStoredNeedsARunNumberAboveTheOneNotedBefore(t *testing.T) {
+	r, row := realmRunReport(t), realmRunLine(t)
+	older := strings.Replace(row, "Run 1,", "Run 4,", 1)
+	newer := strings.Replace(row, "Run 1,", "Run 5,", 1)
+
+	cases := []struct {
+		name, page string
+		want       bool
+	}{
+		{"last night's identical line", "- " + older, false},
+		{"tonight's line", "- " + older + "\n- " + newer, true},
+		{"no line", "No runs from this address.", false},
+	}
+
+	for _, c := range cases {
+		tgt := chainTarget(t, 0, "", c.page)
+
+		got, err := tgt.Stored(context.Background(), r, 4)
+		if err != nil || got != c.want {
+			t.Errorf("%s: stored %v, err %v, want %v", c.name, got, err, c.want)
+		}
+	}
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestNewestRunReadsTheHighestNumber(t *testing.T) {
+	row := realmRunLine(t)
+	page := "- " + strings.Replace(row, "Run 1,", "Run 7,", 1) + "\n- " +
+		strings.Replace(row, "Run 1,", "Run 12,", 1) + "\n- " + row
+
+	got, err := chainTarget(t, 0, "", page).NewestRun(context.Background())
+	if err != nil || got != 12 {
+		t.Fatalf("newest %d, err %v, want 12", got, err)
 	}
 }
 

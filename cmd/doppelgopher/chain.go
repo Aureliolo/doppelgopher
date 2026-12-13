@@ -32,6 +32,8 @@ type chainFlags struct {
 	dry    bool
 	// stored, when set, tells whether a retried call has already landed.
 	stored func(context.Context) (bool, error)
+	// mark, when set, runs before the first broadcast to note the newest run already stored.
+	mark func(context.Context) error
 }
 
 // retryWaits are the pauses before the repeats of a call that failed on a transient RPC error.
@@ -75,6 +77,15 @@ func (c *chainFlags) dispatch(calls []chain.Call, labels []string, stdout, stder
 		c.target.GasFee = cmp.Or(c.target.GasFee, fallbackGasFee)
 	} else {
 		c.target.ResolveFee(ctx, fallbackGasFee)
+	}
+
+	if c.mark != nil && !c.dry {
+		err := c.mark(ctx)
+		if err != nil {
+			say(stderr, err.Error())
+
+			return exitFound
+		}
 	}
 
 	for i, call := range calls {
@@ -123,7 +134,18 @@ func submitCmd(args []string, stdout, stderr io.Writer) int {
 		return exitFound
 	}
 
-	c.stored = func(ctx context.Context) (bool, error) { return c.target.Stored(ctx, r) }
+	before := 0
+	c.mark = func(ctx context.Context) error {
+		newest, err := c.target.NewestRun(ctx)
+		if err != nil {
+			return fmt.Errorf("newest run: %w", err)
+		}
+
+		before = newest
+
+		return nil
+	}
+	c.stored = func(ctx context.Context) (bool, error) { return c.target.Stored(ctx, r, before) }
 
 	return c.dispatch([]chain.Call{chain.SubmitCall(r)}, []string{""}, stdout, stderr)
 }
