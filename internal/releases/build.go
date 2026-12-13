@@ -387,31 +387,59 @@ func depHint(refused, gnoRoot, ref string) string {
 
 // failureDetail is the first lines a test printed before its FAIL line, such as its t.Fatalf text, indented.
 func failureDetail(out, test string) string {
-	var lines []string
-
-	started := false
+	var (
+		lines []string
+		ends  func(string) bool
+	)
 
 	for line := range strings.Lines(out) {
 		line = strings.TrimSpace(line)
 
-		isRun := strings.HasPrefix(line, "=== RUN")
-
-		if isRun && strings.HasSuffix(line, " "+test) {
-			started = true
+		if ends == nil {
+			ends = detailStart(line, test)
 
 			continue
 		}
 
-		if started && (isRun || strings.HasPrefix(line, "---")) {
+		if ends(line) {
 			break
 		}
 
-		if started && line != "" && len(lines) < maxDetailLines {
+		if line != "" && !isDiffHeader(line) && len(lines) < maxDetailLines {
 			lines = append(lines, "    "+line[:min(len(line), maxDetailWidth)])
 		}
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+// detailStart says how the detail of test ends when line opens it, or is nil. A filetest's detail runs past
+// its own "--- FAIL" line and ends at "<file> failed".
+func detailStart(line, test string) func(string) bool {
+	if !strings.HasPrefix(line, "=== RUN") || !strings.HasSuffix(line, " "+test) {
+		return nil
+	}
+
+	if strings.HasSuffix(test, "_filetest.gno") {
+		return endsFiletest
+	}
+
+	return endsTest
+}
+
+// isDiffHeader is a line that frames a filetest's diff or fail line and says nothing about what differed.
+func isDiffHeader(line string) bool {
+	return strings.HasPrefix(line, "--- FAIL: ") || strings.HasPrefix(line, "@@") ||
+		line == "--- Expected" || line == "+++ Actual"
+}
+
+func endsTest(line string) bool {
+	return strings.HasPrefix(line, "=== RUN") || strings.HasPrefix(line, "---")
+}
+
+func endsFiletest(line string) bool {
+	return line == "FAIL" || strings.HasPrefix(line, "FAIL\t") ||
+		strings.HasSuffix(line, "_filetest.gno failed")
 }
 
 // firstReason is the first line of gno's output that is not a note about copying a package.

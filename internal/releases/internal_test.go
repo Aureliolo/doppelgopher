@@ -134,6 +134,30 @@ func TestFailureDetailIsTheTestsOwnMessage(t *testing.T) {
 	}
 }
 
+func TestFailureDetailOfAFiletestFollowsItsFailLine(t *testing.T) {
+	t.Parallel()
+
+	out := "=== RUN   ./z_total_filetest.gno\n--- FAIL: ./z_total_filetest.gno (elapsed: 0.00s, gas: 1)\nOutput diff:\n" +
+		"--- Expected\n+++ Actual\n@@ -1 +1 @@\n-4\n+3\n\n./z_total_filetest.gno failed\nFAIL\t.\t0.02s\n"
+
+	got := failureDetail(out, "./z_total_filetest.gno")
+	if got != "    Output diff:\n    -4\n    +3" {
+		t.Fatalf("detail %q", got)
+	}
+}
+
+func TestFiletestDetailKeepsADiffLineThatSaysFailed(t *testing.T) {
+	t.Parallel()
+
+	out := "=== RUN   ./z_a_filetest.gno\n--- FAIL: ./z_a_filetest.gno (elapsed: 0.00s)\nOutput diff:\n" +
+		"--- Expected\n+++ Actual\n@@ -1 +1 @@\n-transfer ok\n+transfer failed\n\n./z_a_filetest.gno failed\n"
+
+	got := failureDetail(out, "./z_a_filetest.gno")
+	if got != "    Output diff:\n    -transfer ok\n    +transfer failed" {
+		t.Fatalf("detail %q", got)
+	}
+}
+
 func TestDepHintOnlyForAnImportTheRefLacks(t *testing.T) {
 	t.Parallel()
 

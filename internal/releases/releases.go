@@ -72,6 +72,8 @@ func (p *Progress) Check(pkg string, ref Ref) (Result, error) {
 		}
 
 		p.sayf("%s", row)
+	} else {
+		p.sayf("%s: failed: %v", ref.Name, err)
 	}
 
 	return res, err //nolint:wrapcheck // CheckAll names the ref
