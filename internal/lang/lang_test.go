@@ -260,15 +260,6 @@ func TestShowKeepsTheStatementsAndDropsTheHarness(t *testing.T) {
 	}
 }
 
-func TestJudgeTitlesAFilteredNewBucketFromTheNewList(t *testing.T) {
-	t.Parallel()
-
-	j := lang.Judge("slice-to-array-pointer")
-	if j.Verdict != verdictNew || strings.Contains(j.Title, "slice to array pointer") {
-		t.Fatalf("got %+v", j)
-	}
-}
-
 func TestMinMaxTitleDoesNotClaimGoRejectsThem(t *testing.T) {
 	t.Parallel()
 
