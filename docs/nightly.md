@@ -45,7 +45,7 @@ The realm's deployer fills the catalogue with the same flags:
 doppelgopher catalogue -realm <pkgpath> -remote <rpc> -chainid <id> -key <name> [-report run.json]
 ```
 
-It sends `SetBucket` for every bucket in the intended and known lists (`-intended` and `-known`, defaulting to the lists under `internal/lang/data`), and for every bucket of the report with its title and minimal example. A bucket in both takes the report's example. `-dry` prints the commands.
+It sends `SetBucket` for every bucket in the intended and known lists (`-intended` and `-known`, defaulting to the lists under `internal/lang/data`), and for every bucket of the report with its title and minimal example. The example carries the release of the report it came from, which the example view shows. A bucket in both takes the report's example. `-dry` prints the commands.
 
 ## Testing against a local chain
 

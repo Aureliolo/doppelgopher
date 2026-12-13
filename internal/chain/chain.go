@@ -72,18 +72,19 @@ var noExample = report.Example{Program: "", Left: "", Right: ""}
 // CatalogueCalls are the SetBucket calls for every listed bucket, then for every bucket of the
 // reports (nil ones are skipped), sorted by id and one call per id. A bucket of a report replaces the
 // list entry of the same id, and a later report replaces an earlier one, so its example is kept.
+// A report bucket's call names the release the example came from.
 func CatalogueCalls(intended, known []report.ListEntry, reports ...*report.Report) []Call {
 	byID := map[string]Call{}
 
 	found := map[string]bool{}
 
 	for _, e := range intended {
-		byID[e.ID] = setBucket(e.ID, e.Title, "intended", 0, false, noExample)
+		byID[e.ID] = setBucket(e.ID, e.Title, "intended", 0, false, noExample, "")
 	}
 
 	for _, e := range known {
 		found[e.ID] = e.Found
-		byID[e.ID] = setBucket(e.ID, e.Title, "known", e.Issue, e.Found, noExample)
+		byID[e.ID] = setBucket(e.ID, e.Title, "known", e.Issue, e.Found, noExample, "")
 	}
 
 	for _, r := range reports {
@@ -99,6 +100,7 @@ func CatalogueCalls(intended, known []report.ListEntry, reports ...*report.Repor
 				b.Issue,
 				b.Verdict == "known" && found[b.ID],
 				b.Example,
+				r.Gno.Ref,
 			)
 		}
 	}
@@ -118,7 +120,9 @@ func CatalogueCalls(intended, known []report.ListEntry, reports ...*report.Repor
 	return calls
 }
 
-func setBucket(id, title, verdict string, issue int, found bool, ex report.Example) Call {
+func setBucket(
+	id, title, verdict string, issue int, found bool, ex report.Example, ref string,
+) Call {
 	return Call{Func: "SetBucket", Args: []string{
 		id,
 		title,
@@ -128,6 +132,7 @@ func setBucket(id, title, verdict string, issue int, found bool, ex report.Examp
 		ex.Program,
 		ex.Left,
 		ex.Right,
+		ref,
 	}}
 }
 

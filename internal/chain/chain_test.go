@@ -23,6 +23,7 @@ const (
 	fakeHash    = "aGFzaA=="
 	timeoutID   = "timeout"
 	mapOrderID  = "map-iteration-order"
+	listedID    = "a-first"
 	testGasFee  = "1ugnot"
 	testGasWant = 5
 )
@@ -141,7 +142,7 @@ func TestCatalogueCalls(t *testing.T) {
 
 	intended := []report.ListEntry{
 		{ID: mapOrderID, Title: "listed", Link: "", Issue: 0, Found: false},
-		{ID: "a-first", Title: "A", Link: "", Issue: 0, Found: false},
+		{ID: listedID, Title: "A", Link: "", Issue: 0, Found: false},
 	}
 	known := []report.ListEntry{{ID: "z-last", Title: "Z", Link: "", Issue: 12, Found: false}}
 	calls := chain.CatalogueCalls(intended, known, readValid(t))
@@ -151,7 +152,7 @@ func TestCatalogueCalls(t *testing.T) {
 		ids[i], verdicts[i] = c.Args[0], c.Args[2]
 	}
 
-	wantIDs := []string{"a-first", mapOrderID, timeoutID, "z-last"}
+	wantIDs := []string{listedID, mapOrderID, timeoutID, "z-last"}
 	if !reflect.DeepEqual(ids, wantIDs) {
 		t.Fatalf("ids %v, want %v", ids, wantIDs)
 	}
@@ -163,6 +164,23 @@ func TestCatalogueCalls(t *testing.T) {
 
 	if issue := calls[3].Args[3]; issue != "12" {
 		t.Fatalf("known issue %q, want 12", issue)
+	}
+}
+
+func TestCatalogueCallsNameTheReleaseOfTheExample(t *testing.T) {
+	t.Parallel()
+
+	r := readValid(t)
+	intended := []report.ListEntry{{ID: listedID, Title: "A", Link: "", Issue: 0, Found: false}}
+	calls := chain.CatalogueCalls(intended, nil, r)
+
+	got := map[string]string{}
+	for _, c := range calls {
+		got[c.Args[0]] = c.Args[8]
+	}
+
+	if got[listedID] != "" || got[timeoutID] != r.Gno.Ref || r.Gno.Ref == "" {
+		t.Fatalf("refs %v, want the report's %q only for its own buckets", got, r.Gno.Ref)
 	}
 }
 

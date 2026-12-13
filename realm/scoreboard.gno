@@ -31,6 +31,7 @@ type BucketInfo struct {
 	Program string
 	Left    string
 	Right   string
+	Ref     string // the release whose run produced the example, "" for a listed bucket
 }
 
 var (
@@ -97,7 +98,7 @@ func indexRef(ref string) {
 }
 
 // SetBucket sets the catalogue entry for a bucket id. Deployer only.
-func SetBucket(cur realm, id, title, verdict string, issue int, found bool, program, left, right string) {
+func SetBucket(cur realm, id, title, verdict string, issue int, found bool, program, left, right, ref string) {
 	assertDeployer(cur)
 	if !validKebab(id) {
 		panic("bucket id must be kebab-case, 1 to 64 characters")
@@ -119,7 +120,10 @@ func SetBucket(cur realm, id, title, verdict string, issue int, found bool, prog
 			panic("example text must be at most 4000 characters without control characters")
 		}
 	}
-	catalogue.Set(id, &BucketInfo{Title: title, Verdict: verdict, Issue: issue, Found: found, Program: program, Left: left, Right: right})
+	if ref != "" && !validToken(ref, maxRef) {
+		panic("ref must be a release name")
+	}
+	catalogue.Set(id, &BucketInfo{Title: title, Verdict: verdict, Issue: issue, Found: found, Program: program, Left: left, Right: right, Ref: ref})
 }
 
 // SetOfficial names the one official runner. Deployer only, once.

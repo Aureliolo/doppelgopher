@@ -19,20 +19,23 @@ const (
 	labelMax    = 9
 )
 
-// chartImage is one line series of cases per release as a base64 SVG image.
+// chartImage is a line of whether the bucket was present per release, as a base64 SVG image.
+// A case count would only show how often 1000 random cases hit the cause, so it is not plotted.
 // The panel paints its own background, so the light and dark palettes follow
 // the viewer's colour scheme and stay readable on any page theme.
 func chartImage(id string, labels []string, counts []int) string {
 	svg := chartSVG(id, labels, counts)
-	return "![Cases per release for " + id + "](data:image/svg+xml;base64," +
+	return "![Present per release for " + id + "](data:image/svg+xml;base64," +
 		base64.StdEncoding.EncodeToString([]byte(svg)) + ")"
 }
 
 func chartSVG(id string, labels []string, counts []int) string {
-	top := 1
-	for _, c := range counts {
-		if c > top {
-			top = c
+	const top = 1
+	present := 0
+	for i, c := range counts {
+		if c > 0 {
+			counts[i] = 1
+			present++
 		}
 	}
 	plotW, plotH := chartW-chartLeft-chartRight, chartH-chartTop-chartBottom
@@ -52,21 +55,17 @@ func chartSVG(id string, labels []string, counts []int) string {
 	var b strings.Builder
 	b.WriteString("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + strconv.Itoa(chartW) + " " + strconv.Itoa(chartH) +
 		"\" width=\"" + strconv.Itoa(chartW) + "\" height=\"" + strconv.Itoa(chartH) + "\" role=\"img\">")
-	b.WriteString("<title>Cases per release for " + id + "</title>")
+	b.WriteString("<title>Present per release for " + id + "</title>")
 	b.WriteString("<style>.bg{fill:#fff}.tx{fill:#1f2328;font:13px sans-serif}.hd{font-size:15px;font-weight:bold}" +
 		".gr{stroke:#d0d7de}.ln{stroke:#0550ae;fill:none;stroke-width:2}.pt{fill:#0550ae}" +
 		"@media (prefers-color-scheme:dark){.bg{fill:#0d1117}.tx{fill:#e6edf3}.gr{stroke:#30363d}.ln{stroke:#79c0ff}.pt{fill:#79c0ff}}</style>")
 	b.WriteString("<rect class=\"bg\" width=\"100%\" height=\"100%\" rx=\"6\"/>")
-	b.WriteString("<text class=\"tx hd\" x=\"" + strconv.Itoa(chartLeft) + "\" y=\"26\">Cases per release: " + id + "</text>")
+	b.WriteString("<text class=\"tx hd\" x=\"" + strconv.Itoa(chartLeft) + "\" y=\"26\">Present in " + strconv.Itoa(present) + " of " + strconv.Itoa(len(counts)) + " releases: " + id + "</text>")
 
-	ticks := []int{0, top}
-	if top > 1 {
-		ticks = []int{0, top / 2, top}
-	}
-	for _, t := range ticks {
+	for _, t := range []int{0, top} {
 		y := strconv.Itoa(yAt(t))
 		b.WriteString("<line class=\"gr\" x1=\"" + strconv.Itoa(chartLeft) + "\" x2=\"" + strconv.Itoa(chartW-chartRight) + "\" y1=\"" + y + "\" y2=\"" + y + "\"/>")
-		b.WriteString("<text class=\"tx\" x=\"" + strconv.Itoa(chartLeft-6) + "\" y=\"" + strconv.Itoa(yAt(t)+4) + "\" text-anchor=\"end\">" + strconv.Itoa(t) + "</text>")
+		b.WriteString("<text class=\"tx\" x=\"" + strconv.Itoa(chartLeft-6) + "\" y=\"" + strconv.Itoa(yAt(t)+4) + "\" text-anchor=\"end\">" + yesNo(t) + "</text>")
 	}
 
 	points := make([]string, len(counts))
@@ -77,7 +76,7 @@ func chartSVG(id string, labels []string, counts []int) string {
 	for i, c := range counts {
 		x := strconv.Itoa(xAt(i))
 		b.WriteString("<circle class=\"pt\" cx=\"" + x + "\" cy=\"" + strconv.Itoa(yAt(c)) + "\" r=\"4\"/>")
-		b.WriteString("<text class=\"tx\" x=\"" + x + "\" y=\"" + strconv.Itoa(yAt(c)-10) + "\" text-anchor=\"middle\">" + strconv.Itoa(c) + "</text>")
+		b.WriteString("<text class=\"tx\" x=\"" + x + "\" y=\"" + strconv.Itoa(yAt(c)-10) + "\" text-anchor=\"middle\">" + yesNo(c) + "</text>")
 		label := labels[i]
 		if len(label) > labelMax {
 			label = label[:labelMax-1] + "~"
@@ -89,4 +88,11 @@ func chartSVG(id string, labels []string, counts []int) string {
 	}
 	b.WriteString("</svg>")
 	return b.String()
+}
+
+func yesNo(n int) string {
+	if n > 0 {
+		return "yes"
+	}
+	return "no"
 }
