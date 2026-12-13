@@ -241,7 +241,7 @@ func (t *Target) SendRetrying(
 	hash, err := s.attempt()
 
 	for _, wait := range waits {
-		if landed(err) || !retryable(err, stored != nil, s.seen.noSign) {
+		if landed(err, stored != nil) || !retryable(err, stored, s.seen.noSign) {
 			break
 		}
 
@@ -268,7 +268,7 @@ func (t *Target) SendRetrying(
 		}
 	}
 
-	if landed(err) {
+	if landed(err, stored != nil) {
 		return "", nil
 	}
 
@@ -284,9 +284,10 @@ func askStored(ctx context.Context, stored func(context.Context) (bool, error)) 
 	return stored(ctx)
 }
 
-// landed says the mempool already knows the transaction.
-func landed(err error) bool {
-	return err != nil && alreadyKnown.MatchString(err.Error())
+// landed says the mempool already knows the transaction. A cache hit also covers a transaction
+// still pending that may yet fail, so when stored can be asked only its answer counts.
+func landed(err error, canAsk bool) bool {
+	return !canAsk && err != nil && alreadyKnown.MatchString(err.Error())
 }
 
 // sending is one call on its way: signed once into path, then broadcast as often as it takes.
@@ -335,6 +336,10 @@ func (h *sendHistory) note(err error, reached bool) {
 	}
 
 	text := err.Error()
+	if alreadyKnown.MatchString(text) {
+		h.noSign = true
+	}
+
 	rejected := !reached || checkRejected.MatchString(text)
 
 	switch {
@@ -348,8 +353,18 @@ func (h *sendHistory) note(err error, reached bool) {
 	h.maybeSent = h.maybeSent || !rejected
 }
 
-func retryable(err error, canAsk, noSign bool) bool {
-	if err == nil || !transient.MatchString(err.Error()) {
+func retryable(err error, stored func(context.Context) (bool, error), noSign bool) bool {
+	canAsk := stored != nil
+
+	if err == nil {
+		return false
+	}
+
+	if canAsk && alreadyKnown.MatchString(err.Error()) {
+		return true
+	}
+
+	if !transient.MatchString(err.Error()) {
 		return false
 	}
 

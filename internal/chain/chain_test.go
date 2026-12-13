@@ -607,3 +607,20 @@ func TestRebroadcastOfAKnownTransactionCountsAsSent(t *testing.T) {
 		}
 	}
 }
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestPendingCacheHitCountsOnlyWhenStoredSaysYes(t *testing.T) {
+	fake := "timed out waiting for tx to be included in a block||" +
+		"broadcasting bytes: error on broadcastTxCommit: Tx already exists in cache"
+	tgt := chainTarget(t, 2, fake, "")
+	stored := func(context.Context) (bool, error) { return false, nil }
+
+	waits := []time.Duration{tick, tick, tick}
+
+	call := chain.Call{Func: "Submit"}
+
+	hash, err := tgt.SendRetrying(context.Background(), call, "p", waits, stored)
+	if err == nil && hash == "" {
+		t.Error("a cache hit was reported as stored while stored said no")
+	}
+}
