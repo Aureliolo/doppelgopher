@@ -284,7 +284,7 @@ func TestShortenedTitlesKeepWhatMakesThemTrue(t *testing.T) {
 	for id, want := range map[string][]string{
 		idAppendGrowth:                {"quadratic gas"},
 		"foreign-object-direct-write": {"direct"},
-		idArrayOrder:                  {"keys", "Array literal"},
+		idArrayOrder:                  {"Unsized array keys out of order: refused"},
 	} {
 		got := lang.Judge(id).Title
 		for _, w := range want {

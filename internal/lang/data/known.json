@@ -4,5 +4,5 @@
   {"id": "unreal-object-single-op", "title": "Fresh aliased arg gives unreal object", "issue": 5694},
   {"id": "nil-dereference", "title": "Unnamed struct nil deref not recoverable", "issue": 6612, "found": true},
   {"id": "append-capacity-growth", "title": "append grows to cap==len, quadratic gas", "issue": 6613, "found": true},
-  {"id": "out-of-order-array-literal", "title": "Array literal keys out of order refused", "issue": 6614, "found": true}
+  {"id": "out-of-order-array-literal", "title": "Unsized array keys out of order: refused", "issue": 6614, "found": true}
 ]
