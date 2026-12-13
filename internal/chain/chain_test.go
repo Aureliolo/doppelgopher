@@ -88,7 +88,7 @@ func fakeChain() bool {
 
 		fails, _ := strconv.Atoi(os.Getenv("FAKE_FAILS"))
 		if n < fails {
-			// FAKE_ERROR may list one error per attempt, separated by ||; the last repeats.
+			// FAKE_ERROR may list one error per attempt, separated by ||. The last one repeats.
 			errs := strings.Split(os.Getenv("FAKE_ERROR"), "||")
 			_, _ = os.Stderr.WriteString(errs[min(n, len(errs)-1)] + "\n")
 
@@ -397,7 +397,7 @@ func TestSendDoesNotRetryRefusedTransactions(t *testing.T) {
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestSendNeverSignsAgainAfterAStaleSequence(t *testing.T) {
-	stale := "std.UnauthorizedError: signature verification failed; verify correct account"
+	stale := "std.UnauthorizedError: signature verification failed. Verify correct account"
 	tgt := chainTarget(t, 99, stale, "")
 
 	var log strings.Builder
