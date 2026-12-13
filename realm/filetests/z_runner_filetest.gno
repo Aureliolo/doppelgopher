@@ -22,11 +22,9 @@ func main(cur realm) {
 // Output:
 // [Overview](/r/doppelgopher/doppelgopher) | [Releases](/r/doppelgopher/doppelgopher:releases) | [Differences](/r/doppelgopher/doppelgopher:differences) | [About](/r/doppelgopher/doppelgopher:about)
 //
-// # Runner g1u7y667z64x2h7vc6fmpcprgey4ck233jaww9zq
+// # Runner
 //
-// ## Runs
-//
-// The newest 50 at most, newest first.
+// `g1u7y667z64x2h7vc6fmpcprgey4ck233jaww9zq`
 //
 // - Run 2, 2009-02-13 23:31 UTC, persist on v1.8.1, commit [11111111](https://github.com/gnolang/gno/commit/1111111111111111111111111111111111111111), seed 5, 50 cases, 0 buckets
 // - Run 1, 2009-02-13 23:31 UTC, lang on v1.8.1, commit [11111111](https://github.com/gnolang/gno/commit/1111111111111111111111111111111111111111), seed 4, 100 cases, 1 bucket

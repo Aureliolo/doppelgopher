@@ -9,7 +9,7 @@ import (
 const (
 	chartMax    = 12
 	chartW      = 480
-	chartH      = 260
+	chartH      = 230
 	chartLeft   = 44
 	chartRight  = 20
 	chartTop    = 64

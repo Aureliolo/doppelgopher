@@ -19,7 +19,7 @@ var baseURL string
 var modes = []string{ModeLang, ModePersist}
 
 // Render serves gnoweb. Views: "", releases[/page], differences[/page], about.
-// Details: release/<ref>, bucket/<id>, runner/<address>.
+// Details: release/<ref>[/page], bucket/<id>[/example[/page]|/chart|/releases[/page]], runner/<address>[/page].
 func Render(path string) string {
 	kind, arg, _ := strings.Cut(path, "/")
 	switch {
@@ -40,10 +40,17 @@ func Render(path string) string {
 		if page, ok := pageNumber(rest); ok && validToken(ref, maxRef) {
 			return renderRelease(ref, page)
 		}
-	case kind == "bucket" && validKebab(arg):
-		return renderBucket(arg)
-	case kind == "runner" && address(arg).IsValid():
-		return renderRunner(address(arg))
+	case kind == "bucket":
+		id, rest, _ := strings.Cut(arg, "/")
+		tab, num, _ := strings.Cut(rest, "/")
+		if page, ok := pageNumber(num); ok && validKebab(id) {
+			return renderBucket(id, tab, page)
+		}
+	case kind == "runner":
+		who, num, _ := strings.Cut(arg, "/")
+		if page, ok := pageNumber(num); ok && address(who).IsValid() {
+			return renderRunner(address(who), page)
+		}
 	}
 	return notFound()
 }
@@ -242,6 +249,9 @@ const (
 	releasesPerPage       = 5
 	differencesPerPage    = 5
 	releaseBucketsPerPage = 2
+	runnerRunsPerPage     = 3
+	exampleLinesPerPage   = 6
+	bucketReleasesPerPage = 5
 )
 
 const about = "A differential tester for the GnoVM. Source and method: [github.com/Aureliolo/doppelgopher](" + repoURL + ").\n\n" +
@@ -468,44 +478,116 @@ func bucketMode(id string) string {
 	return ""
 }
 
-func renderBucket(id string) string {
+// bucketTabs is the second line of a bucket page, in the style of nav. Without a catalogue entry there is no example.
+func bucketTabs(id string, hasExample bool, current string) string {
+	tabs := [][2]string{{"", "Summary"}, {"example", "Example"}, {"chart", "Chart"}, {"releases", "Releases"}}
+	var parts []string
+	for _, t := range tabs {
+		switch {
+		case t[0] == "example" && !hasExample:
+		case t[0] == current:
+			parts = append(parts, "**"+t[1]+"**")
+		case t[0] == "":
+			parts = append(parts, "["+t[1]+"]("+baseURL+":bucket/"+id+")")
+		default:
+			parts = append(parts, "["+t[1]+"]("+baseURL+":bucket/"+id+"/"+t[0]+")")
+		}
+	}
+	return strings.Join(parts, " | ")
+}
+
+func renderBucket(id, tab string, page int) string {
 	info := catalogueEntry(id)
 	labels, counts := bucketSeries(id)
 	if info == nil && !anyPositive(counts) {
 		return notFound()
 	}
-	if len(labels) > chartMax {
-		labels, counts = labels[len(labels)-chartMax:], counts[len(counts)-chartMax:]
-	}
-	var b strings.Builder
-	b.WriteString(nav("bucket") + "\n\n# " + id + "\n\n")
-	if info == nil {
-		b.WriteString("This bucket has no catalogue entry yet.\n\n")
-	} else {
-		b.WriteString("## Verdict\n\n**" + info.Title + "**\n\nVerdict: " + verdictLabel(info) + "\n\n")
-		if info.Issue > 0 {
-			b.WriteString("Issue: " + issueLink(info.Issue) + "\n\n")
+	head := nav("bucket") + "\n\n" + bucketTabs(id, info != nil, tab) + "\n\n"
+	switch tab {
+	case "":
+		if page == 1 {
+			return head + bucketSummary(id, info)
 		}
-		b.WriteString("## Example\n\n" + legend(bucketMode(id)) + "\n\n")
-		b.WriteString("**Program**\n\n" + codeBlock(info.Program) + "\n")
-		b.WriteString("**Left**\n\n" + codeBlock(wrap(info.Left)) + "\n")
-		b.WriteString("**Right**\n\n" + codeBlock(wrap(info.Right)) + "\n")
-	}
-	if len(labels) > 0 {
-		b.WriteString("## Cases per release\n\n")
-		b.WriteString(chartImage(id, labels, counts) + "\n\n")
-		b.WriteString("| Release | Cases |\n|---|---|\n")
-		for i, l := range labels {
-			b.WriteString("| [" + l + "](" + baseURL + ":release/" + l + ") | " + strconv.Itoa(counts[i]) + " |\n")
+	case "example":
+		if info != nil {
+			return renderExample(id, info, head, page)
 		}
+	case "chart":
+		if page == 1 {
+			if len(labels) > chartMax {
+				labels, counts = labels[len(labels)-chartMax:], counts[len(counts)-chartMax:]
+			}
+			return head + chartImage(id, labels, counts) + "\n"
+		}
+	case "releases":
+		return renderBucketReleases(id, head, labels, counts, page)
 	}
-	return b.String()
+	return notFound()
 }
 
-// wrap breaks lines longer than wrapAt so a result is never cut off at the edge of its box.
+func bucketSummary(id string, info *BucketInfo) string {
+	if info == nil {
+		return "# " + id + "\n\nThis bucket has no catalogue entry yet.\n"
+	}
+	out := "# " + id + "\n\n**" + info.Title + "**\n\nVerdict: " + verdictLabel(info)
+	if info.Issue > 0 {
+		out += ", " + issueLink(info.Issue)
+	}
+	return out + "\n\n" + legend(bucketMode(id)) + "\n"
+}
+
+// renderExample pages the three example texts one after the other, exampleLinesPerPage lines to a page.
+func renderExample(id string, info *BucketInfo, head string, page int) string {
+	type part struct{ label, text string }
+	var pages []part
+	for _, p := range []part{{"Program", info.Program}, {"Left", info.Left}, {"Right", info.Right}} {
+		lines := strings.Split(wrap(p.text), "\n")
+		for from := 0; from == 0 || from < len(lines); from += exampleLinesPerPage {
+			to := from + exampleLinesPerPage
+			if to > len(lines) {
+				to = len(lines)
+			}
+			label := "**" + p.label + "**"
+			if len(lines) > exampleLinesPerPage {
+				label += " (lines " + strconv.Itoa(from+1) + " to " + strconv.Itoa(to) + " of " + strconv.Itoa(len(lines)) + ")"
+			}
+			pages = append(pages, part{label, strings.Join(lines[from:to], "\n")})
+		}
+	}
+	if page > len(pages) {
+		return notFound()
+	}
+	p := pages[page-1]
+	// The pager shares the label's line: a line of its own would push a full page off the screen.
+	line := p.label
+	if pg := pager("bucket/"+id+"/example", page, len(pages), "Previous", "Next"); pg != "" {
+		line += ". " + strings.TrimSuffix(pg, "\n")
+	}
+	return head + line + "\n\n" + codeBlock(p.text)
+}
+
+func renderBucketReleases(id, head string, labels []string, counts []int, page int) string {
+	pages := pageCount(len(labels), bucketReleasesPerPage)
+	if page > pages {
+		return notFound()
+	}
+	end := len(labels) - (page-1)*bucketReleasesPerPage
+	start := end - bucketReleasesPerPage
+	if start < 0 {
+		start = 0
+	}
+	var b strings.Builder
+	b.WriteString(head)
+	for i := start; i < end; i++ {
+		b.WriteString("- [" + labels[i] + "](" + baseURL + ":release/" + labels[i] + "): " + plural(counts[i], "case") + "\n")
+	}
+	return b.String() + "\n" + pager("bucket/"+id+"/releases", page, pages, "Newer", "Older")
+}
+
+// wrap breaks lines longer than wrapAt so an example is never cut off at the edge of its box. Tabs become four spaces, since a box shows a tab eight wide.
 func wrap(s string) string {
 	var out []string
-	for _, line := range strings.Split(s, "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(s, "\t", "    "), "\n") {
 		runes := []rune(line)
 		for len(runes) > wrapAt {
 			n := wrapAt
@@ -553,25 +635,40 @@ func anyPositive(counts []int) bool {
 	return false
 }
 
-func renderRunner(addr address) string {
+func renderRunner(addr address, page int) string {
 	var b strings.Builder
-	b.WriteString(nav("runner") + "\n\n# Runner " + addr.String() + "\n\n")
+	// The address is not in the heading, where it would wrap to three lines.
+	b.WriteString(nav("runner") + "\n\n# Runner\n\n`" + addr.String() + "`")
 	if addr == official {
-		b.WriteString("This is the official runner.\n\n")
+		b.WriteString(" is the official runner.")
 	}
+	b.WriteString("\n\n")
 	v := byRunner.Get(addr.String())
 	if v == nil {
+		if page > 1 {
+			return notFound()
+		}
 		b.WriteString("No runs from this address.\n")
 		return b.String()
 	}
-	b.WriteString("## Runs\n\nThe newest " + strconv.Itoa(pageLimit) + " at most, newest first.\n\n")
+	var lines []string
 	v.(*avl.Tree).ReverseIterateByOffset(0, pageLimit, func(_ string, r any) bool {
 		run := r.(*Run)
-		b.WriteString("- Run " + strconv.Itoa(run.ID) + ", " + when(run.Time) + ", " + run.Mode + " on " + run.GnoRef +
-			", commit " + commitLink(run.GnoCommit) + ", seed " + strconv.FormatInt(run.Seed, 10) +
-			", " + plural(run.Cases, "case") + ", " + plural(run.Buckets.Size(), "bucket") + "\n")
+		lines = append(lines, "- Run "+strconv.Itoa(run.ID)+", "+when(run.Time)+", "+run.Mode+" on "+run.GnoRef+
+			", commit "+commitLink(run.GnoCommit)+", seed "+strconv.FormatInt(run.Seed, 10)+
+			", "+plural(run.Cases, "case")+", "+plural(run.Buckets.Size(), "bucket"))
 		return false
 	})
+	pages := pageCount(len(lines), runnerRunsPerPage)
+	if page > pages {
+		return notFound()
+	}
+	end := page * runnerRunsPerPage
+	if end > len(lines) {
+		end = len(lines)
+	}
+	b.WriteString(strings.Join(lines[(page-1)*runnerRunsPerPage:end], "\n") + "\n\n")
+	b.WriteString(pager("runner/"+addr.String(), page, pages, "Newer", "Older"))
 	return b.String()
 }
 
