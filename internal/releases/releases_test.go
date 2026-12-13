@@ -77,6 +77,23 @@ func TestProgressWritesOneLinePerRefStartAndResult(t *testing.T) {
 	}
 }
 
+func TestProgressClosesABuildingLineWhenTheRefFails(t *testing.T) {
+	t.Parallel()
+
+	var log strings.Builder
+
+	p := &releases.Progress{Checker: fake{}, W: &log}
+
+	_, err := p.Check("pkg", releases.Ref{Name: "v9"})
+	if !errors.Is(err, errBuild) {
+		t.Fatalf("error %v", err)
+	}
+
+	if want := "v9: building\nv9: failed: does not build\n"; log.String() != want {
+		t.Errorf("progress %q, want %q", log.String(), want)
+	}
+}
+
 func TestProgressShowsHintAndFailureDetailUnderTheRow(t *testing.T) {
 	t.Parallel()
 
