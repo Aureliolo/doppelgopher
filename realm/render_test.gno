@@ -597,14 +597,14 @@ func TestOverviewShowsMasterAfterANightlyRunInGlobOrder(cur realm, t *testing.T)
 	reset()
 	official = alice
 	testing.SetRealm(testing.NewUserRealm(alice))
-	at := int64(1000000)
+	at := int64(1000000000)
 	for _, ref := range []string{"master", "v1.10.0", "v1.7.0", "v1.8.1"} {
 		Submit(cross(cur), "lang", ref, commit, "go1", 1, 10, "")
 		officialRun("lang", ref).Time = at
 		at += 6
 	}
 	uassert.True(t, strings.Contains(Render(""), "**lang** on [master]"))
-	officialRun("lang", "master").Time = 1000
+	officialRun("lang", "master").Time = 1000000
 	uassert.False(t, strings.Contains(Render(""), "**lang** on [master]"), "a stale master run does not lead")
 }
 

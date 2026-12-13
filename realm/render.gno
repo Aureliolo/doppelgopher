@@ -316,11 +316,10 @@ func renderOverview() string {
 				latest = run.Time
 			}
 		}
-		// The nightly sends refs one after another, so one night spans a window: within it the first ref in release order wins.
-		for _, ref := range refs {
-			if run := officialRun(mode, ref); run != nil && run.Time > latest-nightWindow {
-				newest, at = run, ref
-				break
+		// The nightly sends refs one after another, so one night spans a window: within it master, then the newest release, wins.
+		for i := len(refs) - 1; i >= 0 && newest == nil; i-- {
+			if run := officialRun(mode, refs[i]); run != nil && run.Time > latest-nightWindow {
+				newest, at = run, refs[i]
 			}
 		}
 		if newest != nil {
