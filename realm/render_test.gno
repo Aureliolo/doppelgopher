@@ -114,7 +114,7 @@ func TestOverviewAsksItsQuestionAndExplainsTheTwoChecks(cur realm, t *testing.T)
 	Submit(cross(cur), "lang", "v1.8.1", commit, "go1", 1, 10, "x:1")
 	Submit(cross(cur), "lang", "master", commit, "go1", 1, 10, "x:1;y:1")
 	lang := Render("overview/lang")
-	uassert.True(t, strings.Contains(lang, "**Doppelgopher.** Do master and v1.8.1 show the same differences? No: master 2, v1.8.1 1."), lang)
+	uassert.True(t, strings.Contains(lang, "**Doppelgopher.** Do master and v1.8.1 show the same differences? No: 2 vs 1, 1 shared."), lang)
 	uassert.True(t, strings.Contains(lang, "lang: same code in Go and Gno. persist: one transaction against many."))
 	reset()
 	official = alice
@@ -135,9 +135,9 @@ func TestOverviewHeadlineAnswersWhetherMasterAndTheReleaseAgree(cur realm, t *te
 	uassert.True(t, strings.Contains(Render("overview/lang"), "show the same differences? Yes: 1 on both."))
 	uassert.True(t, strings.Contains(Render(""), "show the same differences? Yes: none on either."))
 	Submit(cross(cur), "lang", "master", commit, "go1", 2, 10, "x:2;y:1")
-	uassert.True(t, strings.Contains(Render("overview/lang"), "No: master 2, v1.8.1 1."))
+	uassert.True(t, strings.Contains(Render("overview/lang"), "No: 2 vs 1, 1 shared."))
 	Submit(cross(cur), "lang", "master", commit, "go1", 3, 10, "z:1")
-	uassert.True(t, strings.Contains(Render("overview/lang"), "No: master 1, v1.8.1 1."))
+	uassert.True(t, strings.Contains(Render("overview/lang"), "No: 1 vs 1, 0 shared."))
 }
 
 func TestOverviewHeadlineWithoutATaggedReleaseOrARun(cur realm, t *testing.T) {
@@ -713,7 +713,7 @@ func TestUncataloguedBucketPageHasCountsPerRelease(cur realm, t *testing.T) {
 }
 
 // A view must fit one screen at 1280x720 under gnoweb's own header and footer, measured with the fit check:
-// about 320 pixels from the nav line down, a text row being 24, a gap between blocks 12, a table row 41,
+// 270 pixels from the nav line down in the model, the browser limit being 276 for the tightest page (a table at the end), a text row being 24, a gap between blocks 12, a table row 41,
 // a code box 32 of padding plus 24 a row. rowChars is how many characters one row holds there.
 const (
 	pixelBudget = 270
@@ -1276,7 +1276,7 @@ func TestHeadlineTakesOneRowWithTheLongestRealRefNames(cur realm, t *testing.T) 
 	testing.SetRealm(testing.NewUserRealm(alice))
 	Submit(cross(cur), "lang", "v1.10.0", commit, "go1", 1, 1000, "x:1;y:1")
 	Submit(cross(cur), "lang", "master", commit, "go1", 1, 1000, "x:1;y:1")
-	for _, answer := range []string{"Yes: 2 on both.", "No: master 12, v1.10.0 10."} {
+	for _, answer := range []string{"Yes: 2 on both.", "No: 12 vs 10, 10 shared."} {
 		if strings.HasPrefix(answer, "No") {
 			Submit(cross(cur), "lang", "master", commit, "go1", 2, 1000, "a:1;b:1;c:1;d:1;e:1;f:1;g:1;h:1;i:1;j:1;k:1;l:1")
 			Submit(cross(cur), "lang", "v1.10.0", commit, "go1", 2, 1000, "a:1;b:1;c:1;d:1;e:1;f:1;g:1;h:1;i:1;j:1")

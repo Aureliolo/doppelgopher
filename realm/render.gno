@@ -363,7 +363,7 @@ func headline(mode string, refs []string) string {
 	ask := "**Doppelgopher.** Do " + pair + " show the same differences? "
 	switch {
 	case both != run.Buckets.Size() || both != other.Buckets.Size():
-		return ask + "No: " + newest + " " + strconv.Itoa(run.Buckets.Size()) + ", " + release + " " + strconv.Itoa(other.Buckets.Size()) + "."
+		return ask + "No: " + strconv.Itoa(run.Buckets.Size()) + " vs " + strconv.Itoa(other.Buckets.Size()) + ", " + strconv.Itoa(both) + " shared."
 	case both == 0:
 		return ask + "Yes: none on either."
 	}
