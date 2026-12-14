@@ -402,3 +402,43 @@ func TestNoTestsIsNotReportedAsWorking(t *testing.T) {
 		t.Fatal("no tests is not a break")
 	}
 }
+
+type countingProbe struct {
+	fake
+
+	missing string
+	checks  *int
+}
+
+func (c countingProbe) Check(pkg string, ref releases.Ref) (releases.Result, error) {
+	*c.checks++
+
+	return c.fake.Check(pkg, ref)
+}
+
+func (c countingProbe) Cached(ref releases.Ref) (bool, error) {
+	if ref.Name == c.missing {
+		return false, fmt.Errorf("%w: %s", releases.ErrNoRef, ref.Name)
+	}
+
+	return false, nil
+}
+
+func TestAMissingRefAmongSeveralFailsBeforeAnyBuild(t *testing.T) {
+	t.Parallel()
+
+	var log strings.Builder
+
+	checks := 0
+	checker := countingProbe{
+		fake:    fake{refOld: {Tests: releases.TestsPass}},
+		missing: "v9.9.9",
+		checks:  &checks,
+	}
+	p := &releases.Progress{Checker: checker, W: &log}
+
+	_, err := releases.CheckAll(p, "pkg", []releases.Ref{{Name: refOld}, {Name: "v9.9.9"}})
+	if err == nil || err.Error() != "no such Gno ref: v9.9.9" || checks != 0 || log.String() != "" {
+		t.Errorf("error %v, builds %d, progress %q", err, checks, log.String())
+	}
+}

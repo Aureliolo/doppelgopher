@@ -65,6 +65,16 @@ type Progress struct {
 	mu      sync.Mutex
 }
 
+// Cached forwards the wrapped checker's probe, so CheckAll can find a missing ref before any build.
+func (p *Progress) Cached(ref Ref) (bool, error) {
+	prober, ok := p.Checker.(cacheProber)
+	if !ok {
+		return false, nil
+	}
+
+	return prober.Cached(ref) //nolint:wrapcheck // the error names the ref
+}
+
 // Check runs the wrapped checker and reports around it.
 func (p *Progress) Check(pkg string, ref Ref) (Result, error) {
 	state := "building"
@@ -110,7 +120,17 @@ func (p *Progress) sayf(format string, args ...any) {
 }
 
 // CheckAll runs the checker on every ref, at most MaxWorkers at once, and returns the results in the order of refs.
+// A checker that can probe is asked about every ref first, so a missing one fails before any build starts.
 func CheckAll(checker Checker, pkg string, refs []Ref) ([]Result, error) {
+	if prober, ok := checker.(cacheProber); ok {
+		for _, ref := range refs {
+			_, err := prober.Cached(ref)
+			if errors.Is(err, ErrNoRef) {
+				return nil, err //nolint:wrapcheck // the error names the ref
+			}
+		}
+	}
+
 	results := make([]Result, len(refs))
 	errs := make([]error, len(refs))
 	sem := make(chan struct{}, MaxWorkers)
