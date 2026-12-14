@@ -240,6 +240,34 @@ func (t *Target) NewestRun(ctx context.Context) (int, error) {
 	return newest, nil
 }
 
+// NewestRunRetrying is NewestRun, asked again after each wait in waits when the read failed on a
+// transient RPC error. It never answers 0 for a failed read, since that would let a run that never
+// landed count as stored.
+func (t *Target) NewestRunRetrying(ctx context.Context, waits []time.Duration) (int, error) {
+	newest, err := t.NewestRun(ctx)
+
+	for _, wait := range waits {
+		if err == nil || !transient.MatchString(err.Error()) {
+			break
+		}
+
+		t.logRetry(wait, err)
+
+		werr := sleepCtx(ctx, wait)
+		if werr != nil {
+			return 0, werr
+		}
+
+		newest, err = t.NewestRun(ctx)
+	}
+
+	if err != nil {
+		return 0, err
+	}
+
+	return newest, nil
+}
+
 // Stored says whether the realm lists a run of this key's address like r with a run number above
 // after. The realm's run line has no seed, so an earlier identical run (the same release, commit,
 // cases and differences) is told apart only by its lower number.

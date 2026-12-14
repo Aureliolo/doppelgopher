@@ -3,7 +3,6 @@ package chain_test
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,16 +13,15 @@ import (
 	"time"
 
 	"github.com/Aureliolo/doppelgopher/internal/chain"
+	"github.com/Aureliolo/doppelgopher/internal/chain/fakegnokey"
 	"github.com/Aureliolo/doppelgopher/internal/report"
 	"github.com/gnolang/gno/tm2/pkg/amino"
 	"github.com/gnolang/gno/tm2/pkg/std"
 )
 
 const (
-	fakeEnv        = "DOPPELGOPHER_FAKE_GNOKEY"
 	validPath      = "../report/testdata/valid.json"
 	runnerFiletest = "../../realm/filetests/z_runner_filetest.gno"
-	fakeHash       = "aGFzaA=="
 	timeoutID      = "timeout"
 	mapOrderID     = "map-iteration-order"
 	listedID       = "a-first"
@@ -33,106 +31,11 @@ const (
 
 // TestMain lets the test binary stand in for gnokey in mode "chain".
 func TestMain(m *testing.M) {
-	mode := os.Getenv(fakeEnv)
-	if mode == "" {
-		m.Run()
-
-		return
+	if code, ok := fakegnokey.Serve(); ok {
+		os.Exit(code)
 	}
 
-	if mode == "chain" {
-		if !fakeChain() {
-			os.Exit(1)
-		}
-
-		return
-	}
-
-	os.Exit(1)
-}
-
-// fakeChain answers like gnokey against a flaky node. FAKE_FAILS broadcasts fail first with
-// FAKE_ERROR, counted in the file FAKE_COUNT. Each sign appends its arguments and stdin to the
-// file FAKE_SIGNS and writes a signature unique to that signing into the transaction file, and each
-// broadcast appends the transaction file's bytes to FAKE_SENT. FAKE_PRICE is the auth/gasprice
-// answer, and FAKE_RENDER the runner page.
-func fakeChain() bool {
-	args := strings.Join(os.Args[1:], " ")
-
-	switch {
-	case strings.HasPrefix(args, "query auth/gasprice"):
-		price := os.Getenv("FAKE_PRICE")
-		if price == "" {
-			_, _ = os.Stderr.WriteString("502 Bad Gateway\n")
-
-			return false
-		}
-
-		_, _ = os.Stdout.WriteString("height: 0\ndata: " + price + "\n")
-	case strings.HasPrefix(args, "list"):
-		_, _ = os.Stdout.WriteString("0. k (local) - addr: g1abc pub: gpub1x, path: <nil>\n")
-	case strings.HasPrefix(args, "query vm/qrender"):
-		_, _ = os.Stdout.WriteString("height: 0\ndata: " + os.Getenv("FAKE_RENDER") + "\n")
-	case strings.HasPrefix(args, "maketx call"):
-		_, _ = os.Stdout.WriteString("{\"msg\":[],\"signatures\":null}\n")
-	case strings.HasPrefix(args, "query auth/accounts/"):
-		_, _ = os.Stdout.WriteString(
-			"height: 0\ndata: {\"BaseAccount\":{\"account_number\":\"7\",\"sequence\":\"3\"}}\n")
-	case strings.HasPrefix(args, "sign "):
-		fakeSign(args)
-	default:
-		prev, _ := os.ReadFile(os.Getenv("FAKE_COUNT")) //nolint:gosec // a test stand-in
-		n := len(prev)
-
-		//nolint:gosec // a test stand-in
-		_ = os.WriteFile(os.Getenv("FAKE_COUNT"), append(prev, 'x'), 0o600)
-
-		fakeAppend("FAKE_SENT", fakeTxFile(args)+"\n")
-
-		fails, _ := strconv.Atoi(os.Getenv("FAKE_FAILS"))
-		if n < fails {
-			// FAKE_ERROR may list one error per attempt, separated by ||. The last one repeats.
-			errs := strings.Split(os.Getenv("FAKE_ERROR"), "||")
-			_, _ = os.Stderr.WriteString(errs[min(n, len(errs)-1)] + "\n")
-
-			return false
-		}
-
-		_, _ = os.Stdout.WriteString("TX HASH:    " + fakeHash + "\n")
-	}
-
-	return true
-}
-
-func fakeAppend(env, text string) {
-	path := os.Getenv(env)
-	prev, _ := os.ReadFile(path) //nolint:gosec // a test stand-in
-
-	_ = os.WriteFile(path, append(prev, text...), 0o600) //nolint:gosec // a test stand-in
-}
-
-// fakeTxFile is the content of the transaction file, the last argument of sign and broadcast.
-func fakeTxFile(args string) string {
-	fields := strings.Fields(args)
-	data, _ := os.ReadFile(fields[len(fields)-1]) //nolint:gosec // a test stand-in
-
-	return string(data)
-}
-
-func fakeSign(args string) {
-	stdin, _ := io.ReadAll(os.Stdin)
-	prev, _ := os.ReadFile(os.Getenv("FAKE_SIGNS")) //nolint:gosec // a test stand-in
-	n := strings.Count(string(prev), "\n")
-
-	fakeAppend("FAKE_SIGNS", args+" | stdin "+strings.TrimSpace(string(stdin))+"\n")
-
-	fields := strings.Fields(args)
-	path := fields[slices.Index(fields, "-tx-path")+1]
-	unsigned, _ := os.ReadFile(path) //nolint:gosec // a test stand-in
-
-	signed := slices.Concat(unsigned, []byte("signature-"+strconv.Itoa(n)))
-
-	_ = os.WriteFile(path, signed, 0o600) //nolint:gosec // a test stand-in
+	m.Run()
 }
 
 func readValid(t *testing.T) *report.Report {
@@ -284,7 +187,7 @@ func TestSignTakesThePasswordOnStdinOnly(t *testing.T) {
 
 	hash, err := tgt.SendRetrying(
 		context.Background(), chain.Call{Func: "F", Args: []string{"a"}}, "secret", nil, nil)
-	if err != nil || hash != fakeHash {
+	if err != nil || hash != fakegnokey.Hash {
 		t.Fatalf("hash %q, err %v", hash, err)
 	}
 
@@ -335,7 +238,7 @@ func chainTarget(
 	t *testing.T, fails int, errText, render string,
 ) *chain.Target {
 	t.Helper()
-	t.Setenv(fakeEnv, "chain")
+	t.Setenv(fakegnokey.Env, "chain")
 
 	dir := t.TempDir()
 
@@ -426,7 +329,7 @@ func TestSendRetriesTransientErrors(t *testing.T) {
 	waits := []time.Duration{tick, tick, tick}
 
 	hash, err := tgt.SendRetrying(context.Background(), chain.Call{Func: "F"}, "p", waits, nil)
-	if err != nil || hash != fakeHash || broadcasts(t) != 3 {
+	if err != nil || hash != fakegnokey.Hash || broadcasts(t) != 3 {
 		t.Fatalf("hash %q, err %v, broadcasts %d", hash, err, broadcasts(t))
 	}
 }
@@ -498,7 +401,7 @@ func TestSendSignsAgainAfterARejectedStaleSequence(t *testing.T) {
 
 	hash, err := tgt.SendRetrying(
 		context.Background(), chain.Call{Func: "F"}, "p", []time.Duration{tick, tick, tick}, nil)
-	if err != nil || hash != fakeHash || broadcasts(t) != 2 {
+	if err != nil || hash != fakegnokey.Hash || broadcasts(t) != 2 {
 		t.Fatalf("hash %q, err %v, broadcasts %d, want the hash after 2", hash, err, broadcasts(t))
 	}
 }
@@ -557,7 +460,7 @@ func retryWithStoreOf(t *testing.T, r *report.Report, render string) retryResult
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestRetrySkipsAReportThatLanded(t *testing.T) {
-	r, row := realmRunReport(t), realmRunLine(t)
+	r, row := realmRunReport(t), fakegnokey.RunLine(t, runnerFiletest)
 
 	res := retryWithStoreOf(t, r, row)
 	if res.err != nil || res.hash != "" || res.sent != 1 {
@@ -567,7 +470,7 @@ func TestRetrySkipsAReportThatLanded(t *testing.T) {
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestRetrySkipsAReportThatLandedForTheOfficialRunner(t *testing.T) {
-	r, row := realmRunReport(t), realmRunLine(t)
+	r, row := realmRunReport(t), fakegnokey.RunLine(t, runnerFiletest)
 	row = strings.Replace(row, " on "+r.Gno.Ref+" ",
 		" on ["+r.Gno.Ref+"](/r/doppelgopher/doppelgopher:release/"+r.Gno.Ref+") ", 1)
 
@@ -579,7 +482,7 @@ func TestRetrySkipsAReportThatLandedForTheOfficialRunner(t *testing.T) {
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestStoredNeedsARunNumberAboveTheOneNotedBefore(t *testing.T) {
-	r, row := realmRunReport(t), realmRunLine(t)
+	r, row := realmRunReport(t), fakegnokey.RunLine(t, runnerFiletest)
 	older := strings.Replace(row, "Run 1,", "Run 4,", 1)
 	newer := strings.Replace(row, "Run 1,", "Run 5,", 1)
 
@@ -604,13 +507,55 @@ func TestStoredNeedsARunNumberAboveTheOneNotedBefore(t *testing.T) {
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestNewestRunReadsTheHighestNumber(t *testing.T) {
-	row := realmRunLine(t)
+	row := fakegnokey.RunLine(t, runnerFiletest)
 	page := "- " + strings.Replace(row, "Run 1,", "Run 7,", 1) + "\n- " +
 		strings.Replace(row, "Run 1,", "Run 12,", 1) + "\n- " + row
 
 	got, err := chainTarget(t, 0, "", page).NewestRun(context.Background())
 	if err != nil || got != 12 {
 		t.Fatalf("newest %d, err %v, want 12", got, err)
+	}
+}
+
+func failRenders(t *testing.T, n int) {
+	t.Helper()
+	t.Setenv("FAKE_RENDER_COUNT", filepath.Join(t.TempDir(), "renders"))
+	t.Setenv("FAKE_RENDER_FAILS", strconv.Itoa(n))
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestNewestRunReadRetriesThenSubmitSendsOnce(t *testing.T) {
+	tgt := chainTarget(t, 0, "", "- "+fakegnokey.RunLine(t, runnerFiletest))
+	failRenders(t, 1)
+
+	waits := []time.Duration{time.Millisecond, time.Millisecond}
+
+	newest, err := tgt.NewestRunRetrying(context.Background(), waits)
+	if err != nil || newest != 1 {
+		t.Fatalf("newest %d, err %v, want 1", newest, err)
+	}
+
+	_, err = tgt.SendRetrying(context.Background(), chain.Call{Func: "F"}, "p", waits, nil)
+	if err != nil || broadcasts(t) != 1 {
+		t.Fatalf("err %v, %d broadcasts, want one", err, broadcasts(t))
+	}
+}
+
+//nolint:paralleltest // t.Setenv in the helper
+func TestNewestRunReadThatAlwaysFailsSendsNothing(t *testing.T) {
+	tgt := chainTarget(t, 0, "", "- "+fakegnokey.RunLine(t, runnerFiletest))
+	failRenders(t, 100)
+
+	newest, err := tgt.NewestRunRetrying(
+		context.Background(), []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond})
+	if err == nil || newest != 0 {
+		t.Fatalf("newest %d, err %v, want an error", newest, err)
+	}
+
+	//nolint:gosec // the test's own temp file
+	data, _ := os.ReadFile(os.Getenv("FAKE_RENDER_COUNT"))
+	if len(data) != 4 || broadcasts(t) != 0 {
+		t.Fatalf("%d reads, %d broadcasts, want 4 and 0", len(data), broadcasts(t))
 	}
 }
 
@@ -624,37 +569,18 @@ func realmRunReport(t *testing.T) *report.Report {
 	return r
 }
 
-// realmRunLine returns the run line the realm itself printed in its runner filetest, and
-// realmRunReport the report that line stands for.
-func realmRunLine(t *testing.T) string {
+func wantHashAfterTwoBroadcasts(t *testing.T, res retryResult) {
 	t.Helper()
 
-	data, err := os.ReadFile(runnerFiletest)
-	if err != nil {
-		t.Fatal(err)
+	if res.err != nil || res.hash != fakegnokey.Hash || res.sent != 2 {
+		t.Fatalf("%+v, want the hash after two broadcasts", res)
 	}
-
-	const prefix = "// - Run 1, "
-
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if !strings.HasPrefix(line, prefix) {
-			continue
-		}
-
-		return strings.TrimPrefix(line, "// ")
-	}
-
-	t.Fatalf("no %q line in %s", prefix, runnerFiletest)
-
-	return ""
 }
 
 //nolint:paralleltest // t.Setenv in the helper
 func TestRetrySendsAgainWhenReportDidNotLand(t *testing.T) {
 	res := retryWithStore(t, "No runs from this address.")
-	if res.err != nil || res.hash != fakeHash || res.sent != 2 {
-		t.Fatalf("%+v, want the hash after two broadcasts", res)
-	}
+	wantHashAfterTwoBroadcasts(t, res)
 }
 
 func TestCatalogueMarksOwnFindsFromTheKnownList(t *testing.T) {
@@ -691,9 +617,7 @@ func TestCatalogueMarksOwnFindsFromTheKnownList(t *testing.T) {
 //nolint:paralleltest // t.Setenv in the helper
 func TestRetryBroadcastsTheSameSignedBytesAfterATimeout(t *testing.T) {
 	res := retryWithStore(t, "No runs from this address.")
-	if res.err != nil || res.hash != fakeHash || res.sent != 2 {
-		t.Fatalf("%+v, want the hash after two broadcasts", res)
-	}
+	wantHashAfterTwoBroadcasts(t, res)
 
 	if n := len(signings(t)); n != 1 {
 		t.Fatalf("signed %d times, want once", n)
