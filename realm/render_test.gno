@@ -1247,7 +1247,7 @@ func seedReal(cur realm) {
 	SetBucket(cross(cur), "panic-message-text", "Panic message text differs from Go", "known", 6538, false, "", "", "", "")
 	SetBucket(cross(cur), "panic-nil-recover", "panic(nil) recovers as nil (Go 1.17)", "intended", 0, false, "", "", "", "")
 	SetBucket(cross(cur), "shadowed-builtin-name", "Shadowing a predeclared name is rejected", "intended", 0, false, "", "", "", "")
-	SetBucket(cross(cur), "slice-to-array-pointer", "Slice to array pointer unsupported", "intended", 0, false, "", "", "", "")
+	SetBucket(cross(cur), "slice-to-array-pointer", "Slice to array pointer rejected", "known", 4337, false, "", "", "", "")
 	SetBucket(cross(cur), "foreign-object-direct-write", "Another realm's object: no direct writes", "intended", 0, false, "", "", "", "")
 	SetBucket(cross(cur), "unreal-object-single-op", "Fresh aliased arg gives unreal object", "known", 5694, false, "", "", "", "")
 	testing.SetRealm(testing.NewUserRealm(alice))

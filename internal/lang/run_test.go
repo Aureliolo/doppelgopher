@@ -95,7 +95,7 @@ func checkBuckets(t *testing.T, r *report.Report) {
 		idAppendGrowth:                {verdictKnown, 6613},
 		idArrayOrder:                  {verdictKnown, 6614},
 		"interface-method-expression": {verdictKnown, 5787},
-		"slice-to-array-pointer":      {verdictIntended, 0},
+		"slice-to-array-pointer":      {verdictKnown, 4337},
 		idPanicText:                   {verdictKnown, 6538},
 		"panic-nil-recover":           {verdictIntended, 0},
 	}
