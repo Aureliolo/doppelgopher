@@ -4,7 +4,7 @@
 
 `.github/workflows/nightly.yml` runs every night and by hand. It lists Gno's `master` branch and every release tag from v1.7.0 on with `git ls-remote` (`scripts/gno-refs.sh`). For each ref it runs `lang` (200 cases) and `persist` (100 cases) with the date as the seed, as `YYYYMMDD`. A check job stops after 40 minutes, and each step has a limit of its own that fits inside it. Each check's report is uploaded as soon as the check ends, as the artifacts `reports-<ref>-lang` and `reports-<ref>-persist`, even when a later step fails or times out.
 
-A ref whose Gno does not build is written to the job summary as unsupported. Any other failure, such as the network, a clone or a module download, fails the step. The other refs carry on. A check that builds and then fails fails its job, and still does not stop the others. The `persist` report names the ref, not the module version it was built with.
+In `lang`, a ref whose Gno does not build is written to the job summary as unsupported. Any other failure, such as the network, a clone or a module download, fails the step, and so does a build failure in `persist`. The other refs carry on. A check that builds and then fails fails its job, and still does not stop the others. The `persist` report names the ref, not the module version it was built with.
 
 ## Deploying the realm
 

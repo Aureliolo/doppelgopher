@@ -74,13 +74,13 @@ Run this from the clone, and point `releases` at the directory of your realm:
 
 For each ref it builds that Gno ref, deploys the realm through that ref's VM keeper, the code a gno.land node uses to accept a package, and runs the realm's `gno test` with that ref. The keeper applies its own checks: type check, imports and package rules. Without `-refs` it asks GitHub for the refs that `scripts/gno-refs.sh` lists: `master` and every release from v1.7.0. Pass `-refs` for the releases you support. `-src` is the clone's directory, `.` by default, so pass it when you run from another directory. The first run builds each ref from source and takes a few minutes for each. Later runs reuse the build of every ref, found by its commit, so a rerun with cached builds takes about a minute. The builds are kept in a `doppelgopher` folder under your user cache directory, such as `~/.cache` on Linux. Delete that folder to clear them, or pass `-no-cache` to build every ref afresh and keep nothing. The Gno modules it downloads stay in your Go module cache. `-summary` writes the same table as Markdown, for a GitHub job summary. `-dep` takes the directory of a package the realm imports and may repeat. Each is deployed before the realm at every ref, in the order given, so a dep that imports another dep comes after it. Progress goes to stderr, one line as each ref starts and one as its row finishes, or one saying why it failed, and the table goes to stdout. Under a failing test's row, stderr shows the first lines of its message. When a deploy is refused for an import the ref's examples lack, stderr says to pass `-dep` for it. The table and the exit code do not change.
 
-`./doppelgopher deploy -pkg DIR [-dep DIR]` deploys one package on the linked Gno release, v1.8.1, without running its tests. It exits 0 when the deploy is accepted. It exits 1 and prints the first line of the reason when it is refused.
-
 The exit code of `releases` is 0 when no ref breaks the realm, 1 when a ref breaks it, and 2 when the tool itself fails. Exit 0 with no tests means the realm deploys at every ref, and its behaviour was not checked. The tests column says `pass` or `fail` with the first failing test. It says `none` when the realm has no tests, and `not run` after a refused deploy.
+
+`./doppelgopher deploy -pkg DIR [-dep DIR]` deploys one package on the Gno version in `go.mod`, without running its tests. It exits 0 when the deploy is accepted. It exits 1 and prints the first line of the reason when it is refused. It exits 2 on any other error. `-dep` may repeat.
 
 ## Your calls as separate transactions or one: `shapes`
 
-`shapes` is separate from the release check. It runs on one Gno release only, v1.8.1, the version in this repository's `go.mod`. `doppelgopher shapes -pkg DIR -calls FILE [-dep DIR]` deploys the realm in DIR on one fresh in-process keeper and runs the calls as one transaction each. It then deploys the realm on a second fresh keeper and sends all the calls as the messages of one transaction. The same user sends both, so `IsUserCall` checks behave as on a chain. It prints each call whose result or panic differs, and any difference in `Render("")` after the last call. Exit 0 means the shapes agree, 1 a difference, and 2 a refused deploy or any other error, such as a bad calls file.
+`shapes` is separate from the release check. It runs on one Gno release only, the version in this repository's `go.mod`. `doppelgopher shapes -pkg DIR -calls FILE [-dep DIR]` deploys the realm in DIR on one fresh in-process keeper and runs the calls as one transaction each. It then deploys the realm on a second fresh keeper and sends all the calls as the messages of one transaction. The same user sends both, so `IsUserCall` checks behave as on a chain. It prints each call whose result or panic differs, and any difference in `Render("")` after the last call. Exit 0 means the shapes agree, 1 a difference, and 2 a refused deploy or any other error, such as a bad calls file.
 
 FILE has one call per line: the function name, then its arguments separated by spaces, each as one `-args` value of `gnokey maketx call`. An argument with spaces goes in double quotes. A `#` at the start of a word starts a comment.
 
@@ -106,7 +106,7 @@ Render after the last call diverged
 
 As on a real chain, the first failing call aborts the one transaction and undoes the calls before it, so the first `Add` is lost and the last one is not run. Sent one by one, the first `Add` and the last `Add` both count. The tool names the aborting call and how many earlier calls it undid, but only when earlier calls ran.
 
-The realm is deployed at `gno.land/r/<package name>`. It can import the standard library and any `gno.land/p` or `gno.land/r` package in the examples folder of Gno v1.8.1, which are deployed first. An import the examples lack is named in the error. `-dep` takes the directory of a package the realm imports, may repeat, and works as it does for `releases`.
+The realm is deployed at `gno.land/r/<package name>`. It can import the standard library and any `gno.land/p` or `gno.land/r` package in the examples folder of the Gno version in `go.mod`, which are deployed first. An import the examples lack is named in the error. `-dep` takes the directory of a package the realm imports, may repeat, and works as it does for `releases`.
 
 ## Use it in CI
 
@@ -170,7 +170,7 @@ A pass means every ref you named deployed the realm and passed its tests. It doe
 
 ### Running the checks
 
-These two checks run behind the scoreboard. They test Gno itself, not your realm.
+These two checks run behind the scoreboard.
 
 Build the `doppelgopher` binary as in the Quick start, then:
 
@@ -229,20 +229,23 @@ Three are filed issues awaiting triage. The fourth is a new trigger posted as a 
 
 ## Scoreboard and the nightly run
 
-`realm/` is the scoreboard, a Gno realm that stores run reports and shows them on gnoweb. It has four kinds of page:
+`realm/` is the scoreboard, a Gno realm that stores run reports and shows them on gnoweb. It has these pages:
 
-- a home page with the latest run for each check and release
+- an Overview home page
+- Releases, the latest run for each check and release
+- Differences, every bucket in one list
+- About, which explains the numbers
 - a page for each ref
 - a page for each bucket, with its example, its program and a chart of its count across releases
 - a page for each runner
 
-Anyone can submit a run, and the caller's address is the runner. Runs cannot be edited or deleted. The realm checks the shape of every run and rejects a bad one whole. Only the deployer can set a bucket's title, verdict, issue and example. The deployer names one official runner, the nightly job. Only its runs are charted. A bucket whose issue was filed from Doppelgopher's own findings shows as `found` on the release pages and as `found by Doppelgopher` on its own page. `known.json` marks it with `"found": true`, as in `{"id": "...", "title": "...", "issue": 1234, "found": true}`. Results from other runners show under their own address.
+Anyone can submit a run, and the caller's address is the runner. Runs cannot be edited or deleted. The realm checks the shape of every run and rejects a bad one whole. Only the deployer can set a bucket's title, verdict, issue and example. The deployer names one official runner, the nightly job. Only its runs are charted. A bucket whose issue was filed from Doppelgopher's own findings shows as `found` in the Differences and release lists and as `found by Doppelgopher` on its own page. `known.json` marks it with `"found": true`, as in `{"id": "...", "title": "...", "issue": 1234, "found": true}`. Results from other runners show under their own address.
 
 Live scoreboard: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/board5/doppelgopher
 
 The realm sits in a `board5` folder because deployed realm code cannot change, and each redeploy takes a new path.
 
-The nightly workflow is a GitHub Actions job. Every night it runs `lang` and `persist` against Gno's `master` and every release from v1.7.0, and sends the reports to the scoreboard realm. After each run it adds a catalogue entry for every new bucket. A bucket shows as `uncatalogued`, meaning it has no title or verdict yet, only until then. [docs/nightly.md](docs/nightly.md) has the setup, the `submit` and `catalogue` commands and the local node test.
+The nightly workflow is a GitHub Actions job. Every night it runs `lang` and `persist` against Gno's `master` and every release from v1.7.0, and sends the reports to the scoreboard realm. After each run it adds a catalogue entry for every new bucket. Until then, a new bucket shows as `uncatalogued`, meaning it has no title or verdict yet. [docs/nightly.md](docs/nightly.md) has the setup, the `submit` and `catalogue` commands and the local node test.
 
 ## Related projects
 

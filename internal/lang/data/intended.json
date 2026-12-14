@@ -6,5 +6,6 @@
   {"id": "builtin-min-max", "title": "min and max (Go 1.21) are rejected", "link": "https://docs.gno.land/resources/go-gno-compatibility"},
   {"id": "shadowed-builtin-name", "title": "Shadowing a predeclared name is rejected", "link": "https://docs.gno.land/resources/go-gno-compatibility#reserved-identifiers"},
   {"id": "foreign-object-direct-write", "title": "Another realm's object: no direct writes", "link": "https://docs.gno.land/resources/go-gno-compatibility"},
+  {"id": "slice-to-array-pointer", "title": "Slice to array pointer unsupported", "link": "https://docs.gno.land/resources/go-gno-compatibility"},
   {"id": "math-log", "title": "Go 1.27 math.Log wrong on subnormals", "link": "https://docs.gno.land/resources/go-gno-compatibility"}
 ]
