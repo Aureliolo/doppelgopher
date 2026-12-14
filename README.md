@@ -146,7 +146,7 @@ Flags that both checks share: `-cases`, `-seed`, `-workers` (default 4) and `-ou
 
 `realm/` is a Gno realm that stores run reports and shows them on gnoweb pages: a home page with the latest run for each check and release, a page for each release, a page for each bucket with its example, its program and a chart of the releases where it appears, and a page for each runner. Anyone can submit a run, and the caller's address is the runner. Runs cannot be edited or deleted. The realm checks the shape of every run and refuses a bad one whole. Only the deployer can set a bucket's title, verdict, issue and example. A bucket whose issue was filed from Doppelgopher's own findings shows the verdict `found by Doppelgopher`. `known.json` marks it with `"found": true`, as in `{"id": "...", "title": "...", "issue": 1234, "found": true}`. Results from the official runner are charted. Results from other runners show under their own address.
 
-Live scoreboard: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/board4/doppelgopher
+Live scoreboard: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/board5/doppelgopher
 
 A GitHub Actions workflow runs both checks every night against Gno's `master` and every release from v1.7.0, and sends the reports to the realm. [docs/nightly.md](docs/nightly.md) has the setup, the `submit` and `catalogue` commands and the local chain test.
 
@@ -230,7 +230,7 @@ Three are filed issues awaiting triage. The fourth is a new trigger posted as a 
 
 Anyone can submit a run, and the caller's address is the runner. Runs cannot be edited or deleted. The realm checks the shape of every run and rejects a bad one whole. Only the deployer can set a bucket's title, verdict, issue and example. The deployer names one official runner, the nightly job. Only its runs are charted. Results from other runners show under their own address.
 
-Live scoreboard: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/board4/doppelgopher
+Live scoreboard: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/board5/doppelgopher
 
 The nightly workflow is a GitHub Actions job. Every night it runs `lang` and `persist` against Gno's `master` and every release from v1.7.0, and sends the reports to the scoreboard realm. After each run it adds a catalogue entry for every new bucket. A bucket shows as `uncatalogued`, meaning it has no title or verdict yet, only until then. [docs/nightly.md](docs/nightly.md) has the setup, the `submit` and `catalogue` commands and the local node test.
 
