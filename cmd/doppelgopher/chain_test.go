@@ -4,23 +4,37 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Aureliolo/doppelgopher/internal/chain/fakegnokey"
 )
 
 const (
-	validReport   = "../../internal/report/testdata/valid.json"
-	badReport     = "../../internal/report/testdata/bad.json"
-	missingFile   = "missing.json"
-	cmdSubmit     = "submit"
-	cmdCatalogue  = "catalogue"
-	flagDry       = "-dry"
-	flagReport    = "-report"
-	flagChainID   = "-chainid"
-	listIntended  = "testdata/intended.json"
-	listKnown     = "testdata/known.json"
-	setBucketFunc = "'-func' 'SetBucket'"
+	runnerFiletest = "../../realm/filetests/z_runner_filetest.gno"
+	validReport    = "../../internal/report/testdata/valid.json"
+	badReport      = "../../internal/report/testdata/bad.json"
+	missingFile    = "missing.json"
+	cmdSubmit      = "submit"
+	cmdCatalogue   = "catalogue"
+	flagDry        = "-dry"
+	flagReport     = "-report"
+	flagChainID    = "-chainid"
+	listIntended   = "testdata/intended.json"
+	listKnown      = "testdata/known.json"
+	setBucketFunc  = "'-func' 'SetBucket'"
 )
+
+// TestMain lets the test binary stand in for gnokey when fakegnokey.Env is set.
+func TestMain(m *testing.M) {
+	if code, ok := fakegnokey.Serve(); ok {
+		os.Exit(code)
+	}
+
+	m.Run()
+}
 
 func realmFlags(realm, remote, key string) []string {
 	return []string{"-realm", realm, "-remote", remote, flagChainID, "dev", "-key", key}
@@ -161,5 +175,69 @@ func TestCatalogueMissingList(t *testing.T) {
 	args := append([]string{cmdCatalogue, flagDry, "-intended", missingFile}, dryFlags()...)
 	if got := run(args, &out, &errOut); got != exitFound {
 		t.Fatalf("exit %d, want %d", got, exitFound)
+	}
+}
+
+// submitAgainstFake runs a real submit with a fake gnokey whose first renderFails runner page
+// reads fail, and returns the exit code and how many reads and broadcasts happened.
+type submitResult struct{ code, reads, sends int }
+
+func submitAgainstFake(t *testing.T, renderFails int) submitResult {
+	t.Helper()
+
+	dir := t.TempDir()
+	counts := map[string]string{
+		"FAKE_COUNT": "count", "FAKE_SIGNS": "signs", "FAKE_SENT": "sent",
+		"FAKE_RENDER_COUNT": "reads",
+	}
+
+	for env, name := range counts {
+		t.Setenv(env, filepath.Join(dir, name))
+	}
+
+	t.Setenv(fakegnokey.Env, "chain")
+	t.Setenv("FAKE_FAILS", "0")
+	t.Setenv("FAKE_RENDER_FAILS", strconv.Itoa(renderFails))
+	t.Setenv("FAKE_RENDER", "- "+fakegnokey.RunLine(t, runnerFiletest))
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	saved := retryWaits
+	retryWaits = []time.Duration{time.Millisecond, time.Millisecond}
+
+	t.Cleanup(func() { retryWaits = saved })
+
+	var out, errOut bytes.Buffer
+
+	args := append(
+		[]string{cmdSubmit, flagReport, validReport, "-gnokey", self, "-gas-fee", "1ugnot"},
+		dryFlags()...)
+	code := run(args, &out, &errOut)
+
+	count := func(name string) int {
+		data, _ := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // the test's own temp file
+
+		return len(data)
+	}
+
+	return submitResult{code, count("reads"), count("count")}
+}
+
+//nolint:paralleltest // see submitAgainstFake
+func TestSubmitRetriesTheNewestRunReadThenSendsOnce(t *testing.T) {
+	got := submitAgainstFake(t, 1)
+	if got != (submitResult{0, 2, 1}) {
+		t.Fatalf("exit, reads, broadcasts %v, want 0, 2, 1", got)
+	}
+}
+
+//nolint:paralleltest // see submitAgainstFake
+func TestSubmitWithAnUnreadableNewestRunSendsNothing(t *testing.T) {
+	got := submitAgainstFake(t, 100)
+	if got != (submitResult{exitFound, 3, 0}) {
+		t.Fatalf("exit, reads, broadcasts %v, want %d, 3, 0", got, exitFound)
 	}
 }
