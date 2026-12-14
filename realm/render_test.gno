@@ -114,14 +114,14 @@ func TestOverviewAsksItsQuestionAndExplainsTheTwoChecks(cur realm, t *testing.T)
 	Submit(cross(cur), "lang", "v1.8.1", commit, "go1", 1, 10, "x:1")
 	Submit(cross(cur), "lang", "master", commit, "go1", 1, 10, "x:1;y:1")
 	lang := Render("overview/lang")
-	uassert.True(t, strings.Contains(lang, "**Doppelgopher.** Do Gno master and v1.8.1 show the same differences between Go and Gno? No."), lang)
+	uassert.True(t, strings.Contains(lang, "**Doppelgopher.** Do master and v1.8.1 show the same differences? No: master 2, v1.8.1 1."), lang)
 	uassert.True(t, strings.Contains(lang, "lang: same code in Go and Gno. persist: one transaction against many."))
 	reset()
 	official = alice
 	testing.SetRealm(testing.NewUserRealm(alice))
 	Submit(cross(cur), "persist", "v1.8.1", commit, "", 1, 10, "x:1")
 	Submit(cross(cur), "persist", "master", commit, "", 1, 10, "x:1")
-	uassert.True(t, strings.Contains(Render(""), "show the same differences between one transaction and many? Yes."))
+	uassert.True(t, strings.Contains(Render(""), "show the same differences? Yes: 1 on both."))
 }
 
 func TestOverviewHeadlineAnswersWhetherMasterAndTheReleaseAgree(cur realm, t *testing.T) {
@@ -132,12 +132,12 @@ func TestOverviewHeadlineAnswersWhetherMasterAndTheReleaseAgree(cur realm, t *te
 	Submit(cross(cur), "lang", "master", commit, "go1", 1, 10, "x:2")
 	Submit(cross(cur), "persist", "v1.8.1", commit, "", 1, 10, "")
 	Submit(cross(cur), "persist", "master", commit, "", 1, 10, "")
-	uassert.True(t, strings.Contains(Render("overview/lang"), "Yes. Go code behaves the same on master and v1.8.1: the same 1 difference on both."))
-	uassert.True(t, strings.Contains(Render(""), "Yes. Realm code behaves the same on master and v1.8.1, with no differences."))
+	uassert.True(t, strings.Contains(Render("overview/lang"), "show the same differences? Yes: 1 on both."))
+	uassert.True(t, strings.Contains(Render(""), "show the same differences? Yes: none on either."))
 	Submit(cross(cur), "lang", "master", commit, "go1", 2, 10, "x:2;y:1")
-	uassert.True(t, strings.Contains(Render("overview/lang"), "No. Go code differs: master shows 2 differences, v1.8.1 shows 1, and they share 1."))
+	uassert.True(t, strings.Contains(Render("overview/lang"), "No: master 2, v1.8.1 1."))
 	Submit(cross(cur), "lang", "master", commit, "go1", 3, 10, "z:1")
-	uassert.True(t, strings.Contains(Render("overview/lang"), "master shows 1 difference, v1.8.1 shows 1, and they share 0."))
+	uassert.True(t, strings.Contains(Render("overview/lang"), "No: master 1, v1.8.1 1."))
 }
 
 func TestOverviewHeadlineWithoutATaggedReleaseOrARun(cur realm, t *testing.T) {
@@ -202,11 +202,11 @@ func TestHomeGrammarForOneRunner(cur realm, t *testing.T) {
 func TestDifferencesListsTheNewestRelease(cur realm, t *testing.T) {
 	seed(cur)
 	page := Render("differences")
-	hasLine(t, page, "## Differences on v1.8.1")
+	hasLine(t, page, "Differences on v1.8.1.")
 	hasLine(t, page, "- [Found by the tool]("+baseURL+":bucket/own-find) (lang): 4 of 100 cases, found, [#77](https://github.com/gnolang/gno/issues/77).")
 	hasLine(t, page, "- [Append growth differs]("+baseURL+":bucket/slice-cap) (lang): 3 of 100 cases, known, [#4242](https://github.com/gnolang/gno/issues/4242).")
 	hasLine(t, page, "- [Fresh bug]("+baseURL+":bucket/fresh-bug) (lang): 2 of 100 cases, unreported.")
-	hasLine(t, page, "- [zero-day]("+baseURL+":bucket/zero-day) (lang): 1 of 100 cases, uncatalogued.")
+	hasLine(t, Render("differences/2"), "- [zero-day]("+baseURL+":bucket/zero-day) (lang): 1 of 100 cases, uncatalogued.")
 	hasLine(t, page, verdictLegend)
 	uassert.True(t, len(verdictLegend) <= rowChars, "the legend takes one row")
 }
@@ -239,7 +239,7 @@ func TestVerdictNewReadsAsUnreported(cur realm, t *testing.T) {
 
 func TestOwnFindsAreSeparateFromKnownIssues(cur realm, t *testing.T) {
 	seed(cur)
-	hasLine(t, Render("release/v1.8.1"), "- [Found by the tool]("+baseURL+":bucket/own-find) (lang): 4 of 100 cases, found, [#77](https://github.com/gnolang/gno/issues/77).")
+	hasLine(t, Render("release/v1.8.1/2"), "- [Found by the tool]("+baseURL+":bucket/own-find) (lang): 4 of 100 cases, found, [#77](https://github.com/gnolang/gno/issues/77).")
 	hasLine(t, Render("release/v1.8.1/2"), "- [Append growth differs]("+baseURL+":bucket/slice-cap) (lang): 3 of 100 cases, known, [#4242](https://github.com/gnolang/gno/issues/4242).")
 	bucket := Render("bucket/own-find")
 	uassert.True(t, strings.Contains(bucket, ". Verdict: found by Doppelgopher, [#77](https://github.com/gnolang/gno/issues/77)\n"))
@@ -360,8 +360,8 @@ func TestLegendFollowsTheCheckTheBucketWasSeenIn(cur realm, t *testing.T) {
 	uassert.True(t, strings.Contains(lang, "Go is what Go printed. Gno is what Gno printed."))
 	uassert.False(t, strings.Contains(lang, "transaction"))
 	persist := Render("bucket/persist-one")
-	uassert.True(t, strings.Contains(persist, "one tx is the run as one transaction or as one crossing call. per op is the run with one transaction per operation."))
-	uassert.True(t, strings.Contains(persist, "one tx says it was not run and per op holds the error."))
+	uassert.True(t, strings.Contains(persist, "one tx is one transaction or one crossing call. per op is one transaction each."))
+	uassert.True(t, strings.Contains(persist, "one tx is not run and per op holds the error."))
 	uassert.False(t, strings.Contains(persist, "what Go printed"))
 }
 
@@ -399,10 +399,10 @@ func TestReleasePageListsBucketsWithVerdictAndIssue(cur realm, t *testing.T) {
 	uassert.False(t, strings.Contains(page, "seed"))
 	hasLine(t, page, "- [Fresh bug]("+baseURL+":bucket/fresh-bug) (lang): 2 of 100 cases, unreported.")
 	hasLine(t, page, "- [Map iteration order differs]("+baseURL+":bucket/map-order) (lang): 5 of 100 cases, intended.")
-	hasLine(t, Render("release/v1.8.1/2"), "- [zero-day]("+baseURL+":bucket/zero-day) (lang): 1 of 100 cases, uncatalogued.")
+	hasLine(t, Render("release/v1.8.1/3"), "- [zero-day]("+baseURL+":bucket/zero-day) (lang): 1 of 100 cases, uncatalogued.")
 	hasLine(t, page, verdictLegend)
-	uassert.True(t, strings.Contains(page, "Page 1 of 2."), "five buckets need two pages")
-	uassert.True(t, strings.Contains(Render("release/v1.8.1/3"), "# Not found"))
+	uassert.True(t, strings.Contains(page, "Page 1 of 3."), "five buckets need three pages")
+	uassert.True(t, strings.Contains(Render("release/v1.8.1/4"), "# Not found"))
 	uassert.False(t, strings.Contains(page, "99"), "other runners must not appear")
 	uassert.True(t, strings.Contains(Render("release/v1.9.0"), "No official run for this release."))
 }
@@ -569,16 +569,16 @@ func TestExampleOpensAtTheFirstDifferingLineWithBothSidesTogether(cur realm, t *
 	deployer = carol
 	testing.SetRealm(testing.NewUserRealm(carol))
 	var left, right []string
-	for i := 1; i <= 10; i++ {
+	for i := 1; i <= 4; i++ {
 		left = append(left, "line"+strconv.Itoa(i))
 		right = append(right, "line"+strconv.Itoa(i))
 	}
-	left[6], right[6] = "state=old", "state=new"
+	left[2], right[2] = "state=old", "state=new"
 	SetBucket(cross(cur), "d", "D", "new", 0, false, "prog", strings.Join(left, "\n"), strings.Join(right, "\n"), "v1.8.1")
 	page := Render("bucket/d/example")
-	hasLine(t, page, "**Example** from [v1.8.1]("+baseURL+":release/v1.8.1): left and right first differ at line 7.")
+	hasLine(t, page, "**Example** from [v1.8.1]("+baseURL+":release/v1.8.1): left and right first differ at line 3.")
 	pad := strings.Repeat(" ", markWidth)
-	want := "```\n" + pad + " 5 | line5\n" + pad + " 6 | line6\nleft    7 | state=old\nright   7 | state=new\n" + pad + " 8 | line8\n" + pad + " 9 | line9\n" + pad + "10 | line10\n```\n"
+	want := "```\n" + pad + " 2 | line2\nleft    3 | state=old\nright   3 | state=new\n" + pad + " 4 | line4\n```\n"
 	uassert.True(t, strings.Contains(page, want), page)
 	uassert.False(t, strings.Contains(page, "line1\n"), "only a little context before the first difference")
 	uassert.False(t, strings.Contains(page, "Page "), "one page needs no pager")
@@ -716,7 +716,7 @@ func TestUncataloguedBucketPageHasCountsPerRelease(cur realm, t *testing.T) {
 // about 320 pixels from the nav line down, a text row being 24, a gap between blocks 12, a table row 41,
 // a code box 32 of padding plus 24 a row. rowChars is how many characters one row holds there.
 const (
-	pixelBudget = 320
+	pixelBudget = 270
 	rowChars    = 94
 	lineChars   = 104
 	h2Chars     = 60 // a heading is set at 24px bold, so a row holds about 60 characters
@@ -1230,4 +1230,59 @@ func TestOverviewGridShowsAFortyCharacterTitleWholeAndFitsOneScreen(cur realm, t
 func TestListTitleKeepsATitleOfFortyCharactersWhole(cur realm, t *testing.T) {
 	info := &BucketInfo{Title: "Shadowing a predeclared name is rejected"}
 	uassert.Equal(t, info.Title, listTitle("shadowed", info, listTitleMax))
+}
+
+// seedReal is the shape of the live board: five refs with long names, ten lang and two persist differences with real titles.
+func seedReal(cur realm) {
+	reset()
+	deployer = carol
+	official = alice
+	testing.SetRealm(testing.NewUserRealm(carol))
+	SetBucket(cross(cur), "append-capacity-growth", "append grows to cap==len, quadratic gas", "known", 6613, true, "", "", "", "")
+	SetBucket(cross(cur), "builtin-min-max", "min and max (Go 1.21) are rejected", "intended", 0, false, "", "", "", "")
+	SetBucket(cross(cur), "interface-method-expression", "Interface method expressions rejected", "known", 5787, false, "", "", "", "")
+	SetBucket(cross(cur), "math-pow", "math pow", "new", 0, false, "", "", "", "")
+	SetBucket(cross(cur), "nil-dereference", "Unnamed struct nil deref not recoverable", "known", 6612, true, "", "", "", "")
+	SetBucket(cross(cur), "out-of-order-array-literal", "Unsized array keys out of order: refused", "known", 6614, true, "", "", "", "")
+	SetBucket(cross(cur), "panic-message-text", "Panic message text differs from Go", "known", 6538, false, "", "", "", "")
+	SetBucket(cross(cur), "panic-nil-recover", "panic(nil) recovers as nil (Go 1.17)", "intended", 0, false, "", "", "", "")
+	SetBucket(cross(cur), "shadowed-builtin-name", "Shadowing a predeclared name is rejected", "intended", 0, false, "", "", "", "")
+	SetBucket(cross(cur), "slice-to-array-pointer", "Slice to array pointer rejected", "known", 3501, false, "", "", "", "")
+	SetBucket(cross(cur), "foreign-object-direct-write", "Another realm's object: no direct writes", "intended", 0, false, "", "", "", "")
+	SetBucket(cross(cur), "unreal-object-single-op", "Fresh aliased arg gives unreal object", "known", 5694, false, "", "", "", "")
+	testing.SetRealm(testing.NewUserRealm(alice))
+	lang := "append-capacity-growth:37;builtin-min-max:1;interface-method-expression:1;math-pow:1;nil-dereference:16;out-of-order-array-literal:1;panic-message-text:110;panic-nil-recover:17;shadowed-builtin-name:1;slice-to-array-pointer:1"
+	persist := "foreign-object-direct-write:6;unreal-object-single-op:6"
+	for i, ref := range []string{"v1.7.0", "v1.7.1", "v1.8.0", "v1.8.1", "master"} {
+		Submit(cross(cur), "lang", ref, commit, "go1.27.4", int64(i+1), 200, lang)
+		Submit(cross(cur), "persist", ref, commit2, "", int64(i+1), 100, persist)
+	}
+}
+
+func TestEveryViewOfTheLiveBoardFitsOneScreen(cur realm, t *testing.T) {
+	seedReal(cur)
+	for _, p := range []string{"", "overview/lang", "overview/persist", "about", "releases", "differences", "differences/2", "differences/3", "release/master", "release/v1.8.1", "bucket/append-capacity-growth", "bucket/nil-dereference"} {
+		assertFits(t, p, Render(p))
+	}
+	uassert.Equal(t, 3, assertEveryPageFits(t, "differences"))
+	for _, p := range []string{"", "overview/lang", "overview/persist"} {
+		uassert.True(t, len(visible(strings.Split(Render(p), "\n")[2])) <= rowChars, p+": the headline takes one row")
+	}
+}
+
+func TestHeadlineTakesOneRowWithTheLongestRealRefNames(cur realm, t *testing.T) {
+	reset()
+	official = alice
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.10.0", commit, "go1", 1, 1000, "x:1;y:1")
+	Submit(cross(cur), "lang", "master", commit, "go1", 1, 1000, "x:1;y:1")
+	for _, answer := range []string{"Yes: 2 on both.", "No: master 12, v1.10.0 10."} {
+		if strings.HasPrefix(answer, "No") {
+			Submit(cross(cur), "lang", "master", commit, "go1", 2, 1000, "a:1;b:1;c:1;d:1;e:1;f:1;g:1;h:1;i:1;j:1;k:1;l:1")
+			Submit(cross(cur), "lang", "v1.10.0", commit, "go1", 2, 1000, "a:1;b:1;c:1;d:1;e:1;f:1;g:1;h:1;i:1;j:1")
+		}
+		line := strings.Split(Render("overview/lang"), "\n")[2]
+		uassert.True(t, strings.Contains(line, answer), line)
+		uassert.True(t, len(visible(line)) <= rowChars, line)
+	}
 }

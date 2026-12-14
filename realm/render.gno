@@ -266,16 +266,16 @@ func orderedRefs() []string {
 // Page sizes are what fits under gnoweb's header and footer at 1280x720, measured with the fit check.
 // A heading is set larger than the text, so it costs about two rows of list.
 const (
-	releasesPerPage       = 7
-	differencesPerPage    = 5
-	releaseBucketsPerPage = 3
-	runnerRunsPerPage     = 7
-	exampleRowsPerPage    = 7
-	programRowsPerPage    = 7
-	bucketReleasesPerPage = 7
+	releasesPerPage       = 5
+	differencesPerPage    = 4
+	releaseBucketsPerPage = 2
+	runnerRunsPerPage     = 5
+	exampleRowsPerPage    = 4
+	programRowsPerPage    = 4
+	bucketReleasesPerPage = 5
 	overviewRows          = 2
 	overviewColumns       = 5
-	diffContextRows       = 2
+	diffContextRows       = 1
 )
 
 const verdictLegend = "unreported: on no list. found: our issue. known: others' issue. intended: Gno documents it."
@@ -309,7 +309,7 @@ func noOfficial(view string) string {
 	return nav(view) + "\n\nNo official runner is set yet.\n"
 }
 
-// overviewTabs switches the overview between the two checks.
+// overviewTabs switches the overview between the two checks and says what each compares.
 func overviewTabs(mode string) string {
 	parts := make([]string, len(modes))
 	for i, m := range modes {
@@ -322,12 +322,12 @@ func overviewTabs(mode string) string {
 	return strings.Join(parts, " | ") + ". lang: same code in Go and Gno. persist: one transaction against many."
 }
 
-// checkWords names what a check compares, for the headline.
-func checkWords(mode string) (subject, between string) {
+// subjectOf names what a check runs, for the headline.
+func subjectOf(mode string) string {
 	if mode == ModeLang {
-		return "Go code", "Go and Gno"
+		return "Go code"
 	}
-	return "Realm code", "one transaction and many"
+	return "Realm code"
 }
 
 // newestRelease is the newest tagged release with an official run, or "".
@@ -342,7 +342,7 @@ func newestRelease(refs []string) string {
 
 // headline asks whether master (the newest ref) and the newest release show the same differences, and answers.
 func headline(mode string, refs []string) string {
-	subject, between := checkWords(mode)
+	subject := subjectOf(mode)
 	newest, release := refs[len(refs)-1], newestRelease(refs)
 	run := officialRun(mode, newest)
 	if run == nil {
@@ -360,15 +360,14 @@ func headline(mode string, refs []string) string {
 		return false
 	})
 	pair := newest + " and " + release
-	ask := "**Doppelgopher.** Do Gno " + pair + " show the same differences between " + between + "? "
+	ask := "**Doppelgopher.** Do " + pair + " show the same differences? "
 	switch {
 	case both != run.Buckets.Size() || both != other.Buckets.Size():
-		return ask + "No. " + subject + " differs: " + newest + " shows " + plural(run.Buckets.Size(), "difference") + ", " +
-			release + " shows " + strconv.Itoa(other.Buckets.Size()) + ", and they share " + strconv.Itoa(both) + "."
+		return ask + "No: " + newest + " " + strconv.Itoa(run.Buckets.Size()) + ", " + release + " " + strconv.Itoa(other.Buckets.Size()) + "."
 	case both == 0:
-		return ask + "Yes. " + subject + " behaves the same on " + pair + ", with no differences."
+		return ask + "Yes: none on either."
 	}
-	return ask + "Yes. " + subject + " behaves the same on " + pair + ": the same " + plural(both, "difference") + " on both."
+	return ask + "Yes: " + strconv.Itoa(both) + " on both."
 }
 
 // Cell states of the overview grid.
@@ -491,19 +490,17 @@ func renderOverview(mode string) string {
 		cols = cols[len(cols)-overviewColumns:]
 	}
 	table, total := overviewTable(mode, cols)
-	out := nav("") + "\n\n" + headline(mode, refs) + "\n\n" + overviewTabs(mode) + "\n\n" + table
+	tabs := overviewTabs(mode)
 	if total > 0 {
-		out += "\n"
 		newest := refs[len(refs)-1]
 		if n := len(bucketLines(newest, mode)); n > 0 {
-			out += "[" + plural(n, mode+" difference") + " on " + newest + "](" + baseURL + ":differences)."
+			tabs += " [" + plural(n, mode+" difference") + " on " + newest + "](" + baseURL + ":differences)."
 		}
 		if total > overviewRows {
-			out += " Showing " + strconv.Itoa(overviewRows) + " of " + strconv.Itoa(total) + " seen on these releases, changes first."
+			tabs += " Showing " + strconv.Itoa(overviewRows) + " of " + strconv.Itoa(total) + " seen on these releases, changes first."
 		}
-		out += "\n"
 	}
-	return out
+	return nav("") + "\n\n" + headline(mode, refs) + "\n\n" + tabs + "\n\n" + table
 }
 
 func renderReleases(page int) string {
@@ -576,11 +573,11 @@ func renderDifferences(page int) string {
 		return notFound()
 	}
 	var b strings.Builder
-	b.WriteString(nav("differences") + "\n\n## Differences")
+	b.WriteString(nav("differences") + "\n\nDifferences")
 	if newest != "" {
 		b.WriteString(" on " + newest)
 	}
-	b.WriteString("\n\n")
+	b.WriteString(".\n\n")
 	if len(lines) == 0 {
 		b.WriteString("No differences found.\n")
 		return b.String()
@@ -678,9 +675,8 @@ func legend(mode string) string {
 	case ModeLang:
 		return "Go is what Go printed. Gno is what Gno printed. Lines starting with @ are the checked results."
 	case ModePersist:
-		return "Both sides run the same operations on the same realm. one tx is the run as one transaction or as one crossing call. " +
-			"per op is the run with one transaction per operation. " +
-			"When an operation fails as a transaction of its own there is nothing to compare, so one tx says it was not run and per op holds the error."
+		return "Both sides run the same operations. one tx is one transaction or one crossing call. per op is one transaction each. " +
+			"If one fails alone, one tx is not run and per op holds the error."
 	}
 	return "The two sides are the two results being compared, Go and Gno for lang, one transaction and many for persist."
 }
