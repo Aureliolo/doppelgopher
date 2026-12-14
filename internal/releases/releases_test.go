@@ -2,6 +2,7 @@ package releases_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,6 +75,48 @@ func TestProgressWritesOneLinePerRefStartAndResult(t *testing.T) {
 		if !slices.Contains(lines, want) {
 			t.Errorf("progress lacks %q:\n%s", want, progress)
 		}
+	}
+}
+
+type probed struct {
+	fake
+
+	cached bool
+	err    error
+}
+
+func (p probed) Cached(releases.Ref) (bool, error) { return p.cached, p.err }
+
+func TestProgressSaysCachedWhenTheBuildIsReused(t *testing.T) {
+	t.Parallel()
+
+	var log strings.Builder
+
+	checker := probed{fake: fake{refOld: {Tests: releases.TestsPass}}, cached: true}
+	p := &releases.Progress{Checker: checker, W: &log}
+
+	_, err := p.Check("pkg", releases.Ref{Name: refOld})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := log.String()
+	if !strings.HasPrefix(got, "v1.8.1: cached\n") || strings.Contains(got, "building") {
+		t.Errorf("progress %q", log.String())
+	}
+}
+
+func TestMissingRefPrintsOneLine(t *testing.T) {
+	t.Parallel()
+
+	var log strings.Builder
+
+	missing := fmt.Errorf("%w: v9", releases.ErrNoRef)
+	p := &releases.Progress{Checker: probed{err: missing}, W: &log}
+
+	_, err := releases.CheckAll(p, "pkg", []releases.Ref{{Name: "v9"}})
+	if err == nil || err.Error() != "no such Gno ref: v9" || log.String() != "" {
+		t.Errorf("error %v, progress %q", err, log.String())
 	}
 }
 

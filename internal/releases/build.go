@@ -92,6 +92,28 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 	return res, err
 }
 
+// Cached reports whether the ref's build is already in the cache. It fails with ErrNoRef for a ref that does not exist.
+func (b *Builder) Cached(ref Ref) (bool, error) {
+	modfile, err := b.prepare(ref)
+	if err != nil {
+		return false, err
+	}
+
+	commit, err := b.commitOf(ref, modfile)
+	if err != nil || b.CacheDir == "" {
+		return false, err
+	}
+
+	digest, err := srcDigest(b.Src)
+	if err != nil {
+		return false, err
+	}
+
+	_, ok := lookup(b.CacheDir, cacheKey(commit, digest))
+
+	return ok, nil
+}
+
 func (b *Builder) build(ref Ref) (tools, error) {
 	b.mu.Lock()
 
@@ -133,31 +155,43 @@ func (b *Builder) goCmd(args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func (b *Builder) buildOnce(ref Ref) (tools, error) {
-	dir := filepath.Join(b.Work, ref.Name)
-	modfile := "-modfile=" + filepath.Join(dir, "m.mod")
+// refDir is the ref's work directory.
+func (b *Builder) refDir(ref Ref) string { return filepath.Join(b.Work, ref.Name) }
+
+// prepare gives the ref its work directory with a copy of the module files, and returns the -modfile flag.
+func (b *Builder) prepare(ref Ref) (string, error) {
+	dir := b.refDir(ref)
 
 	err := os.MkdirAll(dir, dirMode)
 	if err != nil {
-		return tools{}, fmt.Errorf("make work directory: %w", err)
+		return "", fmt.Errorf("make work directory: %w", err)
 	}
 
 	for _, name := range []string{"go.mod", "go.sum"} {
 		//nolint:gosec // the repository's own files
 		data, readErr := os.ReadFile(filepath.Join(b.Src, name))
 		if readErr != nil {
-			return tools{}, fmt.Errorf("read %s: %w", name, readErr)
+			return "", fmt.Errorf("read %s: %w", name, readErr)
 		}
 
 		//nolint:gosec // under the scratch directory
 		err = os.WriteFile(filepath.Join(dir, "m"+filepath.Ext(name)), data, fileMode)
 		if err != nil {
-			return tools{}, fmt.Errorf("copy %s: %w", name, err)
+			return "", fmt.Errorf("copy %s: %w", name, err)
 		}
 	}
 
+	return "-modfile=" + filepath.Join(dir, "m.mod"), nil
+}
+
+func (b *Builder) buildOnce(ref Ref) (tools, error) {
+	modfile, err := b.prepare(ref)
+	if err != nil {
+		return tools{}, err
+	}
+
 	if b.CacheDir == "" {
-		return b.compile(ref.Version, modfile, dir)
+		return b.compile(ref.Version, modfile, b.refDir(ref))
 	}
 
 	return b.cachedBuild(ref, modfile)

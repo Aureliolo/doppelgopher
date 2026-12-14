@@ -2,6 +2,7 @@
 package releases
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -48,6 +49,15 @@ type Checker interface {
 	Check(pkg string, ref Ref) (Result, error)
 }
 
+// ErrNoRef is the error for a Gno ref that does not exist.
+var ErrNoRef = errors.New("no such Gno ref")
+
+// cacheProber is a Checker that can say before a check whether the ref's build is reused. Its error is ErrNoRef
+// when the ref does not exist.
+type cacheProber interface {
+	Cached(ref Ref) (bool, error)
+}
+
 // Progress is a Checker that writes each ref's start and result row to W as they happen.
 type Progress struct {
 	Checker Checker
@@ -57,7 +67,20 @@ type Progress struct {
 
 // Check runs the wrapped checker and reports around it.
 func (p *Progress) Check(pkg string, ref Ref) (Result, error) {
-	p.sayf("%s: building", ref.Name)
+	state := "building"
+
+	if prober, ok := p.Checker.(cacheProber); ok {
+		cached, err := prober.Cached(ref)
+		if errors.Is(err, ErrNoRef) {
+			return Result{}, err //nolint:wrapcheck // the error names the ref
+		}
+
+		if err == nil && cached {
+			state = "cached"
+		}
+	}
+
+	p.sayf("%s: %s", ref.Name, state)
 
 	start := time.Now()
 
@@ -107,6 +130,10 @@ func CheckAll(checker Checker, pkg string, refs []Ref) ([]Result, error) {
 	wg.Wait()
 
 	for i, err := range errs {
+		if errors.Is(err, ErrNoRef) {
+			return nil, err
+		}
+
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", refs[i].Name, err)
 		}

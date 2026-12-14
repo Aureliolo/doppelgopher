@@ -48,8 +48,8 @@ func langCmd(args []string, stdout, stderr io.Writer) int {
 	fs.DurationVar(&cfg.Timeout, "timeout", defaultTimeout, "limit for each build or run")
 	fs.StringVar(&out, "out", "report.json", "report file to write")
 
-	if fs.Parse(args) != nil {
-		return exitUsage
+	if code, done := parseFlags(fs, args); done {
+		return code
 	}
 
 	if cfg.Gno == "" || cfg.Ref == "" {

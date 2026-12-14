@@ -23,9 +23,8 @@ func runPersist(args []string, stdout, stderr io.Writer) int {
 	fs.Int64Var(&opts.Seed, "seed", 1, "seed of the first case")
 	fs.IntVar(&opts.Workers, "workers", defaultWorkers, "cases run in parallel")
 
-	err := fs.Parse(args)
-	if err != nil {
-		return exitUsage
+	if code, done := parseFlags(fs, args); done {
+		return code
 	}
 
 	r, err := persist.Run(opts)

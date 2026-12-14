@@ -53,7 +53,11 @@ func deployCmd(args []string, stdout, stderr io.Writer) int {
 
 	deps := depFlag(fs)
 
-	if fs.Parse(args) != nil || *pkg == "" {
+	if code, done := parseFlags(fs, args); done {
+		return code
+	}
+
+	if *pkg == "" {
 		return exitUsage
 	}
 
@@ -95,7 +99,11 @@ func releasesCmd(args []string, stdout, stderr io.Writer) int {
 	)
 	noCache := fs.Bool("no-cache", false, "build every ref afresh and keep nothing between runs")
 
-	if fs.Parse(args) != nil || *pkg == "" {
+	if code, done := parseFlags(fs, args); done {
+		return code
+	}
+
+	if *pkg == "" {
 		say(stderr, "releases needs -pkg")
 
 		return exitUsage
