@@ -3,6 +3,7 @@ package persist
 import (
 	"errors"
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
@@ -114,14 +115,14 @@ func (c *chain) deployImports(
 	files []*std.MemFile,
 	deployed map[string]bool,
 ) ([]string, error) {
-	imports, err := importsOf(files)
+	src, err := scanGno(files)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrRefused, firstLine(err))
 	}
 
 	var missing []string
 
-	for _, imp := range imports {
+	for _, imp := range src.imports {
 		impDir := filepath.Join(examples, filepath.FromSlash(imp))
 
 		_, err = os.Stat(impDir)
@@ -144,10 +145,16 @@ func (c *chain) deployImports(
 	return missing, nil
 }
 
-// importsOf lists the gno.land packages the files import.
-func importsOf(files []*std.MemFile) ([]string, error) {
-	var imports []string
+// gnoSource is what one parse of the realm's files gives: the gno.land packages they import and the plain functions
+// they declare.
+type gnoSource struct {
+	imports  []string
+	declared map[string]bool
+}
 
+// scanGno parses the .gno files once.
+func scanGno(files []*std.MemFile) (*gnoSource, error) {
+	src := &gnoSource{declared: map[string]bool{}}
 	fset := token.NewFileSet()
 
 	for _, f := range files {
@@ -155,7 +162,7 @@ func importsOf(files []*std.MemFile) ([]string, error) {
 			continue
 		}
 
-		parsed, err := parser.ParseFile(fset, f.Name, f.Body, parser.ImportsOnly)
+		parsed, err := parser.ParseFile(fset, f.Name, f.Body, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", f.Name, err)
 		}
@@ -163,10 +170,16 @@ func importsOf(files []*std.MemFile) ([]string, error) {
 		for _, spec := range parsed.Imports {
 			imp, _ := strconv.Unquote(spec.Path.Value)
 			if strings.HasPrefix(imp, "gno.land/") {
-				imports = append(imports, imp)
+				src.imports = append(src.imports, imp)
+			}
+		}
+
+		for _, decl := range parsed.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
+				src.declared[fn.Name.Name] = true
 			}
 		}
 	}
 
-	return imports, nil
+	return src, nil
 }

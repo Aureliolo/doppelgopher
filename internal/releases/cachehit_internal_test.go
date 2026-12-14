@@ -121,6 +121,10 @@ func TestCacheHitSkipsTheBuildAndANewCommitMisses(t *testing.T) {
 
 var errUnknownRevision = errors.New("go list: invalid version: unknown revision v9.9.9")
 
+var errNetwork = errors.New("go list: invalid version: Get proxy.golang.org: connection refused")
+
+var missingRef = Ref{Name: "v9.9.9", Version: "v9.9.9"}
+
 func TestCachedTellsAReusedBuildAndAMissingRef(t *testing.T) {
 	t.Parallel()
 
@@ -152,8 +156,17 @@ func TestCachedTellsAReusedBuildAndAMissingRef(t *testing.T) {
 		return "", errUnknownRevision
 	}}
 
-	_, err = gone.Cached(Ref{Name: "v9.9.9", Version: "v9.9.9"})
+	_, err = gone.Cached(missingRef)
 	if !errors.Is(err, ErrNoRef) {
 		t.Fatalf("missing ref gave %v", err)
+	}
+
+	down := &Builder{Src: src, Work: t.TempDir(), run: func(...string) (string, error) {
+		return "", errNetwork
+	}}
+
+	_, err = down.Cached(missingRef)
+	if err == nil || errors.Is(err, ErrNoRef) {
+		t.Fatalf("a network error gave %v", err)
 	}
 }

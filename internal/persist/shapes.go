@@ -4,9 +4,6 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"io"
 	"os"
 	"slices"
@@ -201,46 +198,20 @@ func CheckShapes(dir string, calls []Call, deps ...string) ([]string, []string, 
 	return nil, agreed, nil
 }
 
-// checkDeclared refuses a call to a function the realm does not declare. It checks nothing when a file does not
-// parse as Go, since the realm may then use syntax only Gno reads.
+// checkDeclared refuses a call to a function the realm does not declare.
 func checkDeclared(files []*std.MemFile, calls []Call) error {
-	declared, ok := declaredFuncs(files)
-	if !ok {
-		return nil
+	src, err := scanGno(files)
+	if err != nil {
+		return err
 	}
 
 	for i, c := range calls {
-		if !declared[c.Fn] {
+		if !src.declared[c.Fn] {
 			return fmt.Errorf("%w: call %d: %s is not declared by the realm", errCalls, i+1, c.Fn)
 		}
 	}
 
 	return nil
-}
-
-// declaredFuncs names the plain functions of the realm's files, and is false when a file does not parse as Go.
-func declaredFuncs(files []*std.MemFile) (map[string]bool, bool) {
-	declared := map[string]bool{}
-	fset := token.NewFileSet()
-
-	for _, f := range files {
-		if !strings.HasSuffix(f.Name, ".gno") {
-			continue
-		}
-
-		parsed, err := parser.ParseFile(fset, f.Name, f.Body, parser.SkipObjectResolution)
-		if err != nil {
-			return nil, false
-		}
-
-		for _, d := range parsed.Decls {
-			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil {
-				declared[fn.Name.Name] = true
-			}
-		}
-	}
-
-	return declared, true
 }
 
 // readRealm reads the realm in dir. The keeper requires the last element of the path to be the package name.

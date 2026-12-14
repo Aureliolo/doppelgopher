@@ -19,7 +19,7 @@ const (
 	digestChars = 16
 )
 
-var noSuchRef = regexp.MustCompile(`unknown revision|invalid version`)
+var noSuchRef = regexp.MustCompile(`unknown revision`)
 
 var (
 	errNoCommit   = errors.New("go list gave no commit for the ref")

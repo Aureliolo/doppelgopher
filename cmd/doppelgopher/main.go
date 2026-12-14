@@ -87,7 +87,7 @@ func parseFlags(fs *flag.FlagSet, args []string) (int, bool) {
 }
 
 func validate(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "-h" {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help") {
 		say(stdout, "usage: doppelgopher validate <report.json>")
 
 		return 0
