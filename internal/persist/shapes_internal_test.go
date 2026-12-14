@@ -239,7 +239,7 @@ func TestShapesDeploysTheRealmsExampleImports(t *testing.T) {
 func TestShapesNamesAMissingImport(t *testing.T) {
 	t.Parallel()
 
-	source := "package own\n\nimport \"gno.land/p/nobody/missing\"\n\nvar _ = missing.X\n"
+	source := "package own\n\nimport \"gno.land/p/nobody/missing\"\n\nvar _ = missing.X\n\nfunc Bump(cur realm) {}\n"
 
 	_, _, err := CheckShapes(realmDir(t, source), parse(t, "Bump\n"))
 	if err == nil || !strings.Contains(err.Error(), "gno.land/p/nobody/missing") {

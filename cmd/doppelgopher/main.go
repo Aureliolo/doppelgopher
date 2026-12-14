@@ -2,6 +2,8 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -61,12 +63,36 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
+	if len(args) > 0 {
+		say(stderr, "unknown command: "+args[0])
+	}
+
 	say(stderr, usage)
 
 	return exitUsage
 }
 
+// parseFlags parses args. When done is true the command returns code now: 0 after -h, 2 on a bad flag.
+func parseFlags(fs *flag.FlagSet, args []string) (int, bool) {
+	err := fs.Parse(args)
+
+	switch {
+	case err == nil:
+		return 0, false
+	case errors.Is(err, flag.ErrHelp):
+		return 0, true
+	default:
+		return exitUsage, true
+	}
+}
+
 func validate(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help") {
+		say(stdout, "usage: doppelgopher validate <report.json>")
+
+		return 0
+	}
+
 	if len(args) != 1 {
 		say(stderr, usage)
 

@@ -19,6 +19,8 @@ const (
 	digestChars = 16
 )
 
+var noSuchRef = regexp.MustCompile(`unknown revision`)
+
 var (
 	errNoCommit   = errors.New("go list gave no commit for the ref")
 	errUnreadable = errors.New("store build: entry unreadable after rename")
@@ -144,6 +146,10 @@ func (b *Builder) commitOf(ref Ref, modfile string) (string, error) {
 		gnoModule+"@"+ref.Version,
 	)
 	if err != nil {
+		if noSuchRef.MatchString(err.Error()) {
+			return "", fmt.Errorf("%w: %s", ErrNoRef, ref.Name)
+		}
+
 		return "", err
 	}
 

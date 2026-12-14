@@ -32,6 +32,9 @@ func TestRunExitCodes(t *testing.T) {
 		{"lang with a ref only", []string{cmdLang, "-gno-ref", "v1"}, 2},
 		{"persist without cases", []string{cmdPersist, flagCases, "0"}, 2},
 		{"persist unknown flag", []string{cmdPersist, "-nope"}, 2},
+		{"validate -h", []string{cmdValidate, "-h"}, 0},
+		{"validate -help", []string{cmdValidate, "-help"}, 0},
+		{"validate --help", []string{cmdValidate, "--help"}, 0},
 		{"validate good", []string{cmdValidate, testdata + "valid.json"}, 0},
 		{"validate missing file", []string{cmdValidate, "nope.json"}, 1},
 		{"validate bad report", []string{cmdValidate, testdata + "bad.json"}, 1},
@@ -132,5 +135,25 @@ func TestHelpListsEveryCommand(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if got := run([]string{"nope"}, &out, &errOut); got != 2 {
 		t.Fatalf("bad command: exit %d", got)
+	}
+
+	if !strings.Contains(errOut.String(), "unknown command: nope\nusage: doppelgopher") {
+		t.Fatalf("bad command said %q", errOut.String())
+	}
+}
+
+func TestCommandHelpPrintsFlagsAndExitsZero(t *testing.T) {
+	t.Parallel()
+
+	for cmd := range strings.FieldsSeq("lang persist shapes validate submit catalogue releases deploy") {
+		var out, errOut bytes.Buffer
+
+		if got := run([]string{cmd, "-h"}, &out, &errOut); got != 0 {
+			t.Errorf("%s -h: exit %d (stderr %q)", cmd, got, errOut.String())
+		}
+
+		if out.String()+errOut.String() == "" || strings.Contains(errOut.String(), "needs") {
+			t.Errorf("%s -h: stdout %q, stderr %q", cmd, out.String(), errOut.String())
+		}
 	}
 }

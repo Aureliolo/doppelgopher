@@ -36,6 +36,7 @@ func TestShapesExitCodes(t *testing.T) {
 	}{
 		{"agree", "Bump\nPeek\n", 0, "both shapes agree"},
 		{"differ", "Bump\nFail\nBump\n", 1, "call 3 (Bump) diverged"},
+		{"undeclared", "Bump\nNope\n", 2, "Nope is not declared"},
 		{"bad line", "Bump\nPeek \"open\n", 2, "line 2"},
 	}
 	for _, tc := range tests {

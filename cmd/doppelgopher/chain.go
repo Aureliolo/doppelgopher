@@ -117,8 +117,8 @@ func submitCmd(args []string, stdout, stderr io.Writer) int {
 	fs, c := newChainFlags("submit", stderr)
 	path := fs.String("report", "", "run report to send (required)")
 
-	if fs.Parse(args) != nil {
-		return exitUsage
+	if code, done := parseFlags(fs, args); done {
+		return code
 	}
 
 	if *path == "" || !c.complete() {
@@ -171,8 +171,8 @@ func catalogueCmd(args []string, stdout, stderr io.Writer) int {
 	intendedPath := fs.String("intended", defaultIntended, "intended-differences list")
 	knownPath := fs.String("known", defaultKnown, "known-issues list")
 
-	if fs.Parse(args) != nil {
-		return exitUsage
+	if code, done := parseFlags(fs, args); done {
+		return code
 	}
 
 	if !c.complete() {

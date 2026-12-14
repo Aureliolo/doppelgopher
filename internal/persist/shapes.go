@@ -166,6 +166,11 @@ func CheckShapes(dir string, calls []Call, deps ...string) ([]string, []string, 
 		return nil, nil, err
 	}
 
+	err = checkDeclared(realm.files, calls)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	many, err := runShape(tc, realm, calls, deps, runMany)
 	if err != nil {
 		return nil, nil, err
@@ -191,6 +196,22 @@ func CheckShapes(dir string, calls []Call, deps ...string) ([]string, []string, 
 	}
 
 	return nil, agreed, nil
+}
+
+// checkDeclared refuses a call to a function the realm does not declare.
+func checkDeclared(files []*std.MemFile, calls []Call) error {
+	src, err := scanGno(files)
+	if err != nil {
+		return err
+	}
+
+	for i, c := range calls {
+		if !src.declared[c.Fn] {
+			return fmt.Errorf("%w: call %d: %s is not declared by the realm", errCalls, i+1, c.Fn)
+		}
+	}
+
+	return nil
 }
 
 // readRealm reads the realm in dir. The keeper requires the last element of the path to be the package name.

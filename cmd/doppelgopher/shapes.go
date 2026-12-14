@@ -17,9 +17,8 @@ func shapesCmd(args []string, stdout, stderr io.Writer) int {
 	callsFile := fs.String("calls", "", "file with one call per line")
 	deps := depFlag(fs)
 
-	err := fs.Parse(args)
-	if err != nil {
-		return exitUsage
+	if code, done := parseFlags(fs, args); done {
+		return code
 	}
 
 	if *pkg == "" || *callsFile == "" {
