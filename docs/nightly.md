@@ -24,7 +24,7 @@ doppelgopher catalogue -realm gno.land/r/<address>/doppelgopher -remote https://
 
 The `addpkg` at `-gas-wanted 200000000` was accepted on Onyx and used 155,070,008 gas.
 
-`SetOfficial` names the one official runner, once, and only the deployer may call it. Then `catalogue` fills the bucket titles. For the nightly submit job, set the secrets `GNO_KEY_ARMOR` and `GNO_KEY_PASSWORD` and the variable `GNO_REALM` (the package path above).
+`SetOfficial` names the one official runner, once, and only the deployer may call it. Then `catalogue` fills the bucket titles. For the nightly submit job, set the secrets `GNO_KEY_ARMOR` and `GNO_KEY_PASSWORD` and the variable `GNO_REALM` (the realm path you deployed to, such as `gno.land/r/<address>/doppelgopher`).
 
 ## Sending the reports to the chain
 
