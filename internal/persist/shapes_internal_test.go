@@ -1,10 +1,13 @@
 package persist
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/gnolang/gno/tm2/pkg/std"
 )
 
 const (
@@ -60,6 +63,21 @@ func realmDir(t *testing.T, source string) string {
 	return dir
 }
 
+func depDir(t *testing.T, files map[string]string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	for name, body := range files {
+		err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return dir
+}
+
 func parse(t *testing.T, text string) []Call {
 	t.Helper()
 
@@ -76,18 +94,10 @@ func TestShapesDeploysADepBeforeTheRealm(t *testing.T) {
 
 	const source = "package own\n\nimport \"gno.land/p/demo/depp\"\n\nfunc One(cur realm) int { return depp.One() }\n"
 
-	dep := t.TempDir()
-	files := map[string]string{
+	dep := depDir(t, map[string]string{
 		"gnomod.toml": "module = \"gno.land/p/demo/depp\"\ngno = \"0.9\"\n",
 		"depp.gno":    "package depp\n\nfunc One() int { return 1 }\n",
-	}
-
-	for name, body := range files {
-		err := os.WriteFile(filepath.Join(dep, name), []byte(body), 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 
 	calls := parse(t, "One\n")
 
@@ -265,5 +275,34 @@ func TestShapesShowsThePanicTextAndNoEmptyOk(t *testing.T) {
 	_, agreed, err := CheckShapes(realmDir(t, source), parse(t, "Nop\n"))
 	if err != nil || len(agreed) != 1 || agreed[0] != "call 1 (Nop): ok" {
 		t.Fatalf("err %v, agreed %q", err, agreed)
+	}
+}
+
+func TestShapesDepIsNotBlamedOnTheExamples(t *testing.T) {
+	t.Parallel()
+
+	const source = "package own\n\nimport \"gno.land/p/demo/depp\"\n\nvar _ int = depp.Name\n\nfunc One(cur realm) {}\n"
+
+	dep := depDir(t, map[string]string{
+		"gnomod.toml": "module = \"gno.land/p/demo/depp\"\ngno = \"0.9\"\n",
+		"depp.gno":    "package depp\n\nconst Name = \"x\"\n",
+	})
+
+	_, _, err := CheckShapes(realmDir(t, source), parse(t, "One\n"), dep)
+	if err == nil ||
+		!strings.HasPrefix(err.Error(), "deploy realm: ") ||
+		strings.Contains(err.Error(), "examples lack") {
+		t.Fatalf("error %v, want a realm deploy failure that does not blame the examples", err)
+	}
+}
+
+func TestCheckDeclaredRefusesAFileThatDoesNotParse(t *testing.T) {
+	t.Parallel()
+
+	files := []*std.MemFile{{Name: "realm.gno", Body: "package own\n\nfunc ("}}
+
+	err := checkDeclared(files, parse(t, "One\n"))
+	if err == nil || errors.Is(err, errCalls) {
+		t.Fatalf("error %v, want a parse error", err)
 	}
 }

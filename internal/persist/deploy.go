@@ -123,16 +123,16 @@ func (c *chain) deployImports(
 	var missing []string
 
 	for _, imp := range src.imports {
+		if deployed[imp] {
+			continue
+		}
+
 		impDir := filepath.Join(examples, filepath.FromSlash(imp))
 
 		_, err = os.Stat(impDir)
 		if err != nil {
 			missing = append(missing, imp)
 
-			continue
-		}
-
-		if deployed[imp] {
 			continue
 		}
 

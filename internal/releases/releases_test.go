@@ -3,11 +3,14 @@ package releases_test
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Aureliolo/doppelgopher/internal/releases"
 	"github.com/Aureliolo/doppelgopher/internal/testrealm"
@@ -400,5 +403,107 @@ func TestNoTestsIsNotReportedAsWorking(t *testing.T) {
 
 	if releases.FirstBreak(results) != "" {
 		t.Fatal("no tests is not a break")
+	}
+}
+
+type countingProbe struct {
+	fake
+
+	missing string
+	checks  *int
+}
+
+func (c countingProbe) Check(pkg string, ref releases.Ref) (releases.Result, error) {
+	*c.checks++
+
+	return c.fake.Check(pkg, ref)
+}
+
+func (c countingProbe) Cached(ref releases.Ref) (bool, error) {
+	if ref.Name == c.missing {
+		return false, fmt.Errorf("%w: %s", releases.ErrNoRef, ref.Name)
+	}
+
+	return false, nil
+}
+
+func TestAMissingRefAmongSeveralFailsBeforeAnyBuild(t *testing.T) {
+	t.Parallel()
+
+	var log strings.Builder
+
+	checks := 0
+	checker := countingProbe{
+		fake:    fake{refOld: {Tests: releases.TestsPass}},
+		missing: "v9.9.9",
+		checks:  &checks,
+	}
+	p := &releases.Progress{Checker: checker, W: &log}
+
+	_, err := releases.CheckAll(p, "pkg", []releases.Ref{{Name: refOld}, {Name: "v9.9.9"}})
+	if err == nil || err.Error() != "no such Gno ref: v9.9.9" || checks != 0 || log.String() != "" {
+		t.Errorf("error %v, builds %d, progress %q", err, checks, log.String())
+	}
+}
+
+type slowProbe struct {
+	fake
+
+	mu      *sync.Mutex
+	probes  map[string]int
+	running *int
+	peak    *int
+}
+
+func (s slowProbe) Cached(ref releases.Ref) (bool, error) {
+	s.mu.Lock()
+	s.probes[ref.Name]++
+	*s.running++
+	*s.peak = max(*s.peak, *s.running)
+	s.mu.Unlock()
+
+	time.Sleep(50 * time.Millisecond)
+
+	s.mu.Lock()
+	*s.running--
+	s.mu.Unlock()
+
+	return false, nil
+}
+
+func TestEachRefIsProbedOnceAndTheProbesOverlap(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu            sync.Mutex
+		running, peak int
+	)
+
+	names := []string{"a", "b", "c", "d", "e", "f"}
+	results := fake{}
+	refs := make([]releases.Ref, 0, len(names))
+
+	for _, name := range names {
+		results[name] = releases.Result{Tests: releases.TestsPass}
+		refs = append(refs, releases.Ref{Name: name})
+	}
+
+	probes := map[string]int{}
+	checker := slowProbe{fake: results, mu: &mu, probes: probes, running: &running, peak: &peak}
+	p := &releases.Progress{Checker: checker, W: io.Discard}
+
+	_, err := releases.CheckAll(p, "pkg", refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range names {
+		if probes[name] != 1 {
+			t.Errorf("ref %s probed %d times, want 1", name, probes[name])
+		}
+	}
+
+	if peak < 2 {
+		t.Errorf("at most %d probes at once, want them to overlap", peak)
 	}
 }
