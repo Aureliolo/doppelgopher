@@ -289,8 +289,10 @@ func TestShapesDepIsNotBlamedOnTheExamples(t *testing.T) {
 	})
 
 	_, _, err := CheckShapes(realmDir(t, source), parse(t, "One\n"), dep)
-	if err == nil || strings.Contains(err.Error(), "examples lack") {
-		t.Fatalf("error %v, want a deploy failure that does not blame the examples", err)
+	if err == nil ||
+		!strings.HasPrefix(err.Error(), "deploy realm: ") ||
+		strings.Contains(err.Error(), "examples lack") {
+		t.Fatalf("error %v, want a realm deploy failure that does not blame the examples", err)
 	}
 }
 

@@ -63,31 +63,55 @@ type Progress struct {
 	Checker Checker
 	W       io.Writer
 	mu      sync.Mutex
+	probed  map[string]probe
+}
+
+type probe struct {
+	cached bool
+	err    error
 }
 
 // Cached forwards the wrapped checker's probe, so CheckAll can find a missing ref before any build.
+// Each ref is probed once: the answer is kept for Check.
 func (p *Progress) Cached(ref Ref) (bool, error) {
 	prober, ok := p.Checker.(cacheProber)
 	if !ok {
 		return false, nil
 	}
 
-	return prober.Cached(ref) //nolint:wrapcheck // the error names the ref
+	p.mu.Lock()
+	known, seen := p.probed[ref.Name]
+	p.mu.Unlock()
+
+	if seen {
+		return known.cached, known.err
+	}
+
+	cached, err := prober.Cached(ref)
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.probed == nil {
+		p.probed = map[string]probe{}
+	}
+
+	p.probed[ref.Name] = probe{cached, err}
+
+	return cached, err //nolint:wrapcheck // the error names the ref
 }
 
 // Check runs the wrapped checker and reports around it.
 func (p *Progress) Check(pkg string, ref Ref) (Result, error) {
 	state := "building"
 
-	if prober, ok := p.Checker.(cacheProber); ok {
-		cached, err := prober.Cached(ref)
-		if errors.Is(err, ErrNoRef) {
-			return Result{}, err //nolint:wrapcheck // the error names the ref
-		}
+	cached, err := p.Cached(ref)
+	if errors.Is(err, ErrNoRef) {
+		return Result{}, err
+	}
 
-		if err == nil && cached {
-			state = "cached"
-		}
+	if err == nil && cached {
+		state = "cached"
 	}
 
 	p.sayf("%s: %s", ref.Name, state)
@@ -122,18 +146,34 @@ func (p *Progress) sayf(format string, args ...any) {
 // CheckAll runs the checker on every ref, at most MaxWorkers at once, and returns the results in the order of refs.
 // A checker that can probe is asked about every ref first, so a missing one fails before any build starts.
 func CheckAll(checker Checker, pkg string, refs []Ref) ([]Result, error) {
+	sem := make(chan struct{}, MaxWorkers)
+
 	if prober, ok := checker.(cacheProber); ok {
-		for _, ref := range refs {
-			_, err := prober.Cached(ref)
+		probeErrs := make([]error, len(refs))
+
+		var probes sync.WaitGroup
+
+		for i, ref := range refs {
+			probes.Go(func() {
+				sem <- struct{}{}
+
+				defer func() { <-sem }()
+
+				_, probeErrs[i] = prober.Cached(ref)
+			})
+		}
+
+		probes.Wait()
+
+		for _, err := range probeErrs {
 			if errors.Is(err, ErrNoRef) {
-				return nil, err //nolint:wrapcheck // the error names the ref
+				return nil, err
 			}
 		}
 	}
 
 	results := make([]Result, len(refs))
 	errs := make([]error, len(refs))
-	sem := make(chan struct{}, MaxWorkers)
 
 	var wg sync.WaitGroup
 
