@@ -118,8 +118,8 @@ func checkedLines(text string) []line {
 }
 
 // sameLine tells whether two checked lines agree. Float results of the math templates also agree
-// when they are one last-bit step apart, since Go's amd64 Exp, Log and Pow run on assembly and Gno's
-// run on portable code.
+// when they are one last-bit step apart, since Go's amd64 Exp and Log run on assembly and Gno's
+// run on portable code. Pow reaches assembly through them.
 func sameLine(a, b line) bool {
 	if a == b {
 		return true
