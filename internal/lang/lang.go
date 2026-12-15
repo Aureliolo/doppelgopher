@@ -139,12 +139,12 @@ func collect(ids [][]string) []bucket {
 // since the rejection message names none of them.
 func (r *runner) classify(ctx context.Context, units []Unit) []string {
 	ids := r.classifyAll(ctx, units)
-	if !slices.Contains(ids, idMathLog) {
+	if !slices.ContainsFunc(goLogIDs, func(id string) bool { return slices.Contains(ids, id) }) {
 		return ids
 	}
 
 	return splitMathLog(ids, units, func(u Unit) bool {
-		return slices.Contains(r.classifyOne(ctx, u), idMathLog)
+		return slices.Contains(r.classifyOne(ctx, u), u.Label)
 	})
 }
 

@@ -112,26 +112,34 @@ func TestClassifyBlamesTheRejectedUnitNotTheFirstOne(t *testing.T) {
 func TestClassifySplitsMathLogByInput(t *testing.T) {
 	t.Parallel()
 
-	unit := func(lit string) Unit {
-		return Unit{Label: idMathLog, Body: "var a float64 = " + lit + "; return pF(math.Log(a))"}
-	}
-	r := &runner{stub: func(_ context.Context, src string) Outcome {
-		gno := "@math-log: 1 \n"
-		if strings.Contains(src, "1e30") || strings.Contains(src, "5e-324") {
-			gno = "@math-log: 2 \n"
-		}
-
-		return Outcome{Go: Output{Text: "@math-log: 1 \n"}, Gno: Output{Text: gno}}
-	}}
+	const big, tiny = "1e30", "5e-324"
 
 	tests := []struct {
-		lit  string
-		want []string
-	}{{"1e30", []string{idMathLogNorm}}, {"5e-324", nil}}
+		label, call, lit string
+		want             []string
+	}{
+		{idMathLog, "math.Log(a)", big, []string{idMathLogNorm}},
+		{idMathLog, "math.Log(a)", tiny, nil},
+		{idMathLog10, "math.Log10(a)", big, []string{idMathLog10}},
+		{idMathLog10, "math.Log10(a)", tiny, nil},
+		{idMathPow, "math.Pow(a, 0.1)", big, []string{idMathPow}},
+		{idMathPow, "math.Pow(a, 0.1)", tiny, nil},
+	}
 	for _, tc := range tests {
-		got := r.classify(t.Context(), []Unit{unit(tc.lit)})
+		r := &runner{stub: func(_ context.Context, src string) Outcome {
+			gno := "@" + tc.label + ": 1 \n"
+			if strings.Contains(src, big) || strings.Contains(src, tiny) {
+				gno = "@" + tc.label + ": 2 \n"
+			}
+
+			return Outcome{Go: Output{Text: "@" + tc.label + ": 1 \n"}, Gno: Output{Text: gno}}
+		}}
+		body := "var a float64 = " + tc.lit + "; return pF(" + tc.call + ")"
+		u := Unit{Label: tc.label, Body: body}
+
+		got := r.classify(t.Context(), []Unit{u})
 		if !slices.Equal(got, tc.want) {
-			t.Errorf("%s: got %v, want %v", tc.lit, got, tc.want)
+			t.Errorf("%s %s: got %v, want %v", tc.label, tc.lit, got, tc.want)
 		}
 	}
 }

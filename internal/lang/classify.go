@@ -19,13 +19,18 @@ const (
 	panicValue     = "PANIC "
 	idMathLog      = "math-log"
 	idMathLogNorm  = "math-log-normal-input"
+	idMathLog10    = "math-log10"
+	idMathPow      = "math-pow"
 )
+
+// goLogIDs are the labels whose Go code calls math.Log on the first argument.
+var goLogIDs = []string{idMathLog, idMathLog10, idMathPow}
 
 // minNormal is the smallest positive normal float64. Go 1.27's math.Log is wrong below it and
 // Gno's is right, so a difference on such an input is not a Gno difference and is not counted.
 const minNormal = 2.2250738585072014e-308
 
-// subnormalInput reports whether a math-log unit's input is a literal subnormal float64.
+// subnormalInput reports whether a unit's first input is a literal subnormal float64.
 func subnormalInput(u Unit) bool {
 	_, lit, ok := strings.Cut(u.Body, "var a float64 = ")
 	if !ok {
@@ -39,27 +44,50 @@ func subnormalInput(u Unit) bool {
 	return err == nil && v != 0 && math.Abs(v) < minNormal
 }
 
-// splitMathLog replaces the math-log id by idMathLogNorm when a math-log unit that differs has a
-// normal input, and drops it when only subnormal inputs differ. differs tells whether a unit
-// alone differs.
-func splitMathLog(ids []string, units []Unit, differs func(Unit) bool) []string {
-	var sub, norm bool
+// differingInputs reports whether units of a label differ on a subnormal and on a normal input.
+func differingInputs(label string, units []Unit, differs func(Unit) bool) inputKinds {
+	var k inputKinds
 
 	for _, u := range units {
-		if u.Label != idMathLog || !differs(u) {
+		if u.Label != label || !differs(u) {
 			continue
 		}
 
 		if subnormalInput(u) {
-			sub = true
+			k.sub = true
 		} else {
-			norm = true
+			k.norm = true
 		}
 	}
 
-	out := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == idMathLog })
-	if norm || !sub {
-		out = append(out, idMathLogNorm)
+	return k
+}
+
+// inputKinds records whether differing units had subnormal and normal inputs.
+type inputKinds struct{ sub, norm bool }
+
+// splitMathLog handles each goLogIDs id the same way. When a unit of that label that differs has a
+// normal input, the id stays (math-log becomes idMathLogNorm). When only subnormal inputs differ,
+// the id is dropped. differs tells whether a unit alone differs.
+func splitMathLog(ids []string, units []Unit, differs func(Unit) bool) []string {
+	out := slices.Clone(ids)
+
+	for _, id := range goLogIDs {
+		if !slices.Contains(out, id) {
+			continue
+		}
+
+		k := differingInputs(id, units, differs)
+
+		out = slices.DeleteFunc(out, func(o string) bool { return o == id })
+
+		switch {
+		case !k.norm && k.sub:
+		case id == idMathLog:
+			out = append(out, idMathLogNorm)
+		default:
+			out = append(out, id)
+		}
 	}
 
 	slices.Sort(out)
