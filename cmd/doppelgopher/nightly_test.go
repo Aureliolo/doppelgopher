@@ -376,7 +376,7 @@ func TestNightlySubmitChoosesTheChain(t *testing.T) {
 			[]string{
 				"-remote https://rpc.gno.land:443", "-chainid gnoland-1",
 				"-gas-fee 200000ugnot", "-gas-wanted 100000000", "-max-deposit 5000000ugnot", "-skip-stored",
-				minBalanceTwoLeft, "-min-balance 8800000",
+				minBalanceOneReport, "-min-balance 8800000",
 			},
 			[]string{networkOnyx, "1000000ugnot"},
 		},
@@ -406,8 +406,8 @@ func TestNightlySubmitChoosesTheChain(t *testing.T) {
 }
 
 const (
-	minBalanceTwoLeft   = "-min-balance 12200000"
-	minBalanceThreeLeft = "-min-balance 15600000"
+	minBalanceOneReport  = "-min-balance 12200000"
+	minBalanceTwoReports = "-min-balance 15600000"
 )
 
 func mainnetReports(t *testing.T, names ...string) string {
@@ -435,7 +435,7 @@ func TestNightlySubmitSizesTheBalanceFromTheReportsLeftToSend(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 
-	for _, w := range []string{minBalanceThreeLeft, minBalanceTwoLeft} {
+	for _, w := range []string{minBalanceTwoReports, minBalanceOneReport} {
 		if strings.Count(out, w) != 1 {
 			t.Errorf("want %q once in\n%s", w, out)
 		}
@@ -453,7 +453,7 @@ func TestNightlySubmitChecksTheBalanceAgainAfterAFailedFirstReport(t *testing.T)
 	out, _ := submitWith(t, "mainnet", "REALM_INPUT=gno.land/r/x/doppelgopher",
 		mainnetReports(t, "a.json", "c.json"), "FAKE_FAIL=a.json")
 
-	for _, w := range []string{minBalanceThreeLeft, minBalanceTwoLeft} {
+	for _, w := range []string{minBalanceTwoReports, minBalanceOneReport} {
 		if !strings.Contains(out, w) {
 			t.Errorf("missing %q in\n%s", w, out)
 		}

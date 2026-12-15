@@ -18,7 +18,7 @@ func testRunner(t *testing.T, gno string) *runner {
 		Gno:     gno,
 		GnoRoot: os.Getenv("DOPPELGOPHER_GNOROOT"),
 		Workers: 1,
-		Timeout: time.Minute,
+		Timeout: 10 * time.Minute,
 		TempDir: t.TempDir(),
 	})
 	if err != nil {

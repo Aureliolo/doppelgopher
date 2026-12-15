@@ -74,7 +74,7 @@ for report in "${pending[@]}"; do
 	"$work/bin/doppelgopher" submit -report "$report" -realm "$GNO_REALM" \
 		"${chain[@]}" "${check[@]}" -key nightly \
 		-home "$work/keys" -gnokey "$work/bin/gnokey" || {
-		# 3 is a balance below the run's cost: nothing was sent, so nothing else may be.
+		# 3 is a balance below the run's cost: nothing was sent for this report and the rest are not tried. Earlier reports may have gone out, and a re-run skips them.
 		[ $? -eq 3 ] && exit 3
 		status=1
 	}

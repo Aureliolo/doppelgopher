@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Upgrades land once a week in one pull request on Monday morning. Sessions merge locally, so landing one means running the tests.",
+  "description": "Upgrades land once a week in one pull request on Monday morning.",
   "extends": [
     "config:best-practices",
     ":semanticCommitsDisabled"
