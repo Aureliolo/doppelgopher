@@ -66,10 +66,10 @@ func differingInputs(label string, units []Unit, differs func(Unit) bool) inputK
 // inputKinds records whether differing units had subnormal and normal inputs.
 type inputKinds struct{ sub, norm bool }
 
-// splitMathLog handles each goLogIDs id the same way. When a unit of that label that differs has a
-// normal input, the id stays (math-log becomes idMathLogNorm). When only subnormal inputs differ,
+// dropSubnormalLogFaults handles each goLogIDs id the same way. When a unit of that label that differs
+// has a normal input, the id stays (math-log becomes idMathLogNorm). When only subnormal inputs differ,
 // the id is dropped. differs tells whether a unit alone differs.
-func splitMathLog(ids []string, units []Unit, differs func(Unit) bool) []string {
+func dropSubnormalLogFaults(ids []string, units []Unit, differs func(Unit) bool) []string {
 	out := slices.Clone(ids)
 
 	for _, id := range goLogIDs {
@@ -81,13 +81,15 @@ func splitMathLog(ids []string, units []Unit, differs func(Unit) bool) []string 
 
 		out = slices.DeleteFunc(out, func(o string) bool { return o == id })
 
-		switch {
-		case !k.norm && k.sub:
-		case id == idMathLog:
-			out = append(out, idMathLogNorm)
-		default:
-			out = append(out, id)
+		if !k.norm && k.sub {
+			continue
 		}
+
+		if id == idMathLog {
+			id = idMathLogNorm
+		}
+
+		out = append(out, id)
 	}
 
 	slices.Sort(out)
@@ -115,6 +117,34 @@ func checkedLines(text string) []line {
 	return out
 }
 
+// sameLine tells whether two checked lines agree. Float results of the math templates also agree
+// when they are one last-bit step apart, since Go's amd64 Exp, Log and Pow run on assembly and Gno's
+// run on portable code.
+func sameLine(a, b line) bool {
+	if a == b {
+		return true
+	}
+
+	if a.label != b.label || !strings.HasPrefix(a.label, "math-") {
+		return false
+	}
+
+	x, errX := strconv.ParseUint(strings.TrimSpace(a.value), 16, 64)
+	y, errY := strconv.ParseUint(strings.TrimSpace(b.value), 16, 64)
+
+	if errX != nil || errY != nil || x>>63 != y>>63 || !finiteBits(x) || !finiteBits(y) {
+		return false
+	}
+
+	return max(x, y)-min(x, y) <= 1
+}
+
+// finiteBits reports whether float64 bits are neither an infinity nor a NaN.
+func finiteBits(v uint64) bool { return v&expMask != expMask }
+
+// expMask is the exponent field of a float64, all ones for an infinity or a NaN.
+const expMask = 0x7ff << 52
+
 // firstPanic returns the first "panic: " line of an output, or "".
 func firstPanic(text string) string {
 	for l := range strings.Lines(text) {
@@ -139,7 +169,7 @@ func Classify(o Outcome) []string {
 	ids := map[string]bool{}
 
 	for i := range min(len(goLines), len(gnoLines)) {
-		if goLines[i] != gnoLines[i] {
+		if !sameLine(goLines[i], gnoLines[i]) {
 			ids[lineID(goLines[i], gnoLines[i])] = true
 		}
 	}

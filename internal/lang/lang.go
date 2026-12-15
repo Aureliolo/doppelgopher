@@ -143,7 +143,7 @@ func (r *runner) classify(ctx context.Context, units []Unit) []string {
 		return ids
 	}
 
-	return splitMathLog(ids, units, func(u Unit) bool {
+	return dropSubnormalLogFaults(ids, units, func(u Unit) bool {
 		return slices.Contains(r.classifyOne(ctx, u), u.Label)
 	})
 }

@@ -2,8 +2,10 @@ package lang
 
 import (
 	"context"
+	"math"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +30,7 @@ func testRunner(t *testing.T, gno string) *runner {
 	return r
 }
 
-func TestSplitMathLogDropsSubnormalInputs(t *testing.T) {
+func TestDropSubnormalLogFaults(t *testing.T) {
 	t.Parallel()
 
 	unit := func(lit string) Unit {
@@ -55,13 +57,17 @@ func TestSplitMathLogDropsSubnormalInputs(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		got := splitMathLog(append([]string{idMathLog}, other...), tc.units, always)
+		got := dropSubnormalLogFaults(append([]string{idMathLog}, other...), tc.units, always)
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
 
-	got := splitMathLog([]string{idMathLog}, []Unit{unit("5e-324"), unit("1e30")}, subnormalInput)
+	got := dropSubnormalLogFaults(
+		[]string{idMathLog},
+		[]Unit{unit("5e-324"), unit("1e30")},
+		subnormalInput,
+	)
 	if len(got) != 0 {
 		t.Errorf("a subnormal or non-differing input made a bucket: %v", got)
 	}
@@ -109,7 +115,7 @@ func TestClassifyBlamesTheRejectedUnitNotTheFirstOne(t *testing.T) {
 	}
 }
 
-func TestClassifySplitsMathLogByInput(t *testing.T) {
+func TestClassifyDropsSubnormalLogFaultsByInput(t *testing.T) {
 	t.Parallel()
 
 	const big, tiny = "1e30", "5e-324"
@@ -127,12 +133,14 @@ func TestClassifySplitsMathLogByInput(t *testing.T) {
 	}
 	for _, tc := range tests {
 		r := &runner{stub: func(_ context.Context, src string) Outcome {
-			gno := "@" + tc.label + ": 1 \n"
+			gno := "@" + tc.label + ": 3ff0000000000000 \n"
 			if strings.Contains(src, big) || strings.Contains(src, tiny) {
-				gno = "@" + tc.label + ": 2 \n"
+				gno = "@" + tc.label + ": 4000000000000000 \n"
 			}
 
-			return Outcome{Go: Output{Text: "@" + tc.label + ": 1 \n"}, Gno: Output{Text: gno}}
+			goText := "@" + tc.label + ": 3ff0000000000000 \n"
+
+			return Outcome{Go: Output{Text: goText}, Gno: Output{Text: gno}}
 		}}
 		body := "var a float64 = " + tc.lit + "; return pF(" + tc.call + ")"
 		u := Unit{Label: tc.label, Body: body}
@@ -140,6 +148,54 @@ func TestClassifySplitsMathLogByInput(t *testing.T) {
 		got := r.classify(t.Context(), []Unit{u})
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s %s: got %v, want %v", tc.label, tc.lit, got, tc.want)
+		}
+	}
+}
+
+func TestDropSubnormalLogFaultsKeepsEachLabelApart(t *testing.T) {
+	t.Parallel()
+
+	units := []Unit{
+		{Label: idMathLog, Body: "var a float64 = 5e-324; return pF(math.Log(a))"},
+		{Label: idMathPow, Body: "var a float64 = 1e30; return pF(math.Pow(a, 0.1))"},
+	}
+	always := func(Unit) bool { return true }
+
+	got := dropSubnormalLogFaults([]string{idMathLog, idMathPow}, units, always)
+	if !slices.Equal(got, []string{idMathPow}) {
+		t.Errorf("got %v, want only %s", got, idMathPow)
+	}
+}
+
+const idMathExp = "math-exp"
+
+func TestClassifyMathWithinOneUlp(t *testing.T) {
+	t.Parallel()
+
+	bits := func(v float64) string { return strconv.FormatUint(math.Float64bits(v), 16) + " " }
+	next := func(v float64, n uint64) string { return strconv.FormatUint(math.Float64bits(v)+n, 16) + " " }
+	negZero := math.Copysign(0, -1)
+
+	tests := []struct {
+		name, label, goVal, gnoVal string
+		want                       []string
+	}{
+		{"pow 1.5 1.5", idMathPow, bits(1.8371173070873836), bits(1.8371173070873834), nil},
+		{"exp 1.5", idMathExp, bits(4.4816890703380645), next(4.4816890703380645, 1), nil},
+		{"two ulps", idMathExp, bits(1.5), next(1.5, 2), []string{idMathExp}},
+		{"negative zero", idMathPow, bits(0), bits(negZero), []string{idMathPow}},
+		{"nan against number", idMathExp, "NaN ", bits(1), []string{idMathExp}},
+		{"infinity", idMathExp, bits(math.MaxFloat64), bits(math.Inf(1)), []string{idMathExp}},
+		{"non-math label", "int-add", bits(1.5), next(1.5, 1), []string{"int-add"}},
+	}
+
+	for _, tc := range tests {
+		got := Classify(Outcome{
+			Go:  Output{Text: "@" + tc.label + ": " + tc.goVal + "\n"},
+			Gno: Output{Text: "@" + tc.label + ": " + tc.gnoVal + "\n"},
+		})
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
