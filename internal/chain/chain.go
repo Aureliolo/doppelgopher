@@ -46,6 +46,8 @@ type Target struct {
 	Home      string
 	GasFee    string
 	GasWanted int64
+	// MaxDeposit caps the storage deposit of each call, such as 5000000ugnot. Empty leaves gnokey's default.
+	MaxDeposit string
 	// Log, when set, gets one line per retry saying why.
 	Log io.Writer
 }
@@ -530,7 +532,12 @@ func (t *Target) callArgv(c Call) []string {
 		argv = append(argv, "-args", a)
 	}
 
-	return append(argv, "-gas-fee", t.GasFee, "-gas-wanted", strconv.FormatInt(t.GasWanted, 10))
+	argv = append(argv, "-gas-fee", t.GasFee, "-gas-wanted", strconv.FormatInt(t.GasWanted, 10))
+	if t.MaxDeposit != "" {
+		argv = append(argv, "-max-deposit", t.MaxDeposit)
+	}
+
+	return argv
 }
 
 func (t *Target) withKey(argv []string) []string {

@@ -3,6 +3,16 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+    inputs:
+      network:
+        description: Chain the reports go to. Mainnet locks about 20 GNOT of storage deposit a run.
+        type: choice
+        options: [onyx, mainnet]
+        default: onyx
+      realm:
+        description: Realm path (default is the GNO_REALM variable)
+        type: string
+        default: ""
 permissions:
   contents: read
 env:
@@ -80,7 +90,8 @@ jobs:
     timeout-minutes: 20
     env:
       HAS_KEY: ${{ secrets.GNO_KEY_ARMOR != '' }}
-      GNO_REALM: ${{ vars.GNO_REALM }}
+      GNO_REALM: ${{ inputs.realm || vars.GNO_REALM }}
+      NETWORK: ${{ inputs.network || 'onyx' }}
     steps:
       - uses: actions/checkout@v6
         if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
@@ -95,7 +106,7 @@ jobs:
           path: reports
           pattern: reports-*
           merge-multiple: true
-      - name: Submit to Onyx
+      - name: Submit
         if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
         run: bash scripts/nightly-submit.sh
         env:

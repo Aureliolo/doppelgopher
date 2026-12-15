@@ -39,6 +39,10 @@ doppelgopher submit -report run.json -realm <pkgpath> -remote <rpc> -chainid <id
 
 It sends one `Submit` call and prints the transaction hash. `-dry` prints the gnokey command and sends nothing. The key password is read from `DOPPELGOPHER_KEY_PASSWORD` and given to gnokey on stdin. Only the key name is a flag. Gnokey must be on the path, or named with `-gnokey`.
 
+## A mainnet run
+
+Start the workflow by hand and set `network` to `mainnet`. It sends the reports to Gno.land mainnet (chain id `gnoland-1`, RPC `https://rpc.gno.land:443`) with the same key secrets, so the key's account needs GNOT there. Set `realm` to the mainnet realm path, or the run uses `GNO_REALM`. Each call asks for 30,000,000 gas at a 30000ugnot fee and caps its storage deposit at 5 GNOT with `-max-deposit`. A run locks about 20 GNOT of deposit that is not refunded, so the schedule stays on Onyx. By hand, `submit` and `catalogue` take `-max-deposit` too.
+
 ## The bucket catalogue
 
 The realm's deployer fills the catalogue with the same flags:

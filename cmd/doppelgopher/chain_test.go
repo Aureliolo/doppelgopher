@@ -65,6 +65,23 @@ func TestSubmitDry(t *testing.T) {
 	}
 }
 
+func TestSubmitDryPassesMaxDeposit(t *testing.T) {
+	t.Parallel()
+
+	var out, errOut bytes.Buffer
+
+	args := append(
+		[]string{cmdSubmit, flagDry, flagReport, validReport, "-max-deposit", "5000000ugnot"},
+		dryFlags()...)
+	if got := run(args, &out, &errOut); got != 0 {
+		t.Fatalf("exit %d, stderr %q", got, errOut.String())
+	}
+
+	if !strings.Contains(out.String(), "'-max-deposit' '5000000ugnot' '-broadcast'") {
+		t.Fatalf("got %q", out.String())
+	}
+}
+
 // wantExit runs the command and requires the exit code and an empty stdout.
 func wantExit(t *testing.T, args []string, want int) {
 	t.Helper()

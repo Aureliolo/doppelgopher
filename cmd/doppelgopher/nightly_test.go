@@ -306,6 +306,98 @@ func TestNightlyRunSeparatesUnsupportedFromFailed(t *testing.T) {
 	}
 }
 
+// submitWith runs nightly-submit.sh with a fake go and returns what the fake doppelgopher was given.
+func submitWith(t *testing.T, network string) (string, error) {
+	t.Helper()
+
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	log := filepath.Join(dir, "calls.log")
+
+	err := os.MkdirAll(bin, 0o750)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fakeGnokey := "#!/usr/bin/env bash\nexit 0\n"
+	fakeSubmit := "#!/usr/bin/env bash\necho \"$*\" >>\"$FAKE_LOG\"\n"
+	fakeGoScript := "#!/usr/bin/env bash\n" +
+		"if [ \"$1\" = install ]; then mkdir -p \"$GOBIN\"; printf '%s' '" + fakeGnokey + "' >\"$GOBIN/gnokey\"; " +
+		"chmod +x \"$GOBIN/gnokey\"; else printf '%s' '" + fakeSubmit + "' >\"$3\"; chmod +x \"$3\"; fi\n"
+
+	//nolint:gosec // a script the test must be able to run
+	err = os.WriteFile(filepath.Join(bin, "go"), []byte(fakeGoScript), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), "bash", "../../scripts/nightly-submit.sh")
+
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"FAKE_LOG="+log,
+		"GNO_KEY_ARMOR=armor",
+		"DOPPELGOPHER_KEY_PASSWORD=pw",
+		"GNO_REALM=gno.land/r/x/doppelgopher",
+		"NETWORK="+network,
+	)
+
+	out, err := cmd.CombinedOutput()
+	calls, _ := os.ReadFile(log) //nolint:gosec // the test's own file
+
+	return string(calls) + string(out), err //nolint:wrapcheck // the test reads the error as is
+}
+
+func TestNightlySubmitChoosesTheChain(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		network string
+		want    []string
+		not     []string
+	}{
+		{
+			"",
+			[]string{"-chainid onyx-1", "rpc.onyx.testnets.gno.land:443"},
+			[]string{"gnoland-1", "-max-deposit", "-gas-fee"},
+		},
+		{
+			"onyx", []string{"-chainid onyx-1"}, []string{"gnoland-1"},
+		},
+		{
+			"mainnet",
+			[]string{
+				"-remote https://rpc.gno.land:443", "-chainid gnoland-1",
+				"-gas-wanted 30000000", "-gas-fee 30000ugnot", "-max-deposit 5000000ugnot",
+			},
+			[]string{"onyx"},
+		},
+	} {
+		out, err := submitWith(t, tc.network)
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", tc.network, err, out)
+		}
+
+		for _, w := range tc.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%q: missing %q in\n%s", tc.network, w, out)
+			}
+		}
+
+		for _, n := range tc.not {
+			if strings.Contains(out, n) {
+				t.Errorf("%q: unexpected %q in\n%s", tc.network, n, out)
+			}
+		}
+	}
+
+	_, err := submitWith(t, "other")
+	if err == nil {
+		t.Error("an unknown network must fail")
+	}
+}
+
 // runNightly runs nightly-run.sh with a fake go and returns its output, its job summary and its error.
 type nightlyRun struct {
 	out, summary []byte

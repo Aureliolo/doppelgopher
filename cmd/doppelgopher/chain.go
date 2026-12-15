@@ -55,6 +55,8 @@ func newChainFlags(name string, stderr io.Writer) (*flag.FlagSet, *chainFlags) {
 	fs.StringVar(&t.GasFee, "gas-fee", "",
 		"gas fee for each transaction (default: twice the chain's minimum)")
 	fs.Int64Var(&t.GasWanted, "gas-wanted", defaultGas, "gas limit for each transaction")
+	fs.StringVar(&t.MaxDeposit, "max-deposit", "",
+		"cap on the storage deposit of each transaction (default: gnokey's own)")
 	fs.BoolVar(&c.dry, "dry", false, "print the gnokey commands and send nothing")
 
 	return fs, &c
