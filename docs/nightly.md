@@ -28,7 +28,7 @@ The `addpkg` at `-gas-wanted 200000000` was accepted on Onyx and used 155,070,00
 
 ## Sending the reports to the chain
 
-The `submit` job runs only when the secret `GNO_KEY_ARMOR` (an armored private key) and the variable `GNO_REALM` (the realm's package path) are set. The secret `GNO_KEY_PASSWORD` is the key's passphrase. The job imports the key into a temporary keybase and sends each report to Onyx (chain id `onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`).
+The `submit` job runs only when the secret `GNO_KEY_ARMOR` (an armored private key) and the variable `GNO_REALM` (the realm's package path) are set. The secret `GNO_KEY_PASSWORD` is the key's passphrase. The job imports the key into a temporary keybase and sends each report by default to Onyx (chain id `onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`). A manual run can pick mainnet instead (see below).
 
 By hand:
 
@@ -38,6 +38,14 @@ doppelgopher submit -report run.json -realm <pkgpath> -remote <rpc> -chainid <id
 ```
 
 It sends one `Submit` call and prints the transaction hash. `-dry` prints the gnokey command and sends nothing. The key password is read from `DOPPELGOPHER_KEY_PASSWORD` and given to gnokey on stdin. Only the key name is a flag. Gnokey must be on the path, or named with `-gnokey`.
+
+## A mainnet run
+
+Start the workflow by hand and set `network` to `mainnet`. It sends the reports to Gno.land mainnet (chain id `gnoland-1`, RPC `https://rpc.gno.land:443`) with the same key secrets, so the key's account needs GNOT there. The `realm` input is required on mainnet, and the run refuses to start without it. Each call asks for 100,000,000 gas with a fixed fee of 0.2 GNOT (twice the minimum price) and caps its storage deposit at 5 GNOT with `-max-deposit`. Two manual mainnet runs cannot overlap.
+
+A first run on a fresh realm locks about 27 GNOT of storage deposit, which is not refunded, plus about 5 GNOT of fees (0.2 GNOT for each of about 26 calls), so about 32 GNOT in all and the schedule stays on Onyx. Before each send the run reads the key's balance and stops with nothing sent when it is below 3.4 GNOT for each report still to send plus 8.8 GNOT for the catalogue. A report the board already holds is skipped and not counted (`submit -skip-stored`, `submit -check-stored`). By hand, `submit` and `catalogue` take `-max-deposit` and `-min-balance` (in ugnot) too.
+
+Never re-run a mainnet run by hand without checking the board first. Runs are append-only, so a duplicate report stays and its deposit is lost.
 
 ## The bucket catalogue
 

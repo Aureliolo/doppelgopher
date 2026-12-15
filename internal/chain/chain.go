@@ -46,6 +46,8 @@ type Target struct {
 	Home      string
 	GasFee    string
 	GasWanted int64
+	// MaxDeposit caps the storage deposit of each call, such as 5000000ugnot. Empty leaves gnokey's default.
+	MaxDeposit string
 	// Log, when set, gets one line per retry saying why.
 	Log io.Writer
 }
@@ -244,7 +246,28 @@ func (t *Target) NewestRun(ctx context.Context) (int, error) {
 // transient RPC error. It never answers 0 for a failed read, since that would let a run that never
 // landed count as stored.
 func (t *Target) NewestRunRetrying(ctx context.Context, waits []time.Duration) (int, error) {
-	newest, err := t.NewestRun(ctx)
+	return retryRead(ctx, t, waits, t.NewestRun)
+}
+
+// StoredRetrying is Stored with the same retries as NewestRunRetrying.
+func (t *Target) StoredRetrying(
+	ctx context.Context, r *report.Report, after int, waits []time.Duration,
+) (bool, error) {
+	return retryRead(ctx, t, waits, func(ctx context.Context) (bool, error) {
+		return t.Stored(ctx, r, after)
+	})
+}
+
+// retryRead repeats read after each wait while it fails on a transient RPC error. A failed read
+// never answers with a zero value.
+//
+//nolint:ireturn // a generic helper returns whatever its read returns
+func retryRead[T any](
+	ctx context.Context, t *Target, waits []time.Duration, read func(context.Context) (T, error),
+) (T, error) {
+	var zero T
+
+	got, err := read(ctx)
 
 	for _, wait := range waits {
 		if err == nil || !transient.MatchString(err.Error()) {
@@ -255,17 +278,17 @@ func (t *Target) NewestRunRetrying(ctx context.Context, waits []time.Duration) (
 
 		werr := sleepCtx(ctx, wait)
 		if werr != nil {
-			return 0, werr
+			return zero, werr
 		}
 
-		newest, err = t.NewestRun(ctx)
+		got, err = read(ctx)
 	}
 
 	if err != nil {
-		return 0, err
+		return zero, err
 	}
 
-	return newest, nil
+	return got, nil
 }
 
 // Stored says whether the realm lists a run of this key's address like r with a run number above
@@ -348,6 +371,28 @@ func (t *Target) SendRetrying(
 	}
 
 	return hash, err
+}
+
+// Balance is the key's spendable amount of denom, 0 when the account holds none.
+func (t *Target) Balance(ctx context.Context, denom string) (int64, error) {
+	a, err := t.account(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	for coin := range strings.SplitSeq(a.Coins, ",") {
+		m := priceText.FindStringSubmatch(strings.TrimSpace(coin))
+		if len(m) == 3 && m[2] == denom {
+			n, err := strconv.ParseInt(m[1], 10, 64)
+			if err != nil {
+				return 0, fmt.Errorf("balance: %w", err)
+			}
+
+			return n, nil
+		}
+	}
+
+	return 0, nil
 }
 
 func (t *Target) runnerPage(ctx context.Context) ([]byte, error) {
@@ -530,7 +575,12 @@ func (t *Target) callArgv(c Call) []string {
 		argv = append(argv, "-args", a)
 	}
 
-	return append(argv, "-gas-fee", t.GasFee, "-gas-wanted", strconv.FormatInt(t.GasWanted, 10))
+	argv = append(argv, "-gas-fee", t.GasFee, "-gas-wanted", strconv.FormatInt(t.GasWanted, 10))
+	if t.MaxDeposit != "" {
+		argv = append(argv, "-max-deposit", t.MaxDeposit)
+	}
+
+	return argv
 }
 
 func (t *Target) withKey(argv []string) []string {
@@ -623,6 +673,7 @@ type accountAnswer struct {
 type baseAccount struct {
 	Number   json.Number `json:"account_number"` //nolint:tagliatelle // the chain's own names
 	Sequence json.Number `json:"sequence"`
+	Coins    string      `json:"coins"`
 }
 
 // broadcast sends the signed transaction file and returns its hash.

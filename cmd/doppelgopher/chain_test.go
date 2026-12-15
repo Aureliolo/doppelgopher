@@ -25,6 +25,9 @@ const (
 	listIntended   = "testdata/intended.json"
 	listKnown      = "testdata/known.json"
 	setBucketFunc  = "'-func' 'SetBucket'"
+	flagGasFee     = "-gas-fee"
+	heldRun        = "Run 1, 2009-02-13 23:31 UTC, lang on master ([01234567](https://example.test/c)), " +
+		"100 cases, 2 differences"
 )
 
 // TestMain lets the test binary stand in for gnokey when fakegnokey.Env is set.
@@ -61,6 +64,23 @@ func TestSubmitDry(t *testing.T) {
 	want := "'-func' 'Submit' '-args' 'lang' '-args' 'master' '-args' '0123456789abcdef0123456789abcdef01234567' " +
 		"'-args' 'go1.27.4' '-args' '42' '-args' '100' '-args' 'map-iteration-order:7;timeout:2' "
 	if !strings.Contains(out.String(), want) || strings.Count(out.String(), "\n") != 1 {
+		t.Fatalf("got %q", out.String())
+	}
+}
+
+func TestSubmitDryPassesMaxDeposit(t *testing.T) {
+	t.Parallel()
+
+	var out, errOut bytes.Buffer
+
+	args := append(
+		[]string{cmdSubmit, flagDry, flagReport, validReport, "-max-deposit", "5000000ugnot"},
+		dryFlags()...)
+	if got := run(args, &out, &errOut); got != 0 {
+		t.Fatalf("exit %d, stderr %q", got, errOut.String())
+	}
+
+	if !strings.Contains(out.String(), "'-max-deposit' '5000000ugnot' '-broadcast'") {
 		t.Fatalf("got %q", out.String())
 	}
 }
@@ -178,11 +198,18 @@ func TestCatalogueMissingList(t *testing.T) {
 	}
 }
 
-// submitAgainstFake runs a real submit with a fake gnokey whose first renderFails runner page
-// reads fail, and returns the exit code and how many reads and broadcasts happened.
+// otherRun is a run line that does not match the valid report.
+func otherRun(t *testing.T) string {
+	t.Helper()
+
+	return fakegnokey.RunLine(t, runnerFiletest)
+}
+
 type submitResult struct{ code, reads, sends int }
 
-func submitAgainstFake(t *testing.T, renderFails int) submitResult {
+// submitAgainstFake runs a real submit with a fake gnokey whose first renderFails runner page
+// reads fail, and returns the exit code and how many reads and broadcasts happened.
+func submitAgainstFake(t *testing.T, renderFails int, run1 string, extra ...string) submitResult {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -198,7 +225,8 @@ func submitAgainstFake(t *testing.T, renderFails int) submitResult {
 	t.Setenv(fakegnokey.Env, "chain")
 	t.Setenv("FAKE_FAILS", "0")
 	t.Setenv("FAKE_RENDER_FAILS", strconv.Itoa(renderFails))
-	t.Setenv("FAKE_RENDER", "- "+fakegnokey.RunLine(t, runnerFiletest))
+
+	t.Setenv("FAKE_RENDER", "- "+run1)
 
 	self, err := os.Executable()
 	if err != nil {
@@ -213,9 +241,9 @@ func submitAgainstFake(t *testing.T, renderFails int) submitResult {
 	var out, errOut bytes.Buffer
 
 	args := append(
-		[]string{cmdSubmit, flagReport, validReport, "-gnokey", self, "-gas-fee", "1ugnot"},
+		[]string{cmdSubmit, flagReport, validReport, "-gnokey", self, flagGasFee, "1ugnot"},
 		dryFlags()...)
-	code := run(args, &out, &errOut)
+	code := run(append(args, extra...), &out, &errOut)
 
 	count := func(name string) int {
 		data, _ := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // the test's own temp file
@@ -228,7 +256,7 @@ func submitAgainstFake(t *testing.T, renderFails int) submitResult {
 
 //nolint:paralleltest // see submitAgainstFake
 func TestSubmitRetriesTheNewestRunReadThenSendsOnce(t *testing.T) {
-	got := submitAgainstFake(t, 1)
+	got := submitAgainstFake(t, 1, otherRun(t))
 	if got != (submitResult{0, 2, 1}) {
 		t.Fatalf("exit, reads, broadcasts %v, want 0, 2, 1", got)
 	}
@@ -236,8 +264,50 @@ func TestSubmitRetriesTheNewestRunReadThenSendsOnce(t *testing.T) {
 
 //nolint:paralleltest // see submitAgainstFake
 func TestSubmitWithAnUnreadableNewestRunSendsNothing(t *testing.T) {
-	got := submitAgainstFake(t, 100)
+	got := submitAgainstFake(t, 100, otherRun(t))
 	if got != (submitResult{exitFound, 3, 0}) {
 		t.Fatalf("exit, reads, broadcasts %v, want %d, 3, 0", got, exitFound)
+	}
+}
+
+//nolint:paralleltest // see submitAgainstFake
+func TestSubmitSkipStoredSendsNothingWhenTheBoardHoldsTheReport(t *testing.T) {
+	got := submitAgainstFake(t, 0, heldRun, "-skip-stored")
+	if got != (submitResult{0, 2, 0}) {
+		t.Fatalf("exit, reads, broadcasts %v, want 0, 2, 0", got)
+	}
+}
+
+//nolint:paralleltest // see submitAgainstFake
+func TestSubmitWithoutSkipStoredSendsAgain(t *testing.T) {
+	got := submitAgainstFake(t, 0, heldRun)
+	if got != (submitResult{0, 1, 1}) {
+		t.Fatalf("exit, reads, broadcasts %v, want 0, 1, 1", got)
+	}
+}
+
+//nolint:paralleltest // see submitAgainstFake
+func TestSubmitCheckStoredRetriesTheReadAndSendsNothing(t *testing.T) {
+	got := submitAgainstFake(t, 1, heldRun, "-check-stored")
+	if got != (submitResult{0, 2, 0}) {
+		t.Fatalf("exit, reads, broadcasts %v, want 0, 2, 0", got)
+	}
+}
+
+func TestSubmitStopsBeforeSendingWhenTheBalanceIsLow(t *testing.T) {
+	t.Setenv("FAKE_COINS", "500ugnot")
+
+	got := submitAgainstFake(t, 0, otherRun(t), "-min-balance", "501")
+	if got != (submitResult{exitPoor, 0, 0}) {
+		t.Fatalf("exit, reads, broadcasts %v, want %d, 0, 0", got, exitPoor)
+	}
+}
+
+func TestSubmitSendsWhenTheBalanceCoversTheRun(t *testing.T) {
+	t.Setenv("FAKE_COINS", "500ugnot")
+
+	got := submitAgainstFake(t, 0, otherRun(t), "-min-balance", "500")
+	if got != (submitResult{0, 1, 1}) {
+		t.Fatalf("exit, reads, broadcasts %v, want 0, 1, 1", got)
 	}
 }

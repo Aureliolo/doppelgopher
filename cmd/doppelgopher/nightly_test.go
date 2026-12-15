@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ const (
 	maxJobMinutes = 40
 	tagFirst      = "v1.7.0"
 	refMaster     = "master"
+	networkOnyx   = "onyx"
 )
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -303,6 +305,207 @@ func TestNightlyRunSeparatesUnsupportedFromFailed(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+// submitWith runs nightly-submit.sh with a fake go and returns what the fake doppelgopher was given.
+func submitWith(t *testing.T, network string, env ...string) (string, error) {
+	t.Helper()
+
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	log := filepath.Join(dir, "calls.log")
+
+	err := os.MkdirAll(bin, 0o750)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fakeGnokey := "#!/usr/bin/env bash\nexit 0\n"
+	// A report whose name holds "stored" is held by the board. FAKE_FAIL names a report whose submit fails.
+	fakeSubmit := "#!/usr/bin/env bash\necho \"$*\" >>\"$FAKE_LOG\"\n" +
+		"if [[ \"$*\" == *-check-stored*stored.json* ]]; then echo stored; fi\n" +
+		"if [ \"$1\" = submit ] && [ -n \"${FAKE_FAIL:-}\" ] && [[ \"$*\" == *\"$FAKE_FAIL\"* ]]; then exit 1; fi\n"
+	fakeGoScript := "#!/usr/bin/env bash\n" +
+		"if [ \"$1\" = install ]; then mkdir -p \"$GOBIN\"; printf '%s' '" + fakeGnokey + "' >\"$GOBIN/gnokey\"; " +
+		"chmod +x \"$GOBIN/gnokey\"; else printf '%s' '" + fakeSubmit + "' >\"$3\"; chmod +x \"$3\"; fi\n"
+
+	//nolint:gosec // a script the test must be able to run
+	err = os.WriteFile(filepath.Join(bin, "go"), []byte(fakeGoScript), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), "bash", "../../scripts/nightly-submit.sh")
+
+	cmd.Env = append(
+		os.Environ(),
+		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"FAKE_LOG="+log,
+		"GNO_KEY_ARMOR=armor",
+		"DOPPELGOPHER_KEY_PASSWORD=pw",
+		"GNO_REALM=gno.land/r/x/doppelgopher",
+		"NETWORK="+network,
+	)
+	cmd.Env = append(cmd.Env, env...)
+
+	out, err := cmd.CombinedOutput()
+	calls, _ := os.ReadFile(log) //nolint:gosec // the test's own file
+
+	return string(calls) + string(out), err //nolint:wrapcheck // the test reads the error as is
+}
+
+func TestNightlySubmitChoosesTheChain(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		network string
+		want    []string
+		not     []string
+	}{
+		{
+			"",
+			[]string{"-chainid onyx-1", "rpc.onyx.testnets.gno.land:443"},
+			[]string{"gnoland-1", "-max-deposit", flagGasFee, "-gas-wanted", "-skip-stored", "-min-balance"},
+		},
+		{
+			networkOnyx, []string{"-chainid onyx-1"}, []string{"gnoland-1"},
+		},
+		{
+			"mainnet",
+			[]string{
+				"-remote https://rpc.gno.land:443", "-chainid gnoland-1",
+				"-gas-fee 200000ugnot", "-gas-wanted 100000000", "-max-deposit 5000000ugnot", "-skip-stored",
+				minBalanceTwoLeft, "-min-balance 8800000",
+			},
+			[]string{networkOnyx, "1000000ugnot"},
+		},
+	} {
+		out, err := submitWith(t, tc.network, "REALM_INPUT=gno.land/r/x/doppelgopher")
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", tc.network, err, out)
+		}
+
+		for _, w := range tc.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%q: missing %q in\n%s", tc.network, w, out)
+			}
+		}
+
+		for _, n := range tc.not {
+			if strings.Contains(out, n) {
+				t.Errorf("%q: unexpected %q in\n%s", tc.network, n, out)
+			}
+		}
+	}
+
+	_, err := submitWith(t, "other")
+	if err == nil {
+		t.Error("an unknown network must fail")
+	}
+}
+
+const (
+	minBalanceTwoLeft   = "-min-balance 12200000"
+	minBalanceThreeLeft = "-min-balance 15600000"
+)
+
+func mainnetReports(t *testing.T, names ...string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	for _, name := range names {
+		err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return "REPORTS_DIR=" + dir
+}
+
+// The balance is sized from the reports still to send, so held reports add nothing.
+func TestNightlySubmitSizesTheBalanceFromTheReportsLeftToSend(t *testing.T) {
+	t.Parallel()
+
+	out, err := submitWith(t, "mainnet", "REALM_INPUT=gno.land/r/x/doppelgopher",
+		mainnetReports(t, "a.json", "b-stored.json", "c.json"))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+
+	for _, w := range []string{minBalanceThreeLeft, minBalanceTwoLeft} {
+		if strings.Count(out, w) != 1 {
+			t.Errorf("want %q once in\n%s", w, out)
+		}
+	}
+
+	if strings.Contains(out, "-min-balance 19000000") {
+		t.Errorf("a held report must not count toward the balance\n%s", out)
+	}
+}
+
+// A first report that fails must not lift the balance check from the ones after it.
+func TestNightlySubmitChecksTheBalanceAgainAfterAFailedFirstReport(t *testing.T) {
+	t.Parallel()
+
+	out, _ := submitWith(t, "mainnet", "REALM_INPUT=gno.land/r/x/doppelgopher",
+		mainnetReports(t, "a.json", "c.json"), "FAKE_FAIL=a.json")
+
+	for _, w := range []string{minBalanceThreeLeft, minBalanceTwoLeft} {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q in\n%s", w, out)
+		}
+	}
+}
+
+func TestNightlySubmitRefusesMainnetWithoutAnExplicitRealm(t *testing.T) {
+	t.Parallel()
+
+	out, err := submitWith(t, "mainnet", "REALM_INPUT=")
+	if err == nil || strings.Contains(out, "submit ") {
+		t.Fatalf("a mainnet run with no realm input must stop before any call: %v\n%s", err, out)
+	}
+}
+
+// The schedule's command lines are pinned whole, so nothing mainnet-only can creep into them.
+func TestNightlySubmitScheduleCommandIsUnchanged(t *testing.T) {
+	t.Parallel()
+
+	home := regexp.MustCompile(`-home \S+`)
+	gnokey := regexp.MustCompile(`-gnokey \S+`)
+	lists := regexp.MustCompile(`-(intended|known) \S+`)
+	repo := regexp.MustCompile(`-report \S+/reports/\*\.json`)
+	common := " -realm gno.land/r/x/doppelgopher -remote https://rpc.onyx.testnets.gno.land:443" +
+		" -chainid onyx-1 -key nightly -home H -gnokey G"
+
+	for _, network := range []string{"", networkOnyx} {
+		out, err := submitWith(t, network)
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", network, err, out)
+		}
+
+		var lines []string
+
+		for line := range strings.SplitSeq(out, "\n") {
+			if strings.HasPrefix(line, "submit ") || strings.HasPrefix(line, "catalogue ") {
+				lines = append(lines, line)
+			}
+		}
+
+		got := repo.ReplaceAllString(strings.Join(lines, "\n"), "-report R")
+		got = home.ReplaceAllString(got, "-home H")
+		got = gnokey.ReplaceAllString(got, "-gnokey G")
+		got = lists.ReplaceAllString(got, "-$1 X")
+
+		want := "submit -report R" + common + "\n" +
+			"catalogue -report R -realm gno.land/r/x/doppelgopher -intended X -known X" +
+			" -remote https://rpc.onyx.testnets.gno.land:443 -chainid onyx-1 -key nightly -home H -gnokey G"
+
+		if got != want {
+			t.Errorf("%q:\ngot  %q\nwant %q", network, got, want)
+		}
 	}
 }
 
