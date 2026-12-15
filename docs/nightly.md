@@ -41,9 +41,9 @@ It sends one `Submit` call and prints the transaction hash. `-dry` prints the gn
 
 ## A mainnet run
 
-Start the workflow by hand and set `network` to `mainnet`. It sends the reports to Gno.land mainnet (chain id `gnoland-1`, RPC `https://rpc.gno.land:443`) with the same key secrets, so the key's account needs GNOT there. The `realm` input is required on mainnet, and the run refuses to start without it. Each call asks for 100,000,000 gas at twice the live minimum price and caps its storage deposit at 5 GNOT with `-max-deposit`. Two manual mainnet runs cannot overlap.
+Start the workflow by hand and set `network` to `mainnet`. It sends the reports to Gno.land mainnet (chain id `gnoland-1`, RPC `https://rpc.gno.land:443`) with the same key secrets, so the key's account needs GNOT there. The `realm` input is required on mainnet, and the run refuses to start without it. Each call asks for 100,000,000 gas with a fixed fee of 0.2 GNOT (twice the minimum price) and caps its storage deposit at 5 GNOT with `-max-deposit`. Two manual mainnet runs cannot overlap.
 
-A first run on a fresh realm locks about 27 GNOT of storage deposit, which is not refunded, plus about 1 GNOT of fees, so the schedule stays on Onyx. The run reads the key's balance before the first send and stops with nothing sent when it is below 3.2 GNOT a report plus 7 GNOT. It skips a report the board already holds (`submit -skip-stored`). By hand, `submit` and `catalogue` take `-max-deposit` and `-min-balance` (in ugnot) too.
+A first run on a fresh realm locks about 27 GNOT of storage deposit, which is not refunded, plus about 5 GNOT of fees (0.2 GNOT for each of about 26 calls), so about 32 GNOT in all and the schedule stays on Onyx. Before each send the run reads the key's balance and stops with nothing sent when it is below 3.4 GNOT for each report still to send plus 8.8 GNOT for the catalogue. A report the board already holds is skipped and not counted (`submit -skip-stored`, `submit -check-stored`). By hand, `submit` and `catalogue` take `-max-deposit` and `-min-balance` (in ugnot) too.
 
 Never re-run a mainnet run by hand without checking the board first. Runs are append-only, so a duplicate report stays and its deposit is lost.
 

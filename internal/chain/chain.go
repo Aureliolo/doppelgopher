@@ -246,7 +246,28 @@ func (t *Target) NewestRun(ctx context.Context) (int, error) {
 // transient RPC error. It never answers 0 for a failed read, since that would let a run that never
 // landed count as stored.
 func (t *Target) NewestRunRetrying(ctx context.Context, waits []time.Duration) (int, error) {
-	newest, err := t.NewestRun(ctx)
+	return retryRead(ctx, t, waits, t.NewestRun)
+}
+
+// StoredRetrying is Stored with the same retries as NewestRunRetrying.
+func (t *Target) StoredRetrying(
+	ctx context.Context, r *report.Report, after int, waits []time.Duration,
+) (bool, error) {
+	return retryRead(ctx, t, waits, func(ctx context.Context) (bool, error) {
+		return t.Stored(ctx, r, after)
+	})
+}
+
+// retryRead repeats read after each wait while it fails on a transient RPC error. A failed read
+// never answers with a zero value.
+//
+//nolint:ireturn // a generic helper returns whatever its read returns
+func retryRead[T any](
+	ctx context.Context, t *Target, waits []time.Duration, read func(context.Context) (T, error),
+) (T, error) {
+	var zero T
+
+	got, err := read(ctx)
 
 	for _, wait := range waits {
 		if err == nil || !transient.MatchString(err.Error()) {
@@ -257,17 +278,17 @@ func (t *Target) NewestRunRetrying(ctx context.Context, waits []time.Duration) (
 
 		werr := sleepCtx(ctx, wait)
 		if werr != nil {
-			return 0, werr
+			return zero, werr
 		}
 
-		newest, err = t.NewestRun(ctx)
+		got, err = read(ctx)
 	}
 
 	if err != nil {
-		return 0, err
+		return zero, err
 	}
 
-	return newest, nil
+	return got, nil
 }
 
 // Stored says whether the realm lists a run of this key's address like r with a run number above

@@ -180,6 +180,8 @@ func (c *chainFlags) checkBalance(ctx context.Context, stderr io.Writer) int {
 func submitCmd(args []string, stdout, stderr io.Writer) int {
 	fs, c := newChainFlags("submit", stderr)
 	path := fs.String("report", "", "run report to send (required)")
+	checkStored := fs.Bool("check-stored", false,
+		"print stored or pending for the report and send nothing")
 
 	if code, done := parseFlags(fs, args); done {
 		return code
@@ -198,6 +200,10 @@ func submitCmd(args []string, stdout, stderr io.Writer) int {
 		return exitFound
 	}
 
+	if *checkStored {
+		return c.printStored(r, stdout, stderr)
+	}
+
 	before := 0
 	c.mark = func(ctx context.Context) error {
 		newest, err := c.target.NewestRunRetrying(ctx, retryWaits)
@@ -212,10 +218,29 @@ func submitCmd(args []string, stdout, stderr io.Writer) int {
 	c.stored = func(ctx context.Context) (bool, error) { return c.target.Stored(ctx, r, before) }
 
 	if c.skipStored {
-		c.skip = func(ctx context.Context) (bool, error) { return c.target.Stored(ctx, r, 0) }
+		c.skip = func(ctx context.Context) (bool, error) { return c.target.StoredRetrying(ctx, r, 0, retryWaits) }
 	}
 
 	return c.dispatch([]chain.Call{chain.SubmitCall(r)}, []string{""}, stdout, stderr)
+}
+
+// printStored says on stdout whether the board already holds r.
+func (c *chainFlags) printStored(r *report.Report, stdout, stderr io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	c.target.Log = stderr
+
+	held, err := c.target.StoredRetrying(ctx, r, 0, retryWaits)
+	if err != nil {
+		say(stderr, err.Error())
+
+		return exitFound
+	}
+
+	say(stdout, map[bool]string{true: "stored", false: "pending"}[held])
+
+	return 0
 }
 
 // reportPaths is a flag that may be given more than once.

@@ -198,8 +198,6 @@ func TestCatalogueMissingList(t *testing.T) {
 	}
 }
 
-// submitAgainstFake runs a real submit with a fake gnokey whose first renderFails runner page
-// reads fail, and returns the exit code and how many reads and broadcasts happened.
 // otherRun is a run line that does not match the valid report.
 func otherRun(t *testing.T) string {
 	t.Helper()
@@ -209,6 +207,8 @@ func otherRun(t *testing.T) string {
 
 type submitResult struct{ code, reads, sends int }
 
+// submitAgainstFake runs a real submit with a fake gnokey whose first renderFails runner page
+// reads fail, and returns the exit code and how many reads and broadcasts happened.
 func submitAgainstFake(t *testing.T, renderFails int, run1 string, extra ...string) submitResult {
 	t.Helper()
 
@@ -283,6 +283,14 @@ func TestSubmitWithoutSkipStoredSendsAgain(t *testing.T) {
 	got := submitAgainstFake(t, 0, heldRun)
 	if got != (submitResult{0, 1, 1}) {
 		t.Fatalf("exit, reads, broadcasts %v, want 0, 1, 1", got)
+	}
+}
+
+//nolint:paralleltest // see submitAgainstFake
+func TestSubmitCheckStoredRetriesTheReadAndSendsNothing(t *testing.T) {
+	got := submitAgainstFake(t, 1, heldRun, "-check-stored")
+	if got != (submitResult{0, 2, 0}) {
+		t.Fatalf("exit, reads, broadcasts %v, want 0, 2, 0", got)
 	}
 }
 

@@ -322,7 +322,10 @@ func submitWith(t *testing.T, network string, env ...string) (string, error) {
 	}
 
 	fakeGnokey := "#!/usr/bin/env bash\nexit 0\n"
-	fakeSubmit := "#!/usr/bin/env bash\necho \"$*\" >>\"$FAKE_LOG\"\n"
+	// A report whose name holds "stored" is held by the board. FAKE_FAIL names a report whose submit fails.
+	fakeSubmit := "#!/usr/bin/env bash\necho \"$*\" >>\"$FAKE_LOG\"\n" +
+		"if [[ \"$*\" == *-check-stored*stored.json* ]]; then echo stored; fi\n" +
+		"if [ \"$1\" = submit ] && [ -n \"${FAKE_FAIL:-}\" ] && [[ \"$*\" == *\"$FAKE_FAIL\"* ]]; then exit 1; fi\n"
 	fakeGoScript := "#!/usr/bin/env bash\n" +
 		"if [ \"$1\" = install ]; then mkdir -p \"$GOBIN\"; printf '%s' '" + fakeGnokey + "' >\"$GOBIN/gnokey\"; " +
 		"chmod +x \"$GOBIN/gnokey\"; else printf '%s' '" + fakeSubmit + "' >\"$3\"; chmod +x \"$3\"; fi\n"
@@ -372,9 +375,10 @@ func TestNightlySubmitChoosesTheChain(t *testing.T) {
 			"mainnet",
 			[]string{
 				"-remote https://rpc.gno.land:443", "-chainid gnoland-1",
-				"-gas-wanted 100000000", "-max-deposit 5000000ugnot", "-skip-stored", "-min-balance 10200000",
+				"-gas-fee 200000ugnot", "-gas-wanted 100000000", "-max-deposit 5000000ugnot", "-skip-stored",
+				minBalanceTwoLeft, "-min-balance 8800000",
 			},
-			[]string{networkOnyx, flagGasFee},
+			[]string{networkOnyx, "1000000ugnot"},
 		},
 	} {
 		out, err := submitWith(t, tc.network, "REALM_INPUT=gno.land/r/x/doppelgopher")
@@ -398,6 +402,61 @@ func TestNightlySubmitChoosesTheChain(t *testing.T) {
 	_, err := submitWith(t, "other")
 	if err == nil {
 		t.Error("an unknown network must fail")
+	}
+}
+
+const (
+	minBalanceTwoLeft   = "-min-balance 12200000"
+	minBalanceThreeLeft = "-min-balance 15600000"
+)
+
+func mainnetReports(t *testing.T, names ...string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	for _, name := range names {
+		err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return "REPORTS_DIR=" + dir
+}
+
+// The balance is sized from the reports still to send, so held reports add nothing.
+func TestNightlySubmitSizesTheBalanceFromTheReportsLeftToSend(t *testing.T) {
+	t.Parallel()
+
+	out, err := submitWith(t, "mainnet", "REALM_INPUT=gno.land/r/x/doppelgopher",
+		mainnetReports(t, "a.json", "b-stored.json", "c.json"))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+
+	for _, w := range []string{minBalanceThreeLeft, minBalanceTwoLeft} {
+		if strings.Count(out, w) != 1 {
+			t.Errorf("want %q once in\n%s", w, out)
+		}
+	}
+
+	if strings.Contains(out, "-min-balance 19000000") {
+		t.Errorf("a held report must not count toward the balance\n%s", out)
+	}
+}
+
+// A first report that fails must not lift the balance check from the ones after it.
+func TestNightlySubmitChecksTheBalanceAgainAfterAFailedFirstReport(t *testing.T) {
+	t.Parallel()
+
+	out, _ := submitWith(t, "mainnet", "REALM_INPUT=gno.land/r/x/doppelgopher",
+		mainnetReports(t, "a.json", "c.json"), "FAKE_FAIL=a.json")
+
+	for _, w := range []string{minBalanceThreeLeft, minBalanceTwoLeft} {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q in\n%s", w, out)
+		}
 	}
 }
 
