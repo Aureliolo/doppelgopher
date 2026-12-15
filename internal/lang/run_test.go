@@ -34,7 +34,7 @@ func gnoConfig(t *testing.T) lang.Config {
 		Cases:   40,
 		Seed:    1,
 		Workers: 2,
-		Timeout: time.Minute,
+		Timeout: 10 * time.Minute,
 		TempDir: t.TempDir(),
 	}
 }

@@ -4,7 +4,7 @@ Doppelgopher deploys your realm on each Gno release and on `master`, runs its te
 
 ## Quick start
 
-You need Linux, macOS or Windows with Git Bash, `git`, `bash`, Go 1.27 or newer, and network access. A ref is a Gno release tag such as v1.8.1, or `master`, where the next release is cut from. `releases` builds each ref from the clone, so run it from the clone's directory, or pass `-src` with the clone's path. On a cold Go cache, building the tool and the first run each take several minutes. Later runs reuse the builds.
+You need Linux, macOS or Windows with Git Bash, `git`, `bash`, Go 1.27 or newer, and network access. A ref is a Gno release tag such as v1.8.1, or `master`, where the next release is cut from. `releases` builds each ref from the clone, so run it from the clone's directory, or pass `-src` with the clone's path. On a cold Go cache, building the tool and the first run each take several minutes, about 6 on a slow machine, and print one `building` line per ref, then nothing until that ref is done. The refs build side by side, so the rows can finish minutes apart. Later runs reuse the builds.
 
 ```
 git clone https://github.com/Aureliolo/doppelgopher.git
@@ -76,7 +76,7 @@ For each ref it builds that Gno ref, deploys the realm through that ref's VM kee
 
 The exit code of `releases` is 0 when no ref breaks the realm, 1 when a ref breaks it, and 2 when the tool itself fails. Exit 0 with no tests means the realm deploys at every ref, and its behaviour was not checked. The tests column says `pass` or `fail` with the first failing test. It says `none` when the realm has no tests, and `not run` after a refused deploy.
 
-`./doppelgopher deploy -pkg DIR [-dep DIR]` deploys one package on the Gno version in `go.mod`, without running its tests. It exits 0 when the deploy is accepted. It exits 1 and prints the first line of the reason when it is refused. It exits 2 on any other error. `-dep` may repeat.
+`./doppelgopher deploy -pkg DIR [-dep DIR]` deploys one package on the Gno version in `go.mod`, without running its tests. It exits 0 when the deploy is accepted, so `deploy -pkg examples/cur` exits 0, because that Gno predates the `cur` keyword rule that `master` refuses. It exits 1 and prints the first line of the reason when it is refused. It exits 2 on any other error. `-dep` may repeat.
 
 ## Your calls as separate transactions or one: `shapes`
 

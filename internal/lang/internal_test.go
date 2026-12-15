@@ -18,7 +18,7 @@ func testRunner(t *testing.T, gno string) *runner {
 		Gno:     gno,
 		GnoRoot: os.Getenv("DOPPELGOPHER_GNOROOT"),
 		Workers: 1,
-		Timeout: time.Minute,
+		Timeout: 10 * time.Minute,
 		TempDir: t.TempDir(),
 	})
 	if err != nil {
@@ -92,7 +92,7 @@ func main() {
 	r := testRunner(t, gno)
 	dir := <-r.slots
 
-	out, built := r.runGo(t.Context(), dir, src, time.Minute)
+	out, built := r.runGo(t.Context(), dir, src, 10*time.Minute)
 	if !built || out.Text != "true\n" {
 		t.Fatalf("built %v, output %q, want the default panic(nil) behaviour", built, out.Text)
 	}

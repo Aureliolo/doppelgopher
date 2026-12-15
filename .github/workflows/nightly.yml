@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       network:
-        description: Chain the reports go to. A first mainnet run locks about 27 GNOT of storage deposit plus about 5 GNOT of fees.
+        description: Chain the reports go to. A first mainnet run locks about 27 GNOT of storage deposit plus about 5 GNOT of fees. The key should hold at least 50 GNOT before a first run of 12 reports.
         type: choice
         options: [onyx, mainnet]
         default: onyx
