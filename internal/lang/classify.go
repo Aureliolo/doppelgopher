@@ -21,8 +21,8 @@ const (
 	idMathLogNorm  = "math-log-normal-input"
 )
 
-// minNormal is the smallest positive normal float64. Go 1.27's math.Log is wrong below it, and
-// Gno's is right, so only a difference on such an input is intended.
+// minNormal is the smallest positive normal float64. Go 1.27's math.Log is wrong below it and
+// Gno's is right, so a difference on such an input is not a Gno difference and is not counted.
 const minNormal = 2.2250738585072014e-308
 
 // subnormalInput reports whether a math-log unit's input is a literal subnormal float64.
@@ -40,7 +40,7 @@ func subnormalInput(u Unit) bool {
 }
 
 // splitMathLog replaces the math-log id by idMathLogNorm when a math-log unit that differs has a
-// normal input, so that only subnormal inputs keep the intended id. differs tells whether a unit
+// normal input, and drops it when only subnormal inputs differ. differs tells whether a unit
 // alone differs.
 func splitMathLog(ids []string, units []Unit, differs func(Unit) bool) []string {
 	var sub, norm bool
@@ -58,10 +58,6 @@ func splitMathLog(ids []string, units []Unit, differs func(Unit) bool) []string 
 	}
 
 	out := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == idMathLog })
-	if sub {
-		out = append(out, idMathLog)
-	}
-
 	if norm || !sub {
 		out = append(out, idMathLogNorm)
 	}

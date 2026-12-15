@@ -10,8 +10,8 @@ A bucket is a group of cases with one cause. Its id names the cause, never a see
 
 Each bucket gets one verdict:
 
-- `intended`: Gno behaves this way on purpose. The entry links to Gno's compatibility notes.
-- `known`: a Gno issue is open for it. The entry holds the issue number.
+- `intended`: Gno behaves this way on purpose. Its entry in `intended.json` links to the Gno doc that says so. The scoreboard shows the verdict without the link.
+- `known`: a gnolang/gno issue covers it, open or closed. The entry holds the issue number, and the scoreboard links it.
 - `new`: the id is in neither `internal/lang/data/intended.json` nor `known.json`. Look at these first.
 
 The scoreboard shows the same three verdicts, plus `uncatalogued` for a bucket with no catalogue entry yet.
@@ -50,6 +50,7 @@ Gno: @append-capacity-growth: [3/3:1,2,3,][4/4:9,2,3,4,]
 Go grows the capacity to 6 and Gno to 4. The verdict is `known`, because the id is on `known.json` with gnolang/gno issue 6613.
 
 `persist` generates a random realm with tangled state: maps, slices, pointers and values shared between objects. It runs a list of operations three ways: as one transaction, as one transaction per operation, and as one crossing call. The final state, the panics and the errors must agree.
+
 Example: `-cases 12 -seed 2` found the bucket `foreign-object-direct-write` in 1 of 12 cases. The realm `tb` hands its map to a second realm with `sink.PutMap(cross(cur), mo)` in operation 0. Operation 1 then calls `sink.MutMap(cross(cur))`, which writes to that map. In the report, `right` holds the error the operation gave on its own, and `left` says the other shapes skipped it:
 
 ```

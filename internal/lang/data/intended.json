@@ -5,5 +5,5 @@
   {"id": "zero-size-pointer-equality", "title": "Distinct zero-size pointers never equal", "link": "https://docs.gno.land/resources/go-gno-compatibility#pointer-equality-for-zero-sized-types"},
   {"id": "builtin-min-max", "title": "min and max (Go 1.21) are rejected", "link": "https://docs.gno.land/resources/go-gno-compatibility"},
   {"id": "shadowed-builtin-name", "title": "Shadowing a predeclared name is rejected", "link": "https://docs.gno.land/resources/go-gno-compatibility#reserved-identifiers"},
-  {"id": "foreign-object-direct-write", "title": "Another realm's object: no direct writes", "link": "https://docs.gno.land/resources/go-gno-compatibility"}
+  {"id": "foreign-object-direct-write", "title": "Another realm's object: no direct writes", "link": "https://docs.gno.land/resources/gno-interrealm#readonly-taint-specification"}
 ]

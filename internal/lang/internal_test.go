@@ -28,7 +28,7 @@ func testRunner(t *testing.T, gno string) *runner {
 	return r
 }
 
-func TestSplitMathLogKeepsIntendedForSubnormalInputsOnly(t *testing.T) {
+func TestSplitMathLogDropsSubnormalInputs(t *testing.T) {
 	t.Parallel()
 
 	unit := func(lit string) Unit {
@@ -44,13 +44,13 @@ func TestSplitMathLogKeepsIntendedForSubnormalInputsOnly(t *testing.T) {
 		units []Unit
 		want  []string
 	}{
-		{"subnormal", []Unit{unit("5e-324")}, []string{idMathLog, unrelated}},
+		{"subnormal", []Unit{unit("5e-324")}, []string{unrelated}},
 		{"normal", []Unit{unit("2.2250738585072014e-308")}, []string{idMathLogNorm, unrelated}},
 		{"ordinary", []Unit{unit("1.5")}, []string{idMathLogNorm, unrelated}},
 		{
 			"both",
 			[]Unit{unit("5e-324"), unit("1e30")},
-			[]string{idMathLog, idMathLogNorm, unrelated},
+			[]string{idMathLogNorm, unrelated},
 		},
 	}
 
@@ -62,8 +62,8 @@ func TestSplitMathLogKeepsIntendedForSubnormalInputsOnly(t *testing.T) {
 	}
 
 	got := splitMathLog([]string{idMathLog}, []Unit{unit("5e-324"), unit("1e30")}, subnormalInput)
-	if !slices.Equal(got, []string{idMathLog}) {
-		t.Errorf("a normal input that does not differ made a new bucket: %v", got)
+	if len(got) != 0 {
+		t.Errorf("a subnormal or non-differing input made a bucket: %v", got)
 	}
 }
 
@@ -126,11 +126,11 @@ func TestClassifySplitsMathLogByInput(t *testing.T) {
 
 	tests := []struct {
 		lit  string
-		want string
-	}{{"1e30", idMathLogNorm}, {"5e-324", idMathLog}}
+		want []string
+	}{{"1e30", []string{idMathLogNorm}}, {"5e-324", nil}}
 	for _, tc := range tests {
 		got := r.classify(t.Context(), []Unit{unit(tc.lit)})
-		if !slices.Equal(got, []string{tc.want}) {
+		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.lit, got, tc.want)
 		}
 	}

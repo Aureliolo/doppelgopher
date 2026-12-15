@@ -206,6 +206,7 @@ Gno: @append-capacity-growth: [3/3:1,2,3,][4/4:9,2,3,4,]
 Go grows the capacity to 6 and Gno to 4. The report's verdict is `known`, with issue 6613. `known.json` marks the issue as found by this tool, so the scoreboard shows `found by Doppelgopher`.
 
 **persist** (does state survive) generates a random realm with tangled state: maps, slices, pointers and values shared between objects. It runs a list of operations three ways: as one transaction, as one transaction per operation, and as one crossing call. The final state, the panics and the errors must agree.
+
 Example: `-cases 12 -seed 2` found the bucket `foreign-object-direct-write` in 1 of 12 cases. The realm `tb` hands its map to a second realm with `sink.PutMap(cross(cur), mo)` in operation 0. Operation 1 then calls `sink.MutMap(cross(cur))`, which writes to that map. The report's `left` and `right` texts are:
 
 ```
