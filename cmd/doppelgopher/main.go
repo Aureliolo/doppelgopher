@@ -27,6 +27,8 @@ const (
 	usage     = "usage: doppelgopher lang|persist|shapes|validate <report.json>|submit|catalogue|releases|deploy"
 	exitFound = 1
 	exitUsage = 2
+	// exitPoor is a balance below -min-balance: nothing was sent.
+	exitPoor = 3
 )
 
 func main() {

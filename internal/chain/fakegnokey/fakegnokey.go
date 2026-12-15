@@ -38,7 +38,7 @@ func Serve() (int, bool) {
 // FAKE_ERROR, counted in the file FAKE_COUNT. Each sign appends its arguments and stdin to the
 // file FAKE_SIGNS and writes a signature unique to that signing into the transaction file, and each
 // broadcast appends the transaction file's bytes to FAKE_SENT. FAKE_PRICE is the auth/gasprice
-// answer, and FAKE_RENDER the runner page.
+// answer, FAKE_RENDER the runner page and FAKE_COINS the account's coins.
 func chainMode() bool {
 	args := strings.Join(os.Args[1:], " ")
 
@@ -59,8 +59,7 @@ func chainMode() bool {
 	case strings.HasPrefix(args, "maketx call"):
 		_, _ = os.Stdout.WriteString("{\"msg\":[],\"signatures\":null}\n")
 	case strings.HasPrefix(args, "query auth/accounts/"):
-		_, _ = os.Stdout.WriteString(
-			"height: 0\ndata: {\"BaseAccount\":{\"account_number\":\"7\",\"sequence\":\"3\"}}\n")
+		fakeAccount()
 	case strings.HasPrefix(args, "sign "):
 		fakeSign(args)
 	default:
@@ -85,6 +84,17 @@ func chainMode() bool {
 	}
 
 	return true
+}
+
+func fakeAccount() {
+	coins := os.Getenv("FAKE_COINS")
+	if coins == "" {
+		coins = "1000000000000ugnot"
+	}
+
+	_, _ = os.Stdout.WriteString(
+		"height: 0\ndata: {\"BaseAccount\":{\"account_number\":\"7\",\"sequence\":\"3\"," +
+			"\"coins\":\"" + coins + "\"}}\n")
 }
 
 func fakeRender() bool {

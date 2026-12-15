@@ -34,6 +34,10 @@ type chainFlags struct {
 	stored func(context.Context) (bool, error)
 	// mark, when set, runs before the first broadcast to note the newest run already stored.
 	mark func(context.Context) error
+	// skip, when set, tells whether a call is already on the board and need not be sent.
+	skip       func(context.Context) (bool, error)
+	skipStored bool
+	minBalance int64
 }
 
 // retryWaits are the pauses before the repeats of a call that failed on a transient RPC error.
@@ -57,6 +61,10 @@ func newChainFlags(name string, stderr io.Writer) (*flag.FlagSet, *chainFlags) {
 	fs.Int64Var(&t.GasWanted, "gas-wanted", defaultGas, "gas limit for each transaction")
 	fs.StringVar(&t.MaxDeposit, "max-deposit", "",
 		"cap on the storage deposit of each transaction (default: gnokey's own)")
+	fs.Int64Var(&c.minBalance, "min-balance", 0,
+		"stop before the first send when the key holds fewer ugnot than this (default: no check)")
+	fs.BoolVar(&c.skipStored, "skip-stored", false,
+		"submit only: send nothing when the board already holds a run like the report")
 	fs.BoolVar(&c.dry, "dry", false, "print the gnokey commands and send nothing")
 
 	return fs, &c
@@ -77,11 +85,42 @@ func (c *chainFlags) dispatch(calls []chain.Call, labels []string, stdout, stder
 
 	if c.dry {
 		c.target.GasFee = cmp.Or(c.target.GasFee, fallbackGasFee)
-	} else {
-		c.target.ResolveFee(ctx, fallbackGasFee)
+
+		for _, call := range calls {
+			say(stdout, chain.Shell(c.target.Argv(call)))
+		}
+
+		return 0
 	}
 
-	if c.mark != nil && !c.dry {
+	c.target.ResolveFee(ctx, fallbackGasFee)
+
+	if code := c.prepare(ctx, stderr); code != 0 {
+		return code
+	}
+
+	for i, call := range calls {
+		hash, err := c.send(ctx, call)
+		if err != nil {
+			say(stderr, err.Error())
+
+			return exitFound
+		}
+
+		say(stdout, labels[i]+hash)
+	}
+
+	return 0
+}
+
+// prepare runs the checks before the first send: the balance, then the newest run on the board.
+func (c *chainFlags) prepare(ctx context.Context, stderr io.Writer) int {
+	code := c.checkBalance(ctx, stderr)
+	if code != 0 {
+		return code
+	}
+
+	if c.mark != nil {
 		err := c.mark(ctx)
 		if err != nil {
 			say(stderr, err.Error())
@@ -90,25 +129,48 @@ func (c *chainFlags) dispatch(calls []chain.Call, labels []string, stdout, stder
 		}
 	}
 
-	for i, call := range calls {
-		if c.dry {
-			say(stdout, chain.Shell(c.target.Argv(call)))
+	return 0
+}
 
-			continue
-		}
-
-		hash, err := c.target.SendRetrying(ctx, call, os.Getenv(passwordEnv), retryWaits, c.stored)
+// send is the transaction hash of call, or "already stored" when it need not go out again.
+func (c *chainFlags) send(ctx context.Context, call chain.Call) (string, error) {
+	if c.skip != nil {
+		held, err := c.skip(ctx)
 		if err != nil {
-			say(stderr, err.Error())
-
-			return exitFound
+			return "", err
 		}
 
-		if hash == "" {
-			hash = "already stored"
+		if held {
+			return "already stored", nil
 		}
+	}
 
-		say(stdout, labels[i]+hash)
+	hash, err := c.target.SendRetrying(ctx, call, os.Getenv(passwordEnv), retryWaits, c.stored)
+	if err != nil {
+		return "", fmt.Errorf("send: %w", err)
+	}
+
+	return cmp.Or(hash, "already stored"), nil
+}
+
+// checkBalance is 0, or the exit code of a key that holds less than -min-balance.
+func (c *chainFlags) checkBalance(ctx context.Context, stderr io.Writer) int {
+	if c.minBalance <= 0 {
+		return 0
+	}
+
+	have, err := c.target.Balance(ctx, "ugnot")
+	if err != nil {
+		say(stderr, fmt.Sprintf("balance: %v", err))
+
+		return exitFound
+	}
+
+	if have < c.minBalance {
+		say(stderr, fmt.Sprintf("balance %dugnot is below the %dugnot this run needs, nothing sent",
+			have, c.minBalance))
+
+		return exitPoor
 	}
 
 	return 0
@@ -148,6 +210,10 @@ func submitCmd(args []string, stdout, stderr io.Writer) int {
 		return nil
 	}
 	c.stored = func(ctx context.Context) (bool, error) { return c.target.Stored(ctx, r, before) }
+
+	if c.skipStored {
+		c.skip = func(ctx context.Context) (bool, error) { return c.target.Stored(ctx, r, 0) }
+	}
 
 	return c.dispatch([]chain.Call{chain.SubmitCall(r)}, []string{""}, stdout, stderr)
 }

@@ -352,6 +352,28 @@ func (t *Target) SendRetrying(
 	return hash, err
 }
 
+// Balance is the key's spendable amount of denom, 0 when the account holds none.
+func (t *Target) Balance(ctx context.Context, denom string) (int64, error) {
+	a, err := t.account(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	for coin := range strings.SplitSeq(a.Coins, ",") {
+		m := priceText.FindStringSubmatch(strings.TrimSpace(coin))
+		if len(m) == 3 && m[2] == denom {
+			n, err := strconv.ParseInt(m[1], 10, 64)
+			if err != nil {
+				return 0, fmt.Errorf("balance: %w", err)
+			}
+
+			return n, nil
+		}
+	}
+
+	return 0, nil
+}
+
 func (t *Target) runnerPage(ctx context.Context) ([]byte, error) {
 	addr, err := t.address(ctx)
 	if err != nil {
@@ -630,6 +652,7 @@ type accountAnswer struct {
 type baseAccount struct {
 	Number   json.Number `json:"account_number"` //nolint:tagliatelle // the chain's own names
 	Sequence json.Number `json:"sequence"`
+	Coins    string      `json:"coins"`
 }
 
 // broadcast sends the signed transaction file and returns its hash.

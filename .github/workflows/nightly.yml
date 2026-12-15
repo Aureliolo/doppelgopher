@@ -5,12 +5,12 @@ on:
   workflow_dispatch:
     inputs:
       network:
-        description: Chain the reports go to. Mainnet locks about 20 GNOT of storage deposit a run.
+        description: Chain the reports go to. A first mainnet run locks about 27 GNOT of storage deposit and fees.
         type: choice
         options: [onyx, mainnet]
         default: onyx
       realm:
-        description: Realm path (default is the GNO_REALM variable)
+        description: Realm path (default is the GNO_REALM variable, never on mainnet)
         type: string
         default: ""
 permissions:
@@ -86,12 +86,17 @@ jobs:
   submit:
     needs: check
     if: ${{ !cancelled() }}
+    # Two manual mainnet runs must not overlap. Every other run gets a group of its own.
+    concurrency:
+      group: submit-${{ inputs.network == 'mainnet' && 'mainnet' || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       HAS_KEY: ${{ secrets.GNO_KEY_ARMOR != '' }}
       GNO_REALM: ${{ inputs.realm || vars.GNO_REALM }}
       NETWORK: ${{ inputs.network || 'onyx' }}
+      REALM_INPUT: ${{ inputs.realm }}
     steps:
       - uses: actions/checkout@v6
         if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}

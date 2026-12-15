@@ -28,7 +28,7 @@ The `addpkg` at `-gas-wanted 200000000` was accepted on Onyx and used 155,070,00
 
 ## Sending the reports to the chain
 
-The `submit` job runs only when the secret `GNO_KEY_ARMOR` (an armored private key) and the variable `GNO_REALM` (the realm's package path) are set. The secret `GNO_KEY_PASSWORD` is the key's passphrase. The job imports the key into a temporary keybase and sends each report to Onyx (chain id `onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`).
+The `submit` job runs only when the secret `GNO_KEY_ARMOR` (an armored private key) and the variable `GNO_REALM` (the realm's package path) are set. The secret `GNO_KEY_PASSWORD` is the key's passphrase. The job imports the key into a temporary keybase and sends each report by default to Onyx (chain id `onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`). A manual run can pick mainnet instead (see below).
 
 By hand:
 
@@ -41,7 +41,11 @@ It sends one `Submit` call and prints the transaction hash. `-dry` prints the gn
 
 ## A mainnet run
 
-Start the workflow by hand and set `network` to `mainnet`. It sends the reports to Gno.land mainnet (chain id `gnoland-1`, RPC `https://rpc.gno.land:443`) with the same key secrets, so the key's account needs GNOT there. Set `realm` to the mainnet realm path, or the run uses `GNO_REALM`. Each call asks for 30,000,000 gas at a 30000ugnot fee and caps its storage deposit at 5 GNOT with `-max-deposit`. A run locks about 20 GNOT of deposit that is not refunded, so the schedule stays on Onyx. By hand, `submit` and `catalogue` take `-max-deposit` too.
+Start the workflow by hand and set `network` to `mainnet`. It sends the reports to Gno.land mainnet (chain id `gnoland-1`, RPC `https://rpc.gno.land:443`) with the same key secrets, so the key's account needs GNOT there. The `realm` input is required on mainnet, and the run refuses to start without it. Each call asks for 100,000,000 gas at twice the live minimum price and caps its storage deposit at 5 GNOT with `-max-deposit`. Two manual mainnet runs cannot overlap.
+
+A first run on a fresh realm locks about 27 GNOT of storage deposit, which is not refunded, plus about 1 GNOT of fees, so the schedule stays on Onyx. The run reads the key's balance before the first send and stops with nothing sent when it is below 3.2 GNOT a report plus 7 GNOT. It skips a report the board already holds (`submit -skip-stored`). By hand, `submit` and `catalogue` take `-max-deposit` and `-min-balance` (in ugnot) too.
+
+Never re-run a mainnet run by hand without checking the board first. Runs are append-only, so a duplicate report stays and its deposit is lost.
 
 ## The bucket catalogue
 

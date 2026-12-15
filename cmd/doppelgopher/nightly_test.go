@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ const (
 	maxJobMinutes = 40
 	tagFirst      = "v1.7.0"
 	refMaster     = "master"
+	networkOnyx   = "onyx"
 )
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -307,7 +309,7 @@ func TestNightlyRunSeparatesUnsupportedFromFailed(t *testing.T) {
 }
 
 // submitWith runs nightly-submit.sh with a fake go and returns what the fake doppelgopher was given.
-func submitWith(t *testing.T, network string) (string, error) {
+func submitWith(t *testing.T, network string, env ...string) (string, error) {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -342,6 +344,7 @@ func submitWith(t *testing.T, network string) (string, error) {
 		"GNO_REALM=gno.land/r/x/doppelgopher",
 		"NETWORK="+network,
 	)
+	cmd.Env = append(cmd.Env, env...)
 
 	out, err := cmd.CombinedOutput()
 	calls, _ := os.ReadFile(log) //nolint:gosec // the test's own file
@@ -360,21 +363,21 @@ func TestNightlySubmitChoosesTheChain(t *testing.T) {
 		{
 			"",
 			[]string{"-chainid onyx-1", "rpc.onyx.testnets.gno.land:443"},
-			[]string{"gnoland-1", "-max-deposit", "-gas-fee"},
+			[]string{"gnoland-1", "-max-deposit", flagGasFee, "-gas-wanted", "-skip-stored", "-min-balance"},
 		},
 		{
-			"onyx", []string{"-chainid onyx-1"}, []string{"gnoland-1"},
+			networkOnyx, []string{"-chainid onyx-1"}, []string{"gnoland-1"},
 		},
 		{
 			"mainnet",
 			[]string{
 				"-remote https://rpc.gno.land:443", "-chainid gnoland-1",
-				"-gas-wanted 30000000", "-gas-fee 30000ugnot", "-max-deposit 5000000ugnot",
+				"-gas-wanted 100000000", "-max-deposit 5000000ugnot", "-skip-stored", "-min-balance 10200000",
 			},
-			[]string{"onyx"},
+			[]string{networkOnyx, flagGasFee},
 		},
 	} {
-		out, err := submitWith(t, tc.network)
+		out, err := submitWith(t, tc.network, "REALM_INPUT=gno.land/r/x/doppelgopher")
 		if err != nil {
 			t.Fatalf("%q: %v\n%s", tc.network, err, out)
 		}
@@ -395,6 +398,55 @@ func TestNightlySubmitChoosesTheChain(t *testing.T) {
 	_, err := submitWith(t, "other")
 	if err == nil {
 		t.Error("an unknown network must fail")
+	}
+}
+
+func TestNightlySubmitRefusesMainnetWithoutAnExplicitRealm(t *testing.T) {
+	t.Parallel()
+
+	out, err := submitWith(t, "mainnet", "REALM_INPUT=")
+	if err == nil || strings.Contains(out, "submit ") {
+		t.Fatalf("a mainnet run with no realm input must stop before any call: %v\n%s", err, out)
+	}
+}
+
+// The schedule's command lines are pinned whole, so nothing mainnet-only can creep into them.
+func TestNightlySubmitScheduleCommandIsUnchanged(t *testing.T) {
+	t.Parallel()
+
+	home := regexp.MustCompile(`-home \S+`)
+	gnokey := regexp.MustCompile(`-gnokey \S+`)
+	lists := regexp.MustCompile(`-(intended|known) \S+`)
+	repo := regexp.MustCompile(`-report \S+/reports/\*\.json`)
+	common := " -realm gno.land/r/x/doppelgopher -remote https://rpc.onyx.testnets.gno.land:443" +
+		" -chainid onyx-1 -key nightly -home H -gnokey G"
+
+	for _, network := range []string{"", networkOnyx} {
+		out, err := submitWith(t, network)
+		if err != nil {
+			t.Fatalf("%q: %v\n%s", network, err, out)
+		}
+
+		var lines []string
+
+		for line := range strings.SplitSeq(out, "\n") {
+			if strings.HasPrefix(line, "submit ") || strings.HasPrefix(line, "catalogue ") {
+				lines = append(lines, line)
+			}
+		}
+
+		got := repo.ReplaceAllString(strings.Join(lines, "\n"), "-report R")
+		got = home.ReplaceAllString(got, "-home H")
+		got = gnokey.ReplaceAllString(got, "-gnokey G")
+		got = lists.ReplaceAllString(got, "-$1 X")
+
+		want := "submit -report R" + common + "\n" +
+			"catalogue -report R -realm gno.land/r/x/doppelgopher -intended X -known X" +
+			" -remote https://rpc.onyx.testnets.gno.land:443 -chainid onyx-1 -key nightly -home H -gnokey G"
+
+		if got != want {
+			t.Errorf("%q:\ngot  %q\nwant %q", network, got, want)
+		}
 	}
 }
 
