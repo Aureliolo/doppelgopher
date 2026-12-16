@@ -1,37 +1,41 @@
 # Doppelgopher
 
-Doppelgopher deploys your realm on each Gno release and on `master`, runs its tests there, and names the first one where the deploy is refused or a test fails.
+Doppelgopher checks your realm against every Gno release, and checks every Gno release against Go. For your realm, it deploys the realm on each Gno release and on `master`, runs its tests there, and names the first ref where the deploy is refused or a test fails.
+
+The current release breaks real code. Gno v1.9.0 refuses four of the 15 public realm repositories we tried, which all deploy on v1.8.1. Each uses a local variable named `cur`. See [Running it on 15 realms](#running-it-on-15-realms).
+
+For AI agents: `releases` is one command. Its exit code is 0, 1 or 2, and `-summary FILE` writes a Markdown file an agent can read.
 
 ## Quick start
 
-You need Linux, macOS or Windows with Git Bash, `git`, `bash`, Go 1.27 or newer, and network access. A ref is a Gno release tag such as v1.8.1, or `master`, where the next release is cut from. `releases` builds each ref from the clone, so run it from the clone's directory, or pass `-src` with the clone's path. On a cold Go cache, building the tool and the first run each take several minutes, about 6 on a slow machine. The build of the tool prints nothing, and the first run prints one `building` line per ref, then nothing until that ref is done. The refs build side by side, so the rows can finish minutes apart. Later runs reuse the builds.
+You need Linux, macOS or Windows with Git Bash, `git`, `bash`, Go 1.27 or newer, and network access. A ref is a Gno release tag such as v1.8.1, or `master`, the development branch. `releases` builds each ref from the clone, so run it from the clone's directory, or pass `-src` with the clone's path. On a cold Go cache, building the tool and the first run each take several minutes, about 6 on a slow machine. On a fresh machine the build of the tool prints `go: downloading` lines, and the first run prints one `building` line per ref, then nothing until that ref is done. The refs build side by side, so the rows can finish minutes apart. Later runs reuse the builds.
 
 ```
 git clone https://github.com/Aureliolo/doppelgopher.git
 cd doppelgopher
 go build -o doppelgopher ./cmd/doppelgopher
-./doppelgopher releases -pkg examples/cur -refs v1.7.0,v1.8.1,master
+./doppelgopher releases -pkg examples/cur -refs v1.8.1,v1.9.0,master
 ```
 
-`examples/cur` is a small realm with a local variable named `cur`. On `master`, `cur` is a contextual keyword, so the deploy is refused and the tests are not run. The command exits with code 1 and prints this table on stdout. Progress lines go to stderr.
+`examples/cur` is a small realm with a local variable named `cur`. From v1.9.0, `cur` is a contextual keyword, so the deploy is refused and the tests are not run. The command exits with code 1 and prints this table on stdout. Progress lines go to stderr.
 
 ```
 gnomod.toml gno: 0.9
 
 ref     deploy                                                                                                                                          tests
-v1.7.0  ok                                                                                                                                              pass
 v1.8.1  ok                                                                                                                                              pass
+v1.9.0  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  not run
 master  refused: gno.land/r/demo/cur/cur.gno:4:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  not run
 
-First break: master
+First break: v1.9.0
 ```
 
 The first line is the `gno` field of the realm's `gnomod.toml`.
 
-The second example breaks on the old releases instead. `examples/shadow` deploys at every ref, but its test fails on v1.7.0 and v1.8.1 because of a miscompile that `master` fixes. The fix is [gnolang/gno#6058](https://github.com/gnolang/gno/pull/6058).
+The second example breaks on the older release instead. `examples/shadow` deploys at every ref, but its test fails on v1.8.1 because of a miscompile that v1.9.0 fixes. The fix is [gnolang/gno#6058](https://github.com/gnolang/gno/pull/6058).
 
 ```
-./doppelgopher releases -pkg examples/shadow -refs v1.7.0,v1.8.1,master
+./doppelgopher releases -pkg examples/shadow -refs v1.8.1,v1.9.0,master
 ```
 
 The exit code is 1, and the output is:
@@ -40,11 +44,11 @@ The exit code is 1, and the output is:
 gnomod.toml gno: 0.9
 
 ref     deploy  tests
-v1.7.0  ok      fail: TestPick
 v1.8.1  ok      fail: TestPick
+v1.9.0  ok      pass
 master  ok      pass
 
-First break: v1.7.0
+First break: v1.8.1
 ```
 
 ## Contents
@@ -69,14 +73,14 @@ For Gno maintainers:
 Run this from the clone, and point `releases` at the directory of your realm:
 
 ```
-./doppelgopher releases -pkg ../myrealm [-src .] [-refs v1.7.0,v1.8.1,master] [-dep ../mypackage] [-summary summary.md]
+./doppelgopher releases -pkg ../myrealm [-src .] [-refs v1.8.1,v1.9.0,master] [-dep ../mypackage] [-summary summary.md]
 ```
 
 For each ref it builds that Gno ref, deploys the realm through that ref's VM keeper, the code a gno.land node uses to accept a package, and runs the realm's `gno test` with that ref. The keeper applies its own checks: type check, imports and package rules. Without `-refs` it asks GitHub for the refs that `scripts/gno-refs.sh` lists: `master` and every release from v1.7.0. Pass `-refs` for the releases you support. `-src` is the clone's directory, `.` by default, so pass it when you run from another directory. The first run builds each ref from source and takes a few minutes for each. Later runs reuse the build of every ref, found by its commit, so a rerun with cached builds takes about a minute. The builds are kept in a `doppelgopher` folder under your user cache directory, such as `~/.cache` on Linux. Delete that folder to clear them, or pass `-no-cache` to build every ref afresh and keep nothing. The Gno modules it downloads stay in your Go module cache. `-summary` writes the same table as Markdown, for a GitHub job summary. `-dep` takes the directory of a package the realm imports and may repeat. Each is deployed before the realm at every ref, in the order given, so a dep that imports another dep comes after it. Progress goes to stderr, one line as each ref starts and one as its row finishes, or one saying why it failed, and the table goes to stdout. Under a failing test's row, stderr shows the first lines of its message. When a deploy is refused for an import the ref's examples lack, stderr says to pass `-dep` for it. The table and the exit code do not change.
 
 The exit code of `releases` is 0 when no ref breaks the realm, 1 when a ref breaks it, and 2 when the tool itself fails. Exit 0 with no tests means the realm deploys at every ref, and its behaviour was not checked. The tests column says `pass` or `fail` with the first failing test. It says `none` when the realm has no tests, and `not run` after a refused deploy.
 
-`./doppelgopher deploy -pkg DIR [-dep DIR]` deploys one package on the Gno version in `go.mod`, without running its tests. It exits 0 when the deploy is accepted, so `deploy -pkg examples/cur` exits 0, because that Gno predates the `cur` keyword rule that `master` refuses. It exits 1 and prints the first line of the reason when it is refused. It exits 2 on any other error. `-dep` may repeat.
+`./doppelgopher deploy -pkg DIR [-dep DIR]` deploys one package on the Gno version in `go.mod`, without running its tests. It exits 0 when the deploy is accepted, so `deploy -pkg examples/cur` exits 0, because that Gno is v1.8.1, which predates the `cur` keyword rule that v1.9.0 and `master` refuse. It exits 1 and prints the first line of the reason when it is refused. It exits 2 on any other error. `-dep` may repeat.
 
 ## Your calls as separate transactions or one: `shapes`
 
@@ -133,28 +137,29 @@ jobs:
           go build -o doppelgopher ./cmd/doppelgopher
       - name: Check the realm on each ref
         working-directory: ${{ runner.temp }}/dg
-        run: ./doppelgopher releases -pkg "$GITHUB_WORKSPACE" -refs v1.7.0,v1.8.1,master -summary "$GITHUB_STEP_SUMMARY"
+        run: ./doppelgopher releases -pkg "$GITHUB_WORKSPACE" -refs v1.8.1,v1.9.0,master -summary "$GITHUB_STEP_SUMMARY"
 ```
 
 The step fails when a ref breaks the realm (exit code 1). The table appears in the job summary.
 
 ## Running it on 15 realms
 
-We ran `releases` on 15 public Gno realm repositories, at v1.8.1 and `master`. We do not name them. They hold 17 realm packages, and five of the 15 repos import their own `p/` packages, which we passed with `-dep`. All 17 deployed and passed their tests at v1.8.1. Four of the 15 repos (five packages) were refused by `master`, each for a local variable named `cur`. The other 11 deployed and passed at both refs. `examples/cur` reproduces the pattern. This is the output for one of the four, with the owner address and name replaced:
+We ran `releases` on 15 public Gno realm repositories, at v1.8.1, v1.9.0 and `master`. We do not name them. They hold 17 realm packages, and five of the 15 repos import their own `p/` packages, which we passed with `-dep`. All 17 deployed and passed their tests at v1.8.1. At v1.9.0 and at `master`, 12 of the 17 deployed and passed, and 5 were refused. Those five packages are in four of the 15 repos, each refused for a local variable named `cur`. So the current release, v1.9.0, breaks four of 15 public realm repositories. The other 11 deployed and passed at all three refs. `examples/cur` reproduces the pattern. This is the output for one of the four, with the owner address and name replaced:
 
 ```
 gnomod.toml gno: 0.9
 
 ref     deploy                                                                                                                                                               tests
 v1.8.1  ok                                                                                                                                                                   pass
+v1.9.0  refused: gno.land/r/g1exampleowner/myrealm/v2/realm.gno:232:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  not run
 master  refused: gno.land/r/g1exampleowner/myrealm/v2/realm.gno:232:2: `cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function  not run
 
-First break: master
+First break: v1.9.0
 ```
 
 The exit code was 1.
 
-`releases` deploys a realm's own `p/` packages first when you pass each one with `-dep`. Without it, three of the four realms that break would show as refused at every ref. It would name `master` correctly for the fourth.
+`releases` deploys a realm's own `p/` packages first when you pass each one with `-dep`. Without it, three of the four realms that break would show as refused at every ref. It would name v1.9.0 correctly for the fourth.
 
 ## What a pass does not cover
 
