@@ -54,7 +54,7 @@ func TestReleasesShowsLatestOfficialRunPerModeAndRelease(cur realm, t *testing.T
 	hasLine(t, page, "- [v1.7.1]("+baseURL+":release/v1.7.1): lang 2 differences")
 	uassert.True(t, strings.Index(page, "[v1.8.1]") < strings.Index(page, "[v1.7.1]"), "newest first")
 	uassert.True(t, strings.Contains(page, "+n appeared and -n went away since the ref before."))
-	uassert.True(t, strings.Contains(page, "+0, -0 means none added or fixed."))
+	uassert.True(t, strings.Contains(page, "+0, -0 means none appeared or went away."))
 	uassert.False(t, strings.Contains(page, "bucket"))
 	uassert.False(t, strings.Contains(page, "v1.9.0"), "a release with only other runners must not appear")
 }

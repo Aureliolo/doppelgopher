@@ -4,8 +4,25 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
+
+	"github.com/Aureliolo/doppelgopher/internal/chain"
 )
+
+// The CLI reads the realm's duplicate refusal by its text, so the realm must still say it.
+func TestRealmPanicsWithTheDuplicateRunMessage(t *testing.T) {
+	t.Parallel()
+
+	src, err := os.ReadFile("../../realm/scoreboard.gno")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(src), "panic(\""+chain.DuplicateRunMsg) {
+		t.Errorf("realm/scoreboard.gno has no panic starting %q", chain.DuplicateRunMsg)
+	}
+}
 
 // Gno master reserves `cur` for the crossing parameter, so the realm must not declare it as a local.
 func TestRealmDeclaresNoLocalCur(t *testing.T) {

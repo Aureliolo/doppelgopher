@@ -19,7 +19,6 @@ func reset() {
 	deployer, official = "", ""
 	runs, byRunner, latest = avl.NewTree(), avl.NewTree(), avl.NewTree()
 	refOrder, refSeen, catalogue = avl.NewTree(), avl.NewTree(), avl.NewTree()
-	seen = avl.NewTree()
 }
 
 func TestSubmitStoresRunForCaller(cur realm, t *testing.T) {
@@ -260,12 +259,31 @@ func TestSetBucketKeepsTheReleaseOfItsExampleAndRefusesABadOne(cur realm, t *tes
 func TestSubmitRefusesARunTheCallerAlreadyStored(cur realm, t *testing.T) {
 	reset()
 	testing.SetRealm(testing.NewUserRealm(alice))
-	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1;b:2")
 	uassert.AbortsContains(t, cur, "already stored", func() {
-		Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:2")
+		Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1;b:2")
 	})
 	uassert.Equal(t, 1, runs.Size())
 	uassert.Equal(t, 1, runnerRuns(alice).Size())
+}
+
+func TestSubmitAcceptsARunWithOtherResultsOrGoVersion(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.28.0", 1, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.28.0", 1, 10, "a:2")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.28.0", 1, 10, "a:2;b:1")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.28.0", 1, 10, "b:1")
+	uassert.Equal(t, 5, runs.Size())
+}
+
+func TestSubmitKeepsNoPerRunIndex(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 2, 10, "a:1")
+	uassert.Equal(t, 1, latest.Size())
 }
 
 func TestSubmitAcceptsARunThatDiffersInOneKeyField(cur realm, t *testing.T) {
