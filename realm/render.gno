@@ -17,8 +17,8 @@ const (
 	// listPerPage is the page size of every list. Programs and examples are shown whole.
 	listPerPage = 25
 
-	// A code box on a phone holds about 40 characters, an example sits two to a row on a desktop, and a program has the whole width.
-	exampleWrap = 40
+	// A code box on a 390 px phone holds about 32 characters, an example sits two to a row on a desktop, and a program has the whole width.
+	exampleWrap = 30
 	programWrap = 76
 )
 
@@ -99,7 +99,7 @@ func nav(current string) string {
 }
 
 const (
-	logoURL    = "https://raw.githubusercontent.com/Aureliolo/doppelgopher/main/docs/assets/logo.png"
+	logoURL    = "https://raw.githubusercontent.com/Aureliolo/doppelgopher/main/docs/assets/logo-128.png"
 	logoCredit = "The gopher is derived from the Go gopher, designed by Renee French (CC BY 4.0). The gnome is an original illustration and is not an official Gno.land mark."
 )
 
@@ -114,8 +114,8 @@ const (
 // Catalogue titles are written to fit it, with their verb in it.
 const listTitleMax = 40
 
-// overviewColumns is how many releases the overview grid shows, so the grid keeps to four columns.
-const overviewColumns = 3
+// overviewColumns is how many releases the overview grid shows. More squeeze the cells on a phone.
+const overviewColumns = 2
 
 func officialRun(mode, ref string) *Run {
 	if official == "" {
@@ -674,15 +674,18 @@ const (
 )
 
 // statColumns is the row of headline numbers. Gnoweb stacks the columns on a narrow screen.
-func statColumns(newest string, diffs int) string {
+func statColumns(newest string, diffs, persist int) string {
 	var first string
 	if fc := headlineForecast(); fc != nil {
-		first = "**" + strconv.Itoa(len(fc.Breaks)) + " of " + strconv.Itoa(fc.Total) + "**\n\nmainnet realms break on " + fc.Ref + ". [See which](" + baseURL + ":forecast)"
+		first = "**" + strconv.Itoa(fc.Broken) + " of " + strconv.Itoa(fc.Total) + "**\n\nmainnet realms break on " + fc.Ref + ". [See which](" + baseURL + ":forecast)"
 	} else {
 		first = "**No forecast yet**\n\nIt will say how many mainnet realms break on the next release. [Forecast](" + baseURL + ":forecast)"
 	}
 	second := "**4 Gno bugs found**\n\n" + bugsText
 	third := "**" + plural(diffs, "difference") + "**\n\nbetween Go and Gno on " + newest + ". [See them](" + baseURL + ":differences)"
+	if persist > 0 {
+		third += "\n\nAlso " + plural(persist, "persist difference") + ", where one transaction and many disagree."
+	}
 	return "<gno-columns>\n" + first + "\n<gno-columns-sep />\n" + second + "\n<gno-columns-sep />\n" + third + "\n</gno-columns>\n\n"
 }
 
@@ -703,22 +706,22 @@ func renderOverview(mode string) string {
 		return nav("") + "\n\n# Doppelgopher\n\nNo official run yet.\n"
 	}
 	newest := refs[len(refs)-1]
-	diffs := len(bucketLines(newest, ""))
+	diffs, persist := len(bucketLines(newest, ModeLang)), len(bucketLines(newest, ModePersist))
 	cols := refs
 	if len(cols) > overviewColumns {
 		cols = cols[len(cols)-overviewColumns:]
 	}
 	table, total := overviewTable(mode, cols)
 	var b strings.Builder
-	b.WriteString(nav("") + "\n\n# Doppelgopher\n\n![Doppelgopher logo, a gopher in a gnome hat](" + logoURL + ")\n\n" + intro + "\n\n" + forecastAlert() + statColumns(newest, diffs))
-	b.WriteString("## Use it on your realm\n\nClone [the repo](" + repoURL + ") and run `./doppelgopher releases -pkg ../myrealm`. It prints the first Gno ref that breaks your realm.\n\n")
+	b.WriteString(nav("") + "\n\n# Doppelgopher\n\n![Doppelgopher logo, a gopher in a gnome hat](" + logoURL + ")\n\n" + intro + "\n\n" + forecastAlert() + statColumns(newest, diffs, persist))
+	b.WriteString("## Use it on your realm\n\nClone [the repo](" + repoURL + "), build it with `go build -o doppelgopher ./cmd/doppelgopher` and run `./doppelgopher releases -pkg ../myrealm`. It prints the first Gno ref that breaks your realm.\n\n")
 	b.WriteString("## Where to look\n\n" +
 		"- [Forecast](" + baseURL + ":forecast): which mainnet realms break on the next release\n" +
 		"- [Releases](" + baseURL + ":releases): the checks on each Gno release\n" +
-		"- [Differences](" + baseURL + ":differences): where Gno and Go differ on " + newest + "\n" +
+		"- [Differences](" + baseURL + ":differences): what the checks found on " + newest + "\n" +
 		"- [About](" + baseURL + ":about): what the checks and verdicts mean\n" +
 		"- [Source](" + repoURL + "): the code and the method\n\n")
-	b.WriteString("## Go against Gno\n\n" + headline(mode, refs) + "\n\n" + overviewTabs(mode) + "\n\n" + table)
+	b.WriteString("## Differences by release\n\n" + headline(mode, refs) + "\n\n" + overviewTabs(mode) + "\n\n" + table)
 	if total > listPerPage {
 		b.WriteString("\nShowing " + strconv.Itoa(listPerPage) + " of " + strconv.Itoa(total) + ", changes first. [All differences](" + baseURL + ":differences)\n")
 	} else if total > 0 {
@@ -742,7 +745,7 @@ func renderReleases(page int) string {
 		start = 0
 	}
 	var b strings.Builder
-	b.WriteString(nav("releases") + "\n\n# Releases\n\nThe latest official run of each check, newest release first. +n appeared and -n went away since the ref before. +0, -0 means none appeared or went away.\n\n")
+	b.WriteString(nav("releases") + "\n\n# Releases\n\nThe latest official run of each check, newest release first.\n\n## Runs\n\n")
 	for i := end - 1; i >= start; i-- {
 		var parts []string
 		for _, mode := range modes {
@@ -755,11 +758,11 @@ func renderReleases(page int) string {
 			}
 		}
 		if fc := forecastOf(refs[i]); fc != nil {
-			parts = append(parts, "forecast "+strconv.Itoa(len(fc.Breaks))+" of "+strconv.Itoa(fc.Total)+" realms break")
+			parts = append(parts, "forecast "+strconv.Itoa(fc.Broken)+" of "+strconv.Itoa(fc.Total)+" realms break")
 		}
 		b.WriteString("- " + releaseLink(refs[i]) + ": " + strings.Join(parts, ", ") + "\n")
 	}
-	b.WriteString("\n" + pager("releases", page, pages, "Newer", "Older"))
+	b.WriteString("\n## How to read the counts\n\n+n appeared and -n went away since the ref before. +0, -0 means none appeared or went away.\n\n" + pager("releases", page, pages, "Newer", "Older"))
 	return b.String()
 }
 
@@ -792,7 +795,7 @@ func renderDifferences(page int) string {
 	if end > len(lines) {
 		end = len(lines)
 	}
-	b.WriteString(strings.Join(lines[(page-1)*listPerPage:end], "\n") + "\n\n" + verdictNote() + "\n\n" + pager("differences", page, pages, "Previous", "Next"))
+	b.WriteString("## Found\n\n" + strings.Join(lines[(page-1)*listPerPage:end], "\n") + "\n\n## Verdicts\n\n" + verdictNote() + "\n\n" + pager("differences", page, pages, "Previous", "Next"))
 	return b.String()
 }
 

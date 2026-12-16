@@ -20,8 +20,11 @@ const (
 	maxBreakLines    = 300
 	maxBreakPath     = 200
 	maxBreakReason   = 200
-	breakPathPrefix  = "gno.land/r/"
-	forecastPerPage  = 25
+	maxBreakKind     = len(KindRefused)
+	// maxBreakBytes is 300 lines at every per-line limit, each with its two tabs, and the newlines between them.
+	maxBreakBytes   = maxBreakLines*(maxBreakPath+1+maxBreakKind+1+maxBreakReason) + maxBreakLines - 1
+	breakPathPrefix = "gno.land/r/"
+	forecastPerPage = 25
 )
 
 // Break is one realm that does not deploy or does not pass its tests on a ref.
@@ -36,6 +39,7 @@ type Forecast struct {
 	Ref    string
 	Commit string
 	Total  int
+	Broken int // the true number of breaking realms, which can exceed the rows kept in Breaks
 	Height int64
 	Time   int64
 	Breaks []Break
@@ -44,8 +48,9 @@ type Forecast struct {
 var forecasts = avl.NewTree() // ref -> *Forecast
 
 // SubmitForecast stores the forecast for a ref, replacing the earlier one, and returns the number of break rows.
-// Only the official runner may call it. breaks holds lines "path<TAB>kind<TAB>reason" and one bad line refuses all of it.
-func SubmitForecast(cur realm, ref, gnoCommit string, total int, breaks string) int {
+// Only the official runner may call it. broken is the true number of breaking realms and may exceed the rows listed.
+// breaks holds lines "path<TAB>kind<TAB>reason" and one bad line refuses all of it.
+func SubmitForecast(cur realm, ref, gnoCommit string, total int, broken int, breaks string) int {
 	if official == "" || cur.Previous().Address() != official {
 		panic("only the official runner may submit a forecast")
 	}
@@ -59,10 +64,14 @@ func SubmitForecast(cur realm, ref, gnoCommit string, total int, breaks string) 
 		panic("total must be between 1 and 5000")
 	}
 	parsed := parseBreaks(breaks)
+	if broken < len(parsed) || broken > total {
+		panic("broken must be at least the number of lines and at most total")
+	}
 	forecasts.Set(ref, &Forecast{
 		Ref:    ref,
 		Commit: gnoCommit,
 		Total:  total,
+		Broken: broken,
 		Height: runtime.ChainHeight(),
 		Time:   time.Now().Unix(),
 		Breaks: parsed,
@@ -82,7 +91,7 @@ func validForecastRef(ref string) bool {
 		return false
 	}
 	for _, p := range parts {
-		if !isDigits(p) || len(p) > 4 {
+		if !isDigits(p) || len(p) > 4 || len(p) > 1 && p[0] == '0' {
 			return false
 		}
 	}
@@ -93,7 +102,7 @@ func parseBreaks(s string) []Break {
 	if s == "" {
 		return nil
 	}
-	if len(s) > maxBreakLines*(maxBreakPath+maxBreakReason+2) {
+	if len(s) > maxBreakBytes {
 		panic("breaks text is too long")
 	}
 	lines := strings.Split(s, "\n")
@@ -101,6 +110,7 @@ func parseBreaks(s string) []Break {
 		panic("too many break lines")
 	}
 	out := make([]Break, 0, len(lines))
+	seen := map[string]bool{}
 	for _, line := range lines {
 		f := strings.Split(line, "\t")
 		if len(f) != 3 {
@@ -109,6 +119,10 @@ func parseBreaks(s string) []Break {
 		if !validBreakPath(f[0]) {
 			panic("a break path must start with gno.land/r/ and hold at most 200 letters, digits and . _ - /")
 		}
+		if seen[f[0]] {
+			panic("a break path is repeated")
+		}
+		seen[f[0]] = true
 		if f[1] != KindRefused && f[1] != KindFail {
 			panic("a break kind must be refused or fail")
 		}
@@ -169,7 +183,7 @@ func headlineForecast() *Forecast {
 }
 
 func (f *Forecast) headline() string {
-	return f.Ref + " breaks " + strconv.Itoa(len(f.Breaks)) + " of " + strconv.Itoa(f.Total) + " mainnet realms"
+	return f.Ref + " breaks " + strconv.Itoa(f.Broken) + " of " + strconv.Itoa(f.Total) + " mainnet realms"
 }
 
 func (f *Forecast) breaksPath(path string) bool {
@@ -221,10 +235,15 @@ func inlineCode(s string) string {
 func forecastFacts(fc *Forecast) string {
 	out := "Checked " + plural(fc.Total, "realm") + " at block " + strconv.FormatInt(fc.Height, 10) + ", " + when(fc.Time) +
 		", on commit " + commitLink(fc.Commit) + ". "
-	if len(fc.Breaks) == 0 {
+	if fc.Broken == 0 {
 		return out + "None of them break."
 	}
-	out += strconv.Itoa(len(fc.Breaks)) + " break."
+	out += strconv.Itoa(fc.Broken) + " break."
+	listed := "of them"
+	if fc.Broken > len(fc.Breaks) {
+		out += " This page lists the first " + strconv.Itoa(len(fc.Breaks)) + "."
+		listed = "of the " + strconv.Itoa(len(fc.Breaks)) + " listed"
+	}
 	if base := forecastOf(mainnetRef); base != nil && fc.Ref != mainnetRef {
 		fresh := 0
 		for _, b := range fc.Breaks {
@@ -232,7 +251,7 @@ func forecastFacts(fc *Forecast) string {
 				fresh++
 			}
 		}
-		out += " " + strconv.Itoa(fresh) + " of them are new since " + mainnetRef + "."
+		out += " " + strconv.Itoa(fresh) + " " + listed + " are new since " + mainnetRef + "."
 	}
 	return out
 }

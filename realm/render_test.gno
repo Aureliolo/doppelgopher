@@ -481,7 +481,7 @@ func TestHomeIsALandingPage(cur realm, t *testing.T) {
 			"<gno-columns>", "<gno-columns-sep />", "</gno-columns>",
 			"**4 Gno bugs found**",
 			"[#5694](https://github.com/gnolang/gno/issues/5694#issuecomment-7636894117)",
-			"Clone [the repo](https://github.com/Aureliolo/doppelgopher) and run `./doppelgopher releases -pkg ../myrealm`.",
+			"Clone [the repo](https://github.com/Aureliolo/doppelgopher), build it with `go build -o doppelgopher ./cmd/doppelgopher` and run `./doppelgopher releases -pkg ../myrealm`.",
 			"- [Forecast](" + baseURL + ":forecast)", "- [Releases](" + baseURL + ":releases)", "- [Differences](" + baseURL + ":differences)", "- [About](" + baseURL + ":about)",
 		} {
 			uassert.True(t, strings.Contains(page, want), p+" lacks: "+want)
@@ -496,6 +496,36 @@ func TestHomeIsALandingPage(cur realm, t *testing.T) {
 	uassert.True(t, strings.Contains(Render(""), "\n\n# Doppelgopher\n\n![Doppelgopher logo, a gopher in a gnome hat]("+logoURL+")\n\n"))
 	uassert.True(t, strings.Contains(Render("about"), logoCredit))
 	uassert.True(t, strings.Contains(Render(""), "**5 differences**\n\nbetween Go and Gno on v1.8.1."))
+}
+
+func TestHomeCountsOnlyGoAgainstGnoDifferencesAsSuch(cur realm, t *testing.T) {
+	seed(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "persist", "v1.8.1", commit, "", 1, 10, "pp:1;qq:1")
+	page := Render("")
+	uassert.True(t, strings.Contains(page, "**5 differences**\n\nbetween Go and Gno on v1.8.1."), page)
+	uassert.True(t, strings.Contains(page, "2 persist differences"), page)
+	uassert.False(t, strings.Contains(page, "## Go against Gno"), "the table also holds the persist tab")
+}
+
+func TestHomeRunLineWorksOnAFreshClone(cur realm, t *testing.T) {
+	seed(cur)
+	page := Render("")
+	uassert.True(t, strings.Contains(page, "go build -o doppelgopher ./cmd/doppelgopher"), page)
+	uassert.True(t, strings.Index(page, "go build -o doppelgopher") < strings.Index(page, "./doppelgopher releases"), "build comes first")
+}
+
+func TestHomeLogoIsSmallAndPhoneCodeBoxesFit(cur realm, t *testing.T) {
+	uassert.True(t, strings.HasSuffix(logoURL, "/logo-128.png"), logoURL)
+	uassert.True(t, exampleWrap <= 30, "a code box on a 390 px phone holds 32 characters")
+	uassert.True(t, overviewColumns <= 2, "more columns squeeze the cells")
+}
+
+func TestReleasesAndDifferencesHaveHeadingsForTheContentsBox(cur realm, t *testing.T) {
+	seed(cur)
+	for _, p := range []string{"releases", "differences"} {
+		uassert.True(t, strings.Count(Render(p), "\n## ") >= 2, p)
+	}
 }
 
 func TestHomeLeadsWithTheForecastWhenThereIsOne(cur realm, t *testing.T) {
@@ -538,10 +568,10 @@ func TestOverviewMarksAnUnrunCheckAndKeepsTheNewestColumns(cur realm, t *testing
 	}
 	lang := Render("overview/lang")
 	uassert.False(t, strings.Contains(lang, "v1.1.0"), "only the newest columns")
-	hasLine(t, lang, "| Difference | v1.2.0 | v1.3.0 | v1.4.0 |")
-	hasLine(t, Render("overview/persist"), "| [y]("+baseURL+":bucket/y) | yes | yes | yes |")
+	hasLine(t, lang, "| Difference | v1.2.0 | v1.3.0 |")
+	hasLine(t, Render("overview/persist"), "| [y]("+baseURL+":bucket/y) | yes | yes |")
 	Submit(cross(cur), "lang", "v9.0.0", commit, "go1", 1, 10, "")
-	hasLine(t, Render("overview/persist"), "| [y]("+baseURL+":bucket/y) | yes | yes | - |")
+	hasLine(t, Render("overview/persist"), "| [y]("+baseURL+":bucket/y) | yes | - |")
 }
 
 func TestOverviewPutsChangesBeforeWhatIsSteady(cur realm, t *testing.T) {
@@ -588,7 +618,7 @@ func TestOverviewBoldsWhereARowChanges(cur realm, t *testing.T) {
 	Submit(cross(cur), "lang", "v1.2.0", commit, "go1", 1, 10, "x:1")
 	Submit(cross(cur), "lang", "v1.3.0", commit, "go1", 1, 10, "")
 	Submit(cross(cur), "lang", "master", commit, "go1", 1, 10, "x:1")
-	hasLine(t, Render("overview/lang"), "| [x]("+baseURL+":bucket/x) | yes | **no** | **yes** |")
+	hasLine(t, Render("overview/lang"), "| [x]("+baseURL+":bucket/x) | no | **yes** |")
 }
 
 func TestOverviewGridShowsAFortyCharacterTitleWhole(cur realm, t *testing.T) {
@@ -1005,16 +1035,16 @@ func seedForecast(cur realm) {
 	seed(cur)
 	testing.SetRealm(testing.NewUserRealm(alice))
 	Submit(cross(cur), "lang", "v1.9.0", commit2, "go1.27.4", 7, 100, "fresh-bug:1")
-	SubmitForecast(cross(cur), "v1.8.1", commit, 309, "gno.land/r/a/one\tfail\told break")
-	SubmitForecast(cross(cur), "v1.9.0", commit2, 309, "gno.land/r/a/one\tfail\told break\ngno.land/r/b/two\trefused\tnew `tick` break\ngno.land/r/c/three\tfail\tboom")
+	SubmitForecast(cross(cur), "v1.8.1", commit, 309, 1, "gno.land/r/a/one\tfail\told break")
+	SubmitForecast(cross(cur), "v1.9.0", commit2, 309, 3, "gno.land/r/a/one\tfail\told break\ngno.land/r/b/two\trefused\tnew `tick` break\ngno.land/r/c/three\tfail\tboom")
 }
 
 func TestSubmitForecastOnlyFromTheOfficialRunner(cur realm, t *testing.T) {
 	seed(cur)
 	testing.SetRealm(testing.NewUserRealm(bob))
-	uassert.AbortsContains(t, cur, "official", func() { SubmitForecast(cross(cur), "v1.9.0", commit, 10, "") })
+	uassert.AbortsContains(t, cur, "official", func() { SubmitForecast(cross(cur), "v1.9.0", commit, 10, 0, "") })
 	testing.SetRealm(testing.NewUserRealm(alice))
-	uassert.Equal(t, 0, SubmitForecast(cross(cur), "v1.9.0", commit, 10, ""))
+	uassert.Equal(t, 0, SubmitForecast(cross(cur), "v1.9.0", commit, 10, 0, ""))
 }
 
 func TestSubmitForecastRefusesBadInput(cur realm, t *testing.T) {
@@ -1031,18 +1061,74 @@ func TestSubmitForecastRefusesBadInput(cur realm, t *testing.T) {
 		strings.Repeat(good+"\n", 300) + good,
 	}
 	for _, b := range bad {
-		uassert.AbortsContains(t, cur, "", func() { SubmitForecast(cross(cur), "v1.9.0", commit, 10, b) })
+		uassert.AbortsContains(t, cur, "", func() { SubmitForecast(cross(cur), "v1.9.0", commit, 10, 1, b) })
 	}
-	uassert.AbortsContains(t, cur, "", func() { SubmitForecast(cross(cur), "1.9.0", commit, 10, good) })
-	uassert.AbortsContains(t, cur, "", func() { SubmitForecast(cross(cur), "v1.9.0", "abc", 10, good) })
-	uassert.AbortsContains(t, cur, "", func() { SubmitForecast(cross(cur), "v1.9.0", commit, 0, good) })
-	uassert.AbortsContains(t, cur, "", func() { SubmitForecast(cross(cur), "v1.9.0", commit, 5001, good) })
-	uassert.Equal(t, 300, SubmitForecast(cross(cur), "master", commit, 5000, strings.TrimSuffix(strings.Repeat(good+"\n", 300), "\n")))
+	uassert.AbortsContains(t, cur, "", func() { SubmitForecast(cross(cur), "1.9.0", commit, 10, 1, good) })
+	uassert.AbortsContains(t, cur, "", func() { SubmitForecast(cross(cur), "v1.9.0", "abc", 10, 1, good) })
+	uassert.AbortsContains(t, cur, "", func() { SubmitForecast(cross(cur), "v1.9.0", commit, 0, 1, good) })
+	uassert.AbortsContains(t, cur, "", func() { SubmitForecast(cross(cur), "v1.9.0", commit, 5001, 1, good) })
+	uassert.Equal(t, 300, SubmitForecast(cross(cur), "master", commit, 5000, 300, maximalBreaks(300)))
+}
+
+func TestForecastHeadlineUsesTheTrueBreakCount(cur realm, t *testing.T) {
+	seed(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	two := "gno.land/r/a/one\tfail\tx\ngno.land/r/a/two\tfail\ty"
+	Submit(cross(cur), "lang", "v1.9.0", commit2, "go1.27.4", 7, 100, "fresh-bug:1")
+	uassert.Equal(t, 2, SubmitForecast(cross(cur), "v1.9.0", commit, 2000, 400, two))
+	page := Render("forecast")
+	uassert.True(t, strings.Contains(page, "**v1.9.0 breaks 400 of 2000 mainnet realms.**"), page)
+	uassert.True(t, strings.Contains(page, "lists the first 2"), page)
+	home := Render("")
+	uassert.True(t, strings.Contains(home, "**400 of 2000**"), home)
+	uassert.True(t, strings.Contains(Render("releases"), "forecast 400 of 2000 realms break"))
+	uassert.AbortsContains(t, cur, "broken", func() { SubmitForecast(cross(cur), "v1.9.0", commit, 2000, 1, two) })
+	uassert.AbortsContains(t, cur, "broken", func() { SubmitForecast(cross(cur), "v1.9.0", commit, 2000, 2001, two) })
+	uassert.AbortsContains(t, cur, "total", func() { SubmitForecast(cross(cur), "v1.9.0", commit, 0, 0, "") })
+	uassert.Equal(t, 1, SubmitForecast(cross(cur), "v1.9.0", commit, 5, 1, "gno.land/r/a/one\tfail\tx"))
+	uassert.False(t, strings.Contains(Render("forecast"), "lists the first"))
+}
+
+func maximalBreaks(n int) string {
+	lines := make([]string, n)
+	for i := range lines {
+		id := strconv.Itoa(i)
+		lines[i] = "gno.land/r/" + id + strings.Repeat("a", 200-len("gno.land/r/")-len(id)) + "\trefused\t" + strings.Repeat("x", 200)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestSubmitForecastTakesThreeHundredMaximalLinesAndNotOneByteMore(cur realm, t *testing.T) {
+	seed(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	text := maximalBreaks(300)
+	uassert.Equal(t, 122999, len(text))
+	uassert.Equal(t, 300, SubmitForecast(cross(cur), "master", commit, 5000, 300, text))
+	uassert.AbortsContains(t, cur, "too long", func() { SubmitForecast(cross(cur), "master", commit, 5000, 300, text+"\n") })
+}
+
+func TestSubmitForecastRefusesARepeatedPath(cur realm, t *testing.T) {
+	seed(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	uassert.AbortsContains(t, cur, "repeated", func() {
+		SubmitForecast(cross(cur), "v1.9.0", commit, 10, 2, "gno.land/r/a/one\tfail\tx\ngno.land/r/a/one\tfail\ty")
+	})
+}
+
+func TestSubmitForecastTakesOnlyCanonicalRefs(cur realm, t *testing.T) {
+	seed(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	for _, ref := range []string{"v01.9.0", "v1.09.0", "v1.9.00", "v1.9", "v1.9.0.1", "1.9.0", "v1.9.x", "Master", ""} {
+		uassert.AbortsContains(t, cur, "ref must be", func() { SubmitForecast(cross(cur), ref, commit, 10, 0, "") })
+	}
+	for _, ref := range []string{"v1.0.0", "v10.20.30", "master"} {
+		uassert.Equal(t, 0, SubmitForecast(cross(cur), ref, commit, 10, 0, ""))
+	}
 }
 
 func TestSubmitForecastReplacesThePreviousOneForTheRef(cur realm, t *testing.T) {
 	seedForecast(cur)
-	uassert.Equal(t, 1, SubmitForecast(cross(cur), "v1.9.0", commit2, 300, "gno.land/r/z/only\tfail\tx"))
+	uassert.Equal(t, 1, SubmitForecast(cross(cur), "v1.9.0", commit2, 300, 1, "gno.land/r/z/only\tfail\tx"))
 	page := Render("forecast")
 	uassert.True(t, strings.Contains(page, "v1.9.0 breaks 1 of 300 mainnet realms"), page)
 	uassert.False(t, strings.Contains(page, "b/two"))
@@ -1068,12 +1154,15 @@ func TestForecastPagesHoldTwentyFiveRows(cur realm, t *testing.T) {
 	for i := 0; i < 60; i++ {
 		lines = append(lines, "gno.land/r/p/r"+strconv.Itoa(i)+"\tfail\tx")
 	}
-	uassert.Equal(t, 60, SubmitForecast(cross(cur), "v1.9.0", commit, 100, strings.Join(lines, "\n")))
+	uassert.Equal(t, 60, SubmitForecast(cross(cur), "v1.9.0", commit, 100, 60, strings.Join(lines, "\n")))
 	n := 0
 	for p := 1; p <= 3; p++ {
 		n += strings.Count(Render("forecast/"+strconv.Itoa(p)), "\n- [")
 	}
 	uassert.Equal(t, 60, n)
+	for p, want := range []int{25, 25, 10} {
+		uassert.Equal(t, want, strings.Count(Render("forecast/"+strconv.Itoa(p+1)), "\n- ["))
+	}
 	uassert.True(t, strings.Contains(Render("forecast/2"), "(continued)"))
 	uassert.True(t, strings.Contains(Render("forecast/4"), "# Not found"))
 }

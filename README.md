@@ -237,7 +237,7 @@ Three are filed issues awaiting triage. The fourth is a new trigger posted as a 
 `realm/` is the scoreboard, a Gno realm that stores run reports and shows them on gnoweb. It has these pages:
 
 - an Overview home page that says what Doppelgopher is, with the forecast headline and the Gno bugs found
-- a Forecast, which lists the mainnet realms that break on the newest release, as sent by `SubmitForecast`
+- a Forecast, which lists the mainnet realms that break on the newest release, as sent by `SubmitForecast(cur, ref, gnoCommit, total, broken, breaks)`. `broken` is the true number of breaking realms. `breaks` lists at most 300 of them, one `path`, `kind` and `reason` per line separated by tabs, so the headline can say more than the page lists
 - Releases, the latest run for each check and release
 - Differences, every bucket on the newest ref
 - About, which explains the checks and the verdict words
