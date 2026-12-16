@@ -2,13 +2,13 @@
 
 Doppelgopher checks your realm against every Gno release, and checks every Gno release against Go. For your realm, it deploys the realm on each Gno release and on `master`, runs its tests there, and names the first ref where the deploy is refused or a test fails.
 
-The current release breaks real code. Gno v1.9.0 refuses four of the 15 public realm repositories we tried, which all deploy on v1.8.1. Each uses a local variable named `cur`. See [Running it on 15 realms](#running-it-on-15-realms).
+Gno v1.9.0 breaks real code. It refuses four of the 15 public realm repositories we tried, which all deploy on v1.8.1. Each uses a local variable named `cur`. See [Running it on 15 realms](#running-it-on-15-realms).
 
-For AI agents: `releases` is one command. Its exit code is 0, 1 or 2, and `-summary FILE` writes a Markdown file an agent can read.
+For AI agents: `releases` is one command. Its exit code is 0 when no ref breaks the realm, 1 when one does and 2 when the tool fails, and `-summary FILE` writes a Markdown file an agent can read.
 
 ## Quick start
 
-You need Linux, macOS or Windows with Git Bash, `git`, `bash`, Go 1.27 or newer, and network access. A ref is a Gno release tag such as v1.8.1, or `master`, the development branch. `releases` builds each ref from the clone, so run it from the clone's directory, or pass `-src` with the clone's path. On a cold Go cache, building the tool and the first run each take several minutes, about 6 on a slow machine. On a fresh machine the build of the tool prints `go: downloading` lines, and the first run prints one `building` line per ref, then nothing until that ref is done. The refs build side by side, so the rows can finish minutes apart. Later runs reuse the builds.
+You need Linux, macOS or Windows with Git Bash, `git`, `bash`, Go 1.27 or newer, and network access. A ref is a Gno release tag such as v1.8.1, or `master`, the development branch. `releases` builds each ref from the clone, so run it from the clone's directory, or pass `-src` with the clone's path. On a cold Go cache, building the tool and the first run each take several minutes, about 6 on a slow machine. On a fresh machine the build of the tool prints `go: downloading` lines, then can stay silent for minutes until it is done. The first run prints one `building` line per ref, then nothing until that ref is done. The refs build side by side, so the rows can finish minutes apart. Later runs reuse the builds. To see the output without installing, open [this GitHub Actions run](https://github.com/Aureliolo/doppelgopher/actions/runs/49794900722).
 
 ```
 git clone https://github.com/Aureliolo/doppelgopher.git
@@ -144,7 +144,7 @@ The step fails when a ref breaks the realm (exit code 1). The table appears in t
 
 ## Running it on 15 realms
 
-We ran `releases` on 15 public Gno realm repositories, at v1.8.1, v1.9.0 and `master`. We do not name them. They hold 17 realm packages, and five of the 15 repos import their own `p/` packages, which we passed with `-dep`. All 17 deployed and passed their tests at v1.8.1. At v1.9.0 and at `master`, 12 of the 17 deployed and passed, and 5 were refused. Those five packages are in four of the 15 repos, each refused for a local variable named `cur`. So the current release, v1.9.0, breaks four of 15 public realm repositories. The other 11 deployed and passed at all three refs. `examples/cur` reproduces the pattern. This is the output for one of the four, with the owner address and name replaced:
+We ran `releases` on 15 public Gno realm repositories, at v1.8.1, v1.9.0 and `master`. We do not name them. They hold 17 realm packages, and five of the 15 repos import their own `p/` packages, which we passed with `-dep`. All 17 deployed and passed their tests at v1.8.1. At v1.9.0 and at `master`, 12 of the 17 deployed and passed, and 5 were refused. Those five packages are in four of the 15 repos, each refused for a local variable named `cur`. So v1.9.0 breaks four of 15 public realm repositories. The other 11 deployed and passed at all three refs. `examples/cur` reproduces the pattern. This is the output for one of the four, with the owner address and name replaced:
 
 ```
 gnomod.toml gno: 0.9
@@ -246,7 +246,11 @@ Three are filed issues awaiting triage. The fourth is a new trigger posted as a 
 
 Anyone can submit a run, and the caller's address is the runner. Runs cannot be edited or deleted. The realm checks the shape of every run and rejects a bad one whole. Only the deployer can set a bucket's title, verdict, issue and example. The deployer names one official runner, the nightly job. Only its runs are charted. A bucket whose issue was filed from Doppelgopher's own findings shows as `found` in the Differences and release lists and as `found by Doppelgopher` on its own page. `known.json` marks it with `"found": true`, as in `{"id": "...", "title": "...", "issue": 1234, "found": true}`. Results from other runners show under their own address.
 
-Live scoreboard: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/board5/doppelgopher
+Live scoreboard on mainnet (waiting for package approval): https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/doppelgopher
+
+Testnet scoreboard on Onyx: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/board5/doppelgopher
+
+The nightly run fills the Onyx board. The mainnet board gets runs submitted by hand.
 
 The realm sits in a `board5` folder because deployed realm code cannot change, and each redeploy takes a new path.
 
