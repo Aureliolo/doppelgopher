@@ -1,0 +1,36 @@
+name: demo
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  releases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/doppelgopher
+          key: demo-${{ hashFiles('go.mod') }}
+          restore-keys: demo-
+      - name: Build doppelgopher
+        run: go build -o doppelgopher ./cmd/doppelgopher
+      - name: Check both examples on each ref
+        # Exit 1 means a ref breaks the example, which is the expected result here. Only exit 2 fails the job.
+        run: |
+          refs=v1.8.1,v1.9.0,master
+          for example in cur shadow; do
+            code=0
+            ./doppelgopher releases -pkg "examples/$example" -refs "$refs" -summary "$RUNNER_TEMP/$example.md" || code=$?
+            if [ "$code" -gt 1 ]; then
+              exit "$code"
+            fi
+            {
+              echo "### examples/$example"
+              cat "$RUNNER_TEMP/$example.md"
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
