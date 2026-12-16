@@ -44,6 +44,9 @@ type Builder struct {
 	Work string
 	// Deps are package directories deployed, and copied into the test workspace, before the package.
 	Deps []string
+	// Resolve, when set, replaces Deps with the deps of one package, given the ref's examples directory.
+	// Its error is returned by Check as it is.
+	Resolve func(pkg, examples string) ([]string, error)
 	// CacheDir holds the finished builds of refs, keyed by commit, for later runs. Empty means no cache.
 	CacheDir string
 
@@ -73,9 +76,18 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 		return Result{}, err
 	}
 
+	deps := b.Deps
+
+	if b.Resolve != nil {
+		deps, err = b.Resolve(pkg, filepath.Join(t.gnoRoot, "examples"))
+		if err != nil {
+			return Result{}, err
+		}
+	}
+
 	res := Result{Ref: ref.Name}
 
-	res.Refused, err = deploy(t, pkg, b.Deps)
+	res.Refused, err = deploy(t, pkg, deps)
 	if err != nil {
 		return Result{}, err
 	}
@@ -87,9 +99,19 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 		return res, nil
 	}
 
-	err = b.test(t, pkg, &res)
+	err = b.test(t, pkg, deps, &res)
 
 	return res, err
+}
+
+// Commit is the commit the ref resolves to.
+func (b *Builder) Commit(ref Ref) (string, error) {
+	modfile, err := b.prepare(ref)
+	if err != nil {
+		return "", err
+	}
+
+	return b.commitOf(ref, modfile)
 }
 
 // Cached reports whether the ref's build is already in the cache. It fails with ErrNoRef for a ref that does not exist.
@@ -328,6 +350,8 @@ func workspace(t tools, pkg string, deps []string, ws string) (string, error) {
 		os.MkdirAll(root, dirMode),
 		os.WriteFile(filepath.Join(root, "gnowork.toml"), nil, fileMode),
 		copyTree(examples, filepath.Join(root, "gno.land")),
+		// A package that is also in the examples replaces them, never mixes with them.
+		os.RemoveAll(dir),
 		copyTree(pkg, dir),
 	)
 
@@ -338,7 +362,7 @@ func workspace(t tools, pkg string, deps []string, ws string) (string, error) {
 		}
 
 		depDir := filepath.Join(root, filepath.FromSlash(depMod.Module))
-		err = errors.Join(err, copyTree(dep, depDir))
+		err = errors.Join(err, os.RemoveAll(depDir), copyTree(dep, depDir))
 	}
 
 	if err != nil {
@@ -349,7 +373,7 @@ func workspace(t tools, pkg string, deps []string, ws string) (string, error) {
 }
 
 // test runs the package's tests and filetests with the ref's gno and records the outcome and the first failure in res.
-func (b *Builder) test(t tools, pkg string, res *Result) error {
+func (b *Builder) test(t tools, pkg string, deps []string, res *Result) error {
 	res.Tests = TestsNone
 
 	found, err := hasTests(pkg)
@@ -364,7 +388,7 @@ func (b *Builder) test(t tools, pkg string, res *Result) error {
 
 	defer func() { _ = os.RemoveAll(ws) }()
 
-	dir, err := workspace(t, pkg, b.Deps, ws)
+	dir, err := workspace(t, pkg, deps, ws)
 	if err != nil {
 		return err
 	}
@@ -504,8 +528,20 @@ func copyTree(from, to string) error {
 			return os.MkdirAll(target, dirMode)
 		}
 
+		// A link makes the workspace of a ref's thousands of example files cheap. A copy is the fallback.
+		linkErr := os.Link(path, target) //nolint:gosec // both sit in directories this builder owns
+		if linkErr == nil {
+			return nil
+		}
+
 		data, err := os.ReadFile(path) //nolint:gosec // a package directory or the ref's examples
 		if err != nil {
+			return err //nolint:wrapcheck // wrapped below
+		}
+
+		// Removed first, so a write never reaches a linked file.
+		err = os.Remove(target)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err //nolint:wrapcheck // wrapped below
 		}
 

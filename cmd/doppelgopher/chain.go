@@ -312,6 +312,12 @@ func catalogueCmd(args []string, stdout, stderr io.Writer) int {
 	}
 
 	calls := chain.CatalogueCalls(intended, known, reports...)
+
+	return c.dispatchByFirstArg(calls, stdout, stderr)
+}
+
+// dispatchByFirstArg sends calls, each labelled by its first argument.
+func (c *chainFlags) dispatchByFirstArg(calls []chain.Call, stdout, stderr io.Writer) int {
 	labels := make([]string, len(calls))
 
 	for i, call := range calls {

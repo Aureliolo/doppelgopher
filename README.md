@@ -142,6 +142,22 @@ jobs:
 
 The step fails when a ref breaks the realm (exit code 1). The table appears in the job summary.
 
+## Forecast for mainnet realms
+
+`forecast` checks every realm deployed on Gno mainnet against the next releases. It reads the realms from the chain with `vm/qfile`, fetches their imports in dependency order and runs each realm through the same deploy and test pass as `releases`. Nothing is sent to the chain.
+
+```
+doppelgopher forecast -out forecast-out -summary forecast.md
+doppelgopher forecast -prefix gno.land/r/demo/ -refs v1.8.1,master
+doppelgopher forecast -paths realms.txt -j 4 -fetch-j 6
+```
+
+The default refs are v1.8.1, v1.9.0 and `master`. The default prefix is every `gno.land/r/` path. `-rpc` names the node. `-paths FILE` lists realm paths, one per line, instead of a prefix.
+
+`forecast.json` holds every realm and its result per ref: `ok`, `refused`, `fail` or `error`, with the first line of the reason. A realm that cannot be fetched is counted as skipped with its reason, never dropped. The Markdown summary gives the count per ref, then each break with its path, ref, kind and reason. The exit code is 0 whatever the result. Fetched sources are kept in `-out/src`, so a second run fetches nothing again.
+
+`-submit` sends the counts, the full number of breaking realms and the first 300 breaks to the nightly board with the same signing as `submit`. It always includes v1.8.1 as the baseline.
+
 ## Running it on 15 realms
 
 We ran `releases` on 15 public Gno realm repositories, at v1.8.1, v1.9.0 and `master`. We do not name them. They hold 17 realm packages, and five of the 15 repos import their own `p/` packages, which we passed with `-dep`. All 17 deployed and passed their tests at v1.8.1. At v1.9.0 and at `master`, 12 of the 17 deployed and passed, and 5 were refused. Those five packages are in four of the 15 repos, each refused for a local variable named `cur`. So v1.9.0 breaks four of 15 public realm repositories. The other 11 deployed and passed at all three refs. `examples/cur` reproduces the pattern. This is the output for one of the four, with the owner address and name replaced:

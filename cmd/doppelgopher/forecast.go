@@ -1,0 +1,365 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Aureliolo/doppelgopher/internal/chain"
+	"github.com/Aureliolo/doppelgopher/internal/forecast"
+	"github.com/Aureliolo/doppelgopher/internal/releases"
+)
+
+const (
+	defaultRPC      = "https://rpc.gno.land:443"
+	defaultRealms   = "gno.land/r/"
+	defaultRefs     = "v1.8.1,v1.9.0,master"
+	defaultFetchers = 6
+	mainnetRef      = "v1.8.1"
+	submitForecast  = "SubmitForecast"
+	forecastFile    = "forecast.json"
+	maxForecastRows = 5000
+	dirMode         = 0o700
+)
+
+var (
+	errForecastInput = errors.New("cannot run the forecast")
+	commitHex        = regexp.MustCompile("^[0-9a-f]{40}$")
+)
+
+// forecastFlags are the flags of forecast beside the chain's own.
+type forecastFlags struct {
+	forecastSetup
+
+	summary string
+	submit  bool
+}
+
+func newForecastFlags(fs *flag.FlagSet) *forecastFlags {
+	var o forecastFlags
+
+	fs.StringVar(&o.rpc, "rpc", defaultRPC, "RPC address of the chain whose realms are checked")
+	fs.StringVar(
+		&o.prefixes,
+		"prefix",
+		defaultRealms,
+		"comma-separated path prefixes whose packages are checked",
+	)
+	fs.StringVar(
+		&o.pathsFile,
+		"paths",
+		"",
+		"file with one package path per line, instead of listing the chain",
+	)
+	fs.StringVar(&o.refs, "refs", defaultRefs, "comma-separated Gno refs")
+	fs.StringVar(
+		&o.out,
+		"out",
+		"forecast-out",
+		"directory for forecast.json and the fetched sources",
+	)
+	fs.StringVar(&o.summary, "summary", "", "also write the summary as Markdown to this file")
+	fs.StringVar(
+		&o.src,
+		"src",
+		".",
+		"root of this repository, which the per-ref binaries are built from",
+	)
+	fs.BoolVar(
+		&o.noCache,
+		"no-cache",
+		false,
+		"build every ref afresh and keep nothing between runs",
+	)
+	fs.IntVar(&o.workers, "j", releases.MaxWorkers, "realms checked at once")
+	fs.IntVar(&o.fetchWorkers, "fetch-j", defaultFetchers, "chain queries at once")
+	fs.BoolVar(&o.submit, "submit", false,
+		"send the results to the scoreboard realm (needs -realm, -remote, -chainid and -key)")
+
+	return &o
+}
+
+// forecastCmd checks the realms deployed on a chain against Gno refs and says which ones break. Exit 0 when it ran.
+func forecastCmd(args []string, stdout, stderr io.Writer) int {
+	fs, c := newChainFlags("forecast", stderr)
+	o := newForecastFlags(fs)
+
+	if code, done := parseFlags(fs, args); done {
+		return code
+	}
+
+	if o.submit && !c.complete() {
+		say(stderr, "forecast -submit needs -realm, -remote, -chainid and -key")
+
+		return exitUsage
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	if o.submit && !slices.Contains(strings.Split(o.refs, ","), mainnetRef) {
+		o.refs = mainnetRef + "," + o.refs
+	}
+
+	result, err := runForecast(ctx, &o.forecastSetup, stderr)
+	if err == nil {
+		err = writeForecast(result, o.out, o.summary)
+	}
+
+	if err != nil {
+		say(stderr, err.Error())
+
+		return exitUsage
+	}
+
+	say(stdout, result.Headline())
+
+	if !o.submit {
+		return 0
+	}
+
+	return submitForecastResult(c, result, stdout, stderr)
+}
+
+func submitForecastResult(c *chainFlags, result *forecast.Forecast, stdout, stderr io.Writer) int {
+	calls, err := forecastCalls(result, stderr)
+	if err != nil {
+		say(stderr, err.Error())
+
+		return exitFound
+	}
+
+	return c.dispatchByFirstArg(calls, stdout, stderr)
+}
+
+type forecastSetup struct {
+	rpc, pathsFile, refs, out, src, prefixes string
+	noCache                                  bool
+	workers, fetchWorkers                    int
+}
+
+func runForecast(
+	ctx context.Context,
+	s *forecastSetup,
+	progress io.Writer,
+) (*forecast.Forecast, error) {
+	err := checkSrc(s.src)
+	if err != nil {
+		return nil, err
+	}
+
+	src, err := filepath.Abs(s.src)
+	if err != nil {
+		return nil, fmt.Errorf("find repository: %w", err)
+	}
+
+	refs, err := refsFor(s.refs, src)
+	if err != nil {
+		return nil, err
+	}
+
+	client := forecast.NewClient(s.rpc)
+
+	paths, err := realmPaths(ctx, client, s)
+	if err != nil {
+		return nil, err
+	}
+
+	cache, err := cacheDir(s.noCache)
+	if err != nil {
+		return nil, err
+	}
+
+	work, err := os.MkdirTemp("", "doppelgopher-forecast-")
+	if err != nil {
+		return nil, fmt.Errorf("make work directory: %w", err)
+	}
+
+	defer func() { _ = os.RemoveAll(work) }()
+
+	fetcher := forecast.NewFetcher(client, filepath.Join(s.out, "src"), s.fetchWorkers)
+	builder := &releases.Builder{
+		Src:      src,
+		Work:     work,
+		CacheDir: cache,
+		Resolve: func(pkg, examples string) ([]string, error) {
+			return fetcher.Resolve(ctx, pkg, examples)
+		},
+	}
+
+	for _, ref := range refs {
+		_, err = builder.Cached(ref)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // names the ref
+		}
+	}
+
+	say(progress, fmt.Sprintf("%d realms, refs %s", len(paths), s.refs))
+
+	return forecast.Run(ctx, &forecast.Config{ //nolint:wrapcheck // Run names its own failures
+		RPC: s.rpc, Paths: paths, Refs: refs, Checker: builder, Source: fetcher,
+		Workers: s.workers, FetchWorkers: s.fetchWorkers, Log: progress,
+	})
+}
+
+// realmPaths are the packages to check: the lines of -paths, else the chain's listing of each prefix.
+func realmPaths(ctx context.Context, client *forecast.Client, s *forecastSetup) ([]string, error) {
+	var (
+		paths []string
+		err   error
+	)
+
+	if s.pathsFile != "" {
+		paths, err = readPathsFile(s.pathsFile)
+	} else {
+		paths, err = listPrefixes(ctx, client, strings.Split(s.prefixes, ","))
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	slices.Sort(paths)
+
+	paths = slices.Compact(paths)
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("%w: no packages to check", errForecastInput)
+	}
+
+	return paths, nil
+}
+
+func readPathsFile(name string) ([]string, error) {
+	data, err := os.ReadFile(name) //nolint:gosec // the operator's own flag
+	if err != nil {
+		return nil, fmt.Errorf("%w: read -paths: %w", errForecastInput, err)
+	}
+
+	var paths []string
+
+	for line := range strings.Lines(string(data)) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			paths = append(paths, line)
+		}
+	}
+
+	return paths, nil
+}
+
+func listPrefixes(
+	ctx context.Context,
+	client *forecast.Client,
+	prefixes []string,
+) ([]string, error) {
+	var paths []string
+
+	for _, prefix := range prefixes {
+		listed, err := client.ListPaths(ctx, prefix)
+		if err != nil {
+			return nil, fmt.Errorf("%w: list %s: %w", errForecastInput, prefix, err)
+		}
+
+		paths = append(paths, listed...)
+	}
+
+	return paths, nil
+}
+
+func writeForecast(f *forecast.Forecast, outDir, summary string) error {
+	data, err := f.JSON()
+	if err != nil {
+		return err //nolint:wrapcheck // names itself
+	}
+
+	err = os.MkdirAll(outDir, dirMode)
+	if err != nil {
+		return fmt.Errorf("make -out directory: %w", err)
+	}
+
+	err = os.WriteFile(filepath.Join(outDir, forecastFile), data, reportMode)
+	if err != nil {
+		return fmt.Errorf("write forecast: %w", err)
+	}
+
+	if summary == "" {
+		return nil
+	}
+
+	err = os.WriteFile(summary, []byte(f.Markdown()), reportMode)
+	if err != nil {
+		return fmt.Errorf("write summary: %w", err)
+	}
+
+	return nil
+}
+
+// forecastCalls is one SubmitForecast call for each ref, the ref mainnet runs first.
+func forecastCalls(f *forecast.Forecast, stderr io.Writer) ([]chain.Call, error) {
+	refs := slices.Clone(f.Refs)
+	slices.SortStableFunc(refs, func(a, b string) int { return cmp.Compare(rank(a), rank(b)) })
+
+	calls := make([]chain.Call, 0, len(refs))
+
+	for _, ref := range refs {
+		total := f.Checked(ref)
+		if total < 1 || total > maxForecastRows {
+			return nil, fmt.Errorf(
+				"%w: %d realms checked at %s, the board takes 1 to %d",
+				errForecastInput,
+				total,
+				ref,
+				maxForecastRows,
+			)
+		}
+
+		if !commitHex.MatchString(f.Commits[ref]) {
+			return nil, fmt.Errorf("%w: no commit for %s", errForecastInput, ref)
+		}
+
+		if more := f.OverLimit(ref); more > 0 {
+			say(
+				stderr,
+				fmt.Sprintf(
+					"%s: %d breaks over the board's limit were left out of the list, the count is sent in full",
+					ref,
+					more,
+				),
+			)
+		}
+
+		calls = append(
+			calls,
+			chain.Call{
+				Func: submitForecast,
+				Args: []string{
+					ref,
+					f.Commits[ref],
+					f.Total(ref),
+					strconv.Itoa(len(f.Breaks(ref))),
+					f.BreakLines(ref),
+				},
+			},
+		)
+	}
+
+	return calls, nil
+}
+
+// rank puts the ref mainnet runs before the others.
+func rank(ref string) int {
+	if ref == mainnetRef {
+		return 0
+	}
+
+	return 1
+}

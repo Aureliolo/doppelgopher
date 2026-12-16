@@ -1,0 +1,344 @@
+package forecast
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/Aureliolo/doppelgopher/internal/releases"
+)
+
+// Statuses of a realm at a ref.
+const (
+	StatusOK      = "ok"
+	StatusRefused = "refused"
+	StatusFail    = "fail"
+	// StatusError is a check that could not run: the realm is neither known to work nor to break.
+	StatusError = "error"
+)
+
+// MaxReason is the longest reason, in bytes, that the scoreboard takes.
+const MaxReason = 200
+
+// RefResult is what one ref says about one realm.
+type RefResult struct {
+	Ref    string `json:"ref"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// Broken reports whether the realm is refused at the ref or a test fails there.
+func (r RefResult) Broken() bool { return r.Status == StatusRefused || r.Status == StatusFail }
+
+// Realm is one realm of the chain with its result at each ref.
+// A realm that could not be checked is skipped, with the reason.
+type Realm struct {
+	Path    string      `json:"path"`
+	Skipped string      `json:"skipped,omitempty"`
+	Results []RefResult `json:"results,omitempty"`
+}
+
+// Forecast is the outcome of a run.
+type Forecast struct {
+	Tool    string            `json:"tool"`
+	Format  int               `json:"format"`
+	RPC     string            `json:"rpc"`
+	Refs    []string          `json:"refs"`
+	Commits map[string]string `json:"commits"`
+	Realms  []Realm           `json:"realms"`
+}
+
+// Committer is a checker that knows the commit of a ref.
+type Committer interface {
+	Commit(ref releases.Ref) (string, error)
+}
+
+// Source gives the directory of a package of the chain.
+type Source interface {
+	Package(ctx context.Context, path string) (string, error)
+}
+
+// Config is what Run needs.
+type Config struct {
+	RPC     string
+	Paths   []string
+	Refs    []releases.Ref
+	Checker releases.Checker
+	Source  Source
+	// Workers is how many realms are checked at once, FetchWorkers how many are fetched at once.
+	Workers      int
+	FetchWorkers int
+	// Log gets one line per realm.
+	Log io.Writer
+}
+
+type ready struct {
+	index int
+	path  string
+	dir   string
+	err   error
+}
+
+// Run checks every path at every ref. A realm is fetched while others are checked.
+func Run(ctx context.Context, cfg *Config) (*Forecast, error) {
+	out := &Forecast{
+		Tool:   "doppelgopher",
+		Format: 1,
+		RPC:    cfg.RPC,
+		Refs: make(
+			[]string,
+			len(cfg.Refs),
+		),
+		Commits: map[string]string{},
+		Realms:  make([]Realm, len(cfg.Paths)),
+	}
+
+	for i, ref := range cfg.Refs {
+		out.Refs[i] = ref.Name
+
+		c, ok := cfg.Checker.(Committer)
+		if !ok {
+			continue
+		}
+
+		commit, err := c.Commit(ref)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", ref.Name, err)
+		}
+
+		out.Commits[ref.Name] = commit
+	}
+
+	fetchedRealms := fetchAll(ctx, cfg)
+
+	var (
+		checkers sync.WaitGroup
+		logMu    sync.Mutex
+	)
+
+	for range max(cfg.Workers, 1) {
+		checkers.Go(func() {
+			for r := range fetchedRealms {
+				if ctx.Err() != nil {
+					continue
+				}
+
+				out.Realms[r.index] = checkRealm(cfg, r)
+
+				logMu.Lock()
+				_, _ = fmt.Fprintln(cfg.Log, describe(out.Realms[r.index]))
+				logMu.Unlock()
+			}
+		})
+	}
+
+	checkers.Wait()
+
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("forecast stopped: %w", ctx.Err())
+	}
+
+	slices.SortFunc(out.Realms, func(a, b Realm) int { return strings.Compare(a.Path, b.Path) })
+
+	return out, nil
+}
+
+// fetchAll starts fetching every path and returns the channel the fetched realms arrive on, closed when all are in.
+func fetchAll(ctx context.Context, cfg *Config) <-chan ready {
+	queue := make(chan int)
+	fetchedRealms := make(chan ready, len(cfg.Paths))
+
+	var fetchers sync.WaitGroup
+
+	for range max(cfg.FetchWorkers, 1) {
+		fetchers.Go(func() {
+			for i := range queue {
+				dir, err := cfg.Source.Package(ctx, cfg.Paths[i])
+				fetchedRealms <- ready{index: i, path: cfg.Paths[i], dir: dir, err: err}
+			}
+		})
+	}
+
+	go func() {
+		defer close(queue)
+
+		for i := range cfg.Paths {
+			select {
+			case queue <- i:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	go func() {
+		fetchers.Wait()
+		close(fetchedRealms)
+	}()
+
+	return fetchedRealms
+}
+
+func describe(r Realm) string {
+	if r.Skipped != "" {
+		return r.Path + ": skipped, " + r.Skipped
+	}
+
+	parts := make([]string, len(r.Results))
+	for i, res := range r.Results {
+		parts[i] = res.Ref + " " + res.Status
+	}
+
+	return r.Path + ": " + strings.Join(parts, ", ")
+}
+
+// checkRealm runs the checker at each ref in turn. A package missing from the chain skips the realm.
+func checkRealm(cfg *Config, r ready) Realm {
+	realm := Realm{Path: r.path, Skipped: "", Results: nil}
+
+	if r.err != nil {
+		realm.Skipped = reasonLine(r.err.Error())
+
+		return realm
+	}
+
+	for _, ref := range cfg.Refs {
+		res, err := cfg.Checker.Check(r.dir, ref)
+
+		switch {
+		case errors.Is(err, ErrFetch):
+			return Realm{Path: r.path, Skipped: reasonLine(err.Error()), Results: nil}
+		case err != nil:
+			realm.Results = append(
+				realm.Results,
+				RefResult{Ref: ref.Name, Status: StatusError, Reason: reasonLine(err.Error())},
+			)
+		default:
+			realm.Results = append(realm.Results, refResult(ref.Name, &res))
+		}
+	}
+
+	return realm
+}
+
+func refResult(ref string, res *releases.Result) RefResult {
+	out := RefResult{Ref: ref, Status: StatusOK, Reason: ""}
+
+	switch {
+	case res.Refused != "":
+		out.Status, out.Reason = StatusRefused, reasonLine(
+			depDir.ReplaceAllStringFunc(res.Refused, packagePath),
+		)
+	case res.Tests == releases.TestsFail:
+		out.Status, out.Reason = StatusFail, reasonLine(res.FirstFailure)
+
+		first, _, _ := strings.Cut(strings.TrimSpace(res.Notes), "\n")
+
+		if first = strings.TrimSpace(first); first != "" {
+			out.Reason = reasonLine(res.FirstFailure + ": " + first)
+		}
+	default:
+	}
+
+	return out
+}
+
+// depDir is how the deploy names a dependency: by the directory it was fetched into.
+var depDir = regexp.MustCompile(`dep (?:\S*[\\/])?gno\.land__\S+?:\s`)
+
+// packagePath turns the fetched directory in a deploy's "dep DIR: " back into the package's path.
+func packagePath(m string) string {
+	_, name, _ := strings.Cut(m, "gno.land__")
+	name = "gno.land__" + strings.TrimSuffix(strings.TrimSpace(name), ":")
+
+	return "dep " + strings.ReplaceAll(name, pathJoin, "/") + ": "
+}
+
+// reasonLine is the first line of s, printable, at most MaxReason bytes.
+func reasonLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+
+	line = strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || !unicode.IsPrint(r) {
+			return ' '
+		}
+
+		return r
+	}, line)
+
+	line = strings.TrimSpace(line)
+	if len(line) <= MaxReason {
+		return line
+	}
+
+	cut := MaxReason
+	for !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+
+	return strings.TrimSpace(line[:cut])
+}
+
+// Checked is how many realms were checked at ref, the ones whose check at it ran.
+func (f *Forecast) Checked(ref string) int {
+	n := 0
+
+	for _, r := range f.Realms {
+		for _, res := range r.Results {
+			if res.Ref == ref && res.Status != StatusError {
+				n++
+			}
+		}
+	}
+
+	return n
+}
+
+// Break is one realm that is refused or fails at a ref.
+type Break struct {
+	Path, Ref, Kind, Reason string
+}
+
+// Breaks lists the breaks at ref, or at every ref when ref is empty, by path.
+func (f *Forecast) Breaks(ref string) []Break {
+	var out []Break
+
+	for _, refName := range f.Refs {
+		if ref != "" && ref != refName {
+			continue
+		}
+
+		for _, r := range f.Realms {
+			for _, res := range r.Results {
+				if res.Ref == refName && res.Broken() {
+					out = append(
+						out,
+						Break{Path: r.Path, Ref: refName, Kind: res.Status, Reason: res.Reason},
+					)
+				}
+			}
+		}
+	}
+
+	return out
+}
+
+// Skipped is how many realms could not be checked.
+func (f *Forecast) Skipped() int {
+	n := 0
+
+	for _, r := range f.Realms {
+		if r.Skipped != "" {
+			n++
+		}
+	}
+
+	return n
+}

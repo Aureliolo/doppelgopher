@@ -20,11 +20,12 @@ const help = `usage: doppelgopher COMMAND [flags]
   submit     send a run report to the scoreboard realm
   catalogue  set the scoreboard's bucket catalogue
   releases   deploy and test your package at each Gno release
+  forecast   check every realm on mainnet against the next Gno releases
   deploy     put one package on the linked Gno release's keeper
 `
 
 const (
-	usage     = "usage: doppelgopher lang|persist|shapes|validate <report.json>|submit|catalogue|releases|deploy"
+	usage     = "usage: doppelgopher lang|persist|shapes|validate <report.json>|submit|catalogue|releases|forecast|deploy"
 	exitFound = 1
 	exitUsage = 2
 	// exitPoor is a balance below -min-balance: nothing was sent.
@@ -49,6 +50,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"submit":    submitCmd,
 		"catalogue": catalogueCmd,
 		"releases":  releasesCmd,
+		"forecast":  forecastCmd,
 		"deploy":    deployCmd,
 	}
 
