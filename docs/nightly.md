@@ -8,7 +8,7 @@ In `lang`, a ref whose Gno does not build is written to the job summary as unsup
 
 ## Deploying the realm
 
-Onyx requires the package name to equal the last element of the path, so the realm is the package `doppelgopher` at `gno.land/r/<address>/doppelgopher`. The deployer is the key's address. Deployed code cannot change, so a redeploy needs a new path, such as a new folder name (the live scoreboard uses `board5`): `gno.land/r/<address>/board5/doppelgopher`. `realm/gnomod.toml` names `gno.land/r/doppelgopher/doppelgopher`, so rewrite its module line to your path in a copy before you deploy:
+Onyx requires the package name to equal the last element of the path, so the realm is the package `doppelgopher` at `gno.land/r/<address>/doppelgopher`. The deployer is the key's address. Deployed code cannot change, so a redeploy needs a new path, such as a new folder name (the Onyx live scoreboard uses `board5`, and mainnet is `gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/doppelgopher`): `gno.land/r/<address>/board5/doppelgopher`. `realm/gnomod.toml` names `gno.land/r/doppelgopher/doppelgopher`, so rewrite its module line to your path in a copy before you deploy:
 
 ```
 cp -r realm "$TMPDIR/realm"

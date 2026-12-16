@@ -246,13 +246,13 @@ Three are filed issues awaiting triage. The fourth is a new trigger posted as a 
 
 Anyone can submit a run, and the caller's address is the runner. Runs cannot be edited or deleted. The realm checks the shape of every run and rejects a bad one whole. Only the deployer can set a bucket's title, verdict, issue and example. The deployer names one official runner, the nightly job. Only its runs are charted. A bucket whose issue was filed from Doppelgopher's own findings shows as `found` in the Differences and release lists and as `found by Doppelgopher` on its own page. `known.json` marks it with `"found": true`, as in `{"id": "...", "title": "...", "issue": 1234, "found": true}`. Results from other runners show under their own address.
 
-Live scoreboard on mainnet (waiting for package approval): https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/doppelgopher
+Live scoreboard on mainnet: https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/doppelgopher
 
 Testnet scoreboard on Onyx: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/board5/doppelgopher
 
-The nightly run fills the Onyx board. The mainnet board gets runs submitted by hand.
+The mainnet board holds runs submitted by hand, and the nightly job fills the Onyx testnet board.
 
-The realm sits in a `board5` folder because deployed realm code cannot change, and each redeploy takes a new path.
+The Onyx realm sits in a `board5` folder because deployed realm code cannot change, and each redeploy takes a new path.
 
 The nightly workflow is a GitHub Actions job. Every night it runs `lang` and `persist` against Gno's `master` and every release from v1.7.0, and sends the reports to the scoreboard realm. After each run it adds a catalogue entry for every new bucket. Until then, a new bucket shows as `uncatalogued`, meaning it has no title or verdict yet. [docs/nightly.md](docs/nightly.md) has the setup, the `submit` and `catalogue` commands and the local node test.
 
