@@ -24,7 +24,7 @@ func Render(path string) string {
 	kind, arg, _ := strings.Cut(path, "/")
 	switch {
 	case path == "":
-		return renderOverview(ModePersist)
+		return renderOverview(ModeLang)
 	case kind == "overview":
 		if arg == ModeLang || arg == ModePersist {
 			return renderOverview(arg)
@@ -273,7 +273,7 @@ const (
 	exampleRowsPerPage    = 4
 	programRowsPerPage    = 4
 	bucketReleasesPerPage = 5
-	overviewRows          = 2
+	overviewRows          = 1
 	overviewColumns       = 5
 	diffContextRows       = 1
 )
@@ -477,6 +477,11 @@ func latestRunTime(refs []string) (last int64) {
 	return last
 }
 
+// pitch says what the product does and which Gno bugs it filed. Both lines are fixed text, so they hold for any data.
+// Each is one row, and they share a paragraph with the headline and the tabs through hard breaks, since the page must fit one screen.
+const pitch = "[releases](" + repoURL + ") deploys your realm on each Gno release and master, naming the first ref that breaks.\\\n" +
+	"Gno bugs we filed: [#6612](" + issueURL + "6612), [#6613](" + issueURL + "6613), [#6614](" + issueURL + "6614), and a new trigger on [#5694](" + issueURL + "5694#issuecomment-7636894117)."
+
 func renderOverview(mode string) string {
 	if official == "" {
 		return nav("") + "\n\nNo official runner is set yet.\n"
@@ -500,7 +505,7 @@ func renderOverview(mode string) string {
 			tabs += " Showing " + strconv.Itoa(overviewRows) + " of " + strconv.Itoa(total) + " seen on these releases, changes first."
 		}
 	}
-	return nav("") + "\n\n" + headline(mode, refs) + "\n\n" + tabs + "\n\n" + table
+	return nav("") + "\n\n" + headline(mode, refs) + "\\\n" + pitch + "\\\n" + tabs + "\n\n" + table
 }
 
 func renderReleases(page int) string {
@@ -518,7 +523,7 @@ func renderReleases(page int) string {
 		start = 0
 	}
 	var b strings.Builder
-	b.WriteString(nav("releases") + "\n\nCounts are differences. +n appeared and -n went away since the release before.\n\n")
+	b.WriteString(nav("releases") + "\n\n+n appeared and -n went away since the ref before. +0, -0 means none added or fixed.\n\n")
 	for i := end - 1; i >= start; i-- {
 		var parts []string
 		for _, mode := range modes {
