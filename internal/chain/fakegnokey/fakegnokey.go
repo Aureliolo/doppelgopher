@@ -130,7 +130,10 @@ func fakeRenderPage() string {
 
 	page := 1
 	_, path, _ := strings.Cut(os.Args[len(os.Args)-1], ":")
-	if fields := strings.Split(path, "/"); len(fields) == 3 {
+
+	const runnerPageFields = 3 // runner/<addr>/<page>
+
+	if fields := strings.Split(path, "/"); len(fields) == runnerPageFields {
 		page, _ = strconv.Atoi(fields[2])
 	}
 

@@ -328,7 +328,10 @@ func TestSubmitSkipStoredReadsEveryPageOfTheRunnerPage(t *testing.T) {
 
 func TestSubmitTreatsTheRealmsDuplicateRefusalAsStored(t *testing.T) {
 	t.Setenv("FAKE_FAILS", "1")
-	t.Setenv("FAKE_ERROR", "panic: "+chain.DuplicateRunMsg+", mode, release, commit, seed and cases")
+	t.Setenv(
+		"FAKE_ERROR",
+		"panic: "+chain.DuplicateRunMsg+", mode, release, commit, seed and cases",
+	)
 
 	got := submitAgainstFake(t, 0, otherRun(t))
 	if got != (submitResult{0, 1, 1}) {
@@ -354,7 +357,15 @@ func TestCatalogueStopsBeforeACallWhenTheBalanceFallsBelowTheFloor(t *testing.T)
 	}
 
 	args := append([]string{
-		cmdCatalogue, flagReport, validReport, "-gnokey", self, flagGasFee, "1ugnot", "-min-balance", "500",
+		cmdCatalogue,
+		flagReport,
+		validReport,
+		"-gnokey",
+		self,
+		flagGasFee,
+		"1ugnot",
+		"-min-balance",
+		"500",
 	}, append(listFlags(), dryFlags()...)...)
 
 	var out, errOut bytes.Buffer
