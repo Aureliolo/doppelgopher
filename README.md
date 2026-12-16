@@ -4,7 +4,7 @@ Doppelgopher deploys your realm on each Gno release and on `master`, runs its te
 
 ## Quick start
 
-You need Linux, macOS or Windows with Git Bash, `git`, `bash`, Go 1.27 or newer, and network access. A ref is a Gno release tag such as v1.8.1, or `master`, where the next release is cut from. `releases` builds each ref from the clone, so run it from the clone's directory, or pass `-src` with the clone's path. On a cold Go cache, building the tool and the first run each take several minutes, about 6 on a slow machine, and print one `building` line per ref, then nothing until that ref is done. The refs build side by side, so the rows can finish minutes apart. Later runs reuse the builds.
+You need Linux, macOS or Windows with Git Bash, `git`, `bash`, Go 1.27 or newer, and network access. A ref is a Gno release tag such as v1.8.1, or `master`, where the next release is cut from. `releases` builds each ref from the clone, so run it from the clone's directory, or pass `-src` with the clone's path. On a cold Go cache, building the tool and the first run each take several minutes, about 6 on a slow machine. The build of the tool prints nothing, and the first run prints one `building` line per ref, then nothing until that ref is done. The refs build side by side, so the rows can finish minutes apart. Later runs reuse the builds.
 
 ```
 git clone https://github.com/Aureliolo/doppelgopher.git

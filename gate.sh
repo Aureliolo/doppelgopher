@@ -23,7 +23,8 @@ eval "$gno_env"
 : "${DOPPELGOPHER_GNO:?gno cli did not build}"
 
 echo "== go test"
-go test ./...
+# The tests carry their own 10 minute limits, so the package timeout must sit well above them.
+go test -timeout 30m ./...
 
 echo "== jscpd"
 npx --yes jscpd@5.4.3 --config .jscpd.json

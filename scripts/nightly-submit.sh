@@ -74,8 +74,8 @@ for report in "${pending[@]}"; do
 	"$work/bin/doppelgopher" submit -report "$report" -realm "$GNO_REALM" \
 		"${chain[@]}" "${check[@]}" -key nightly \
 		-home "$work/keys" -gnokey "$work/bin/gnokey" || {
-		# 3 is a balance below the run's cost: nothing was sent for this report and the rest are not tried. Earlier reports may have gone out,
-		# and a re-run skips those the board reads as stored.
+		# 3 is a balance below the run's cost: nothing was sent for this report and the rest are not tried.
+		# Earlier reports may have gone out, and a re-run skips those the board reads as stored.
 		[ $? -eq 3 ] && exit 3
 		status=1
 	}
