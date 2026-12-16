@@ -1,10 +1,10 @@
+<p align="center"><img src="docs/assets/logo-wide.svg" alt="Doppelgopher"></p>
+
 # Doppelgopher
 
 Doppelgopher checks your realm against every Gno release, and checks every Gno release against Go. For your realm, it deploys the realm on each Gno release and on `master`, runs its tests there, and names the first ref where the deploy is refused or a test fails.
 
 Gno v1.9.0 breaks real code. It refuses four of the 15 public realm repositories we tried, which all deploy on v1.8.1. Each uses a local variable named `cur`. See [Running it on 15 realms](#running-it-on-15-realms).
-
-For AI agents: `releases` is one command. Its exit code is 0 when no ref breaks the realm, 1 when one does and 2 when the tool fails, and `-summary FILE` writes a Markdown file an agent can read.
 
 ## Quick start
 
@@ -95,7 +95,7 @@ AddThenFail
 Add
 ```
 
-`examples/tally` has `Add`, which adds 1 to a counter, and `AddThenFail`, which adds 10 and then panics. Run against it with `./doppelgopher shapes -pkg examples/tally -calls calls.txt`, the file above prints the lines below and exits 1.
+`examples/tally` has `Add`, which adds 1 to a counter, and `AddThenFail`, which adds 10 and then panics. Run against it with `./doppelgopher shapes -pkg examples/tally -calls examples/tally/calls.txt`, the file above prints the lines below and exits 1.
 
 ```
 call 3 (Add) diverged
@@ -246,7 +246,7 @@ Testnet scoreboard on Onyx: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smk
 
 The mainnet board holds runs submitted by hand, and the nightly job fills the Onyx testnet board.
 
-The Onyx realm sits in a `board5` folder because deployed realm code cannot change, and each redeploy takes a new path.
+`realm/gnomod.toml` names `gno.land/r/doppelgopher/doppelgopher`, which is the local name. The deployed paths are the mainnet and Onyx ones above.
 
 The nightly workflow is a GitHub Actions job. Every night it runs `lang` and `persist` against Gno's `master` and every release from v1.7.0, and sends the reports to the scoreboard realm. After each run it adds a catalogue entry for every new bucket. Until then, a new bucket shows as `uncatalogued`, meaning it has no title or verdict yet. [docs/nightly.md](docs/nightly.md) has the setup, the `submit` and `catalogue` commands and the local node test.
 
@@ -254,10 +254,12 @@ The nightly workflow is a GitHub Actions job. Every night it runs `lang` and `pe
 
 | Project | What it does | How Doppelgopher differs |
 |---|---|---|
-| gnodiff (gnolang/gno PR 6539) | Differential fuzzer of Go against Gno, built inside the gno repository and run on its one Gno version | The `lang` check also compares Go and Gno. Doppelgopher runs it at every ref and charts the buckets across releases. |
-| Go test corpus as Gno conformance ledger (gnolang/gno issue 6344) | Proposes running Go's own test suite against Gno to track conformance, with the type checker built on it | `releases` tests your own realm at each ref and names the first ref that breaks it. |
+| gnodiff ([gnolang/gno PR 6539](https://github.com/gnolang/gno/pull/6539)) | Differential fuzzer of Go against Gno, built inside the gno repository and run on its one Gno version | The `lang` check also compares Go and Gno. Doppelgopher runs it at every ref and charts the buckets across releases. |
+| Go test corpus as Gno conformance ledger ([gnolang/gno issue 6344](https://github.com/gnolang/gno/issues/6344)) | Proposes running Go's own test suite against Gno to track conformance, with the type checker built on it | `releases` tests your own realm at each ref and names the first ref that breaks it. |
 | gnoreplay (gnoverse) | Replays recorded chain transactions against a Gno build | Doppelgopher does not replay chain history. It deploys your realm and runs its tests, and `shapes` runs the calls you list in two shapes. |
 
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+The gopher is derived from the Go gopher, designed by Renee French (CC BY 4.0). The gnome is an original illustration and is not an official Gno.land mark.

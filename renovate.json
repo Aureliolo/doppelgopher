@@ -5,7 +5,6 @@
     "config:best-practices",
     ":semanticCommitsDisabled"
   ],
-  "timezone": "Europe/Zurich",
   "schedule": [
     "before 6am on monday"
   ],
@@ -13,9 +12,9 @@
   "separateMultipleMajor": false,
   "rangeStrategy": "pin",
   "vulnerabilityAlerts": {
-    "enabled": false
+    "enabled": true
   },
-  "osvVulnerabilityAlerts": false,
+  "osvVulnerabilityAlerts": true,
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [
@@ -24,11 +23,11 @@
   },
   "packageRules": [
     {
-      "description": "One pull request for the week's raises, majors included",
+      "description": "One pull request for the week's updates, majors included",
       "matchPackageNames": [
         "*"
       ],
-      "groupName": "the week's raises",
+      "groupName": "weekly updates",
       "groupSlug": "weekly"
     }
   ]

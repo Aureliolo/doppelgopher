@@ -24,8 +24,8 @@ const (
 	flagDry        = "-dry"
 	flagReport     = "-report"
 	flagChainID    = "-chainid"
-	listIntended   = "testdata/intended.json"
-	listKnown      = "testdata/known.json"
+	listIntended   = "../../internal/lang/data/intended.json"
+	listKnown      = "../../internal/lang/data/known.json"
 	setBucketFunc  = "'-func' 'SetBucket'"
 	flagGasFee     = "-gas-fee"
 	heldRun        = "Run 1, 2009-02-13 23:31 UTC, lang on master ([01234567](https://example.test/c)), " +
@@ -51,6 +51,24 @@ func dryFlags() []string {
 
 func listFlags() []string {
 	return []string{"-intended", listIntended, "-known", listKnown}
+}
+
+// listLen counts the entries of both verdict lists, each of which gets one SetBucket.
+func listLen(t *testing.T) int {
+	t.Helper()
+
+	total := 0
+
+	for _, p := range []string{listIntended, listKnown} {
+		list, err := chain.ReadList(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		total += len(list)
+	}
+
+	return total
 }
 
 func TestSubmitDry(t *testing.T) {
@@ -131,7 +149,7 @@ func TestCatalogueDry(t *testing.T) {
 
 	out := catalogueDry(t, validReport)
 
-	if n := strings.Count(out, setBucketFunc); n != 4 {
+	if n, want := strings.Count(out, setBucketFunc), listLen(t)+2; n != want {
 		t.Fatalf("want one SetBucket command per bucket, got %d in %q", n, out)
 	}
 
@@ -180,7 +198,7 @@ func TestCatalogueDryTakesManyReports(t *testing.T) {
 
 	out := catalogueDry(t, validReport, other)
 
-	if n := strings.Count(out, setBucketFunc); n != 5 {
+	if n, want := strings.Count(out, setBucketFunc), listLen(t)+3; n != want {
 		t.Fatalf("want one SetBucket per bucket of both reports, got %d in %q", n, out)
 	}
 

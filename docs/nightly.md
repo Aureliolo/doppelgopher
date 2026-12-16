@@ -8,7 +8,7 @@ In `lang`, a ref whose Gno does not build is written to the job summary as unsup
 
 ## Deploying the realm
 
-Onyx requires the package name to equal the last element of the path, so the realm is the package `doppelgopher` at `gno.land/r/<address>/doppelgopher`. The deployer is the key's address. Deployed code cannot change, so a redeploy needs a new path, such as a new folder name (the Onyx live scoreboard uses `board5`, and mainnet is `gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/doppelgopher`): `gno.land/r/<address>/board5/doppelgopher`. `realm/gnomod.toml` names `gno.land/r/doppelgopher/doppelgopher`, so rewrite its module line to your path in a copy before you deploy:
+Onyx requires the package name to equal the last element of the path, so the realm is the package `doppelgopher` at `gno.land/r/<address>/doppelgopher`. The deployer is the key's address. Deployed code cannot change, so a redeploy needs a new path, such as a new folder name: `gno.land/r/<address>/board2/doppelgopher`. `realm/gnomod.toml` names `gno.land/r/doppelgopher/doppelgopher`, so rewrite its module line to your path in a copy before you deploy:
 
 ```
 cp -r realm "$TMPDIR/realm"
@@ -28,7 +28,7 @@ The `addpkg` at `-gas-wanted 200000000` was accepted on Onyx and used 155,070,00
 
 ## Sending the reports to the chain
 
-The `submit` job runs only when the secret `GNO_KEY_ARMOR` (an armored private key) and the variable `GNO_REALM` (the realm's package path) are set. The secret `GNO_KEY_PASSWORD` is the key's passphrase. The job imports the key into a temporary keybase and sends each report by default to Onyx (chain id `onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`). A manual run can pick mainnet instead (see below).
+The `submit` job runs only when the secret `GNO_KEY_ARMOR` (an armored private key) and the variable `GNO_REALM` (the realm's package path) are set. The secret `GNO_KEY_PASSWORD` is the key's passphrase. The job imports the key into a temporary keybase and sends each report by default to Onyx (chain id `onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`). Scheduled runs always go to the free Onyx testnet. A mainnet run is started by hand (see below).
 
 By hand:
 
