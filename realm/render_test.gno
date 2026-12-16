@@ -53,7 +53,8 @@ func TestReleasesShowsLatestOfficialRunPerModeAndRelease(cur realm, t *testing.T
 	hasLine(t, page, "- [v1.8.1]("+baseURL+":release/v1.8.1): lang 5 differences (+3, -0), persist 0 differences")
 	hasLine(t, page, "- [v1.7.1]("+baseURL+":release/v1.7.1): lang 2 differences")
 	uassert.True(t, strings.Index(page, "[v1.8.1]") < strings.Index(page, "[v1.7.1]"), "newest first")
-	uassert.True(t, strings.Contains(page, "+n appeared and -n went away since the release before."))
+	uassert.True(t, strings.Contains(page, "+n appeared and -n went away since the ref before."))
+	uassert.True(t, strings.Contains(page, "+0, -0 means none added or fixed."))
 	uassert.False(t, strings.Contains(page, "bucket"))
 	uassert.False(t, strings.Contains(page, "v1.9.0"), "a release with only other runners must not appear")
 }
@@ -65,9 +66,8 @@ func TestOverviewTableShowsWhereEachDifferenceAppears(cur realm, t *testing.T) {
 	hasLine(t, page, "| [Fresh bug]("+baseURL+":bucket/fresh-bug) | no | **yes** |")
 	uassert.True(t, strings.Contains(page, "**lang** | [persist]("+baseURL+":overview/persist)"))
 	uassert.True(t, strings.Contains(page, "[5 lang differences on v1.8.1]("+baseURL+":differences)"))
-	uassert.True(t, strings.Contains(page, "Showing 2 of 5 seen on these releases, changes first."))
-	persist := Render("")
-	uassert.Equal(t, persist, Render("overview/persist"))
+	uassert.True(t, strings.Contains(page, "Showing 1 of 5 seen on these releases, changes first."))
+	persist := Render("overview/persist")
 	uassert.True(t, strings.Contains(persist, "[lang]("+baseURL+":overview/lang) | **persist**"))
 	uassert.True(t, strings.Contains(persist, "No differences found."))
 	uassert.False(t, strings.Contains(persist, "| Difference |"))
@@ -104,7 +104,7 @@ func TestOverviewShowsADifferenceOnlyTheReleaseHasBeforeAnythingSteady(cur realm
 	hasLine(t, page, "| [only-release]("+baseURL+":bucket/only-release) | yes | **no** |")
 	uassert.Equal(t, overviewRows, strings.Count(page, "\n| ["))
 	uassert.False(t, strings.Contains(page, "b-steady"))
-	uassert.True(t, strings.Contains(page, "Showing 2 of 3 seen on these releases, changes first."))
+	uassert.True(t, strings.Contains(page, "Showing 1 of 3 seen on these releases, changes first."))
 }
 
 func TestOverviewAsksItsQuestionAndExplainsTheTwoChecks(cur realm, t *testing.T) {
@@ -121,7 +121,7 @@ func TestOverviewAsksItsQuestionAndExplainsTheTwoChecks(cur realm, t *testing.T)
 	testing.SetRealm(testing.NewUserRealm(alice))
 	Submit(cross(cur), "persist", "v1.8.1", commit, "", 1, 10, "x:1")
 	Submit(cross(cur), "persist", "master", commit, "", 1, 10, "x:1")
-	uassert.True(t, strings.Contains(Render(""), "show the same differences? Yes: 1 on both."))
+	uassert.True(t, strings.Contains(Render("overview/persist"), "show the same differences? Yes: 1 on both."))
 }
 
 func TestOverviewHeadlineAnswersWhetherMasterAndTheReleaseAgree(cur realm, t *testing.T) {
@@ -133,11 +133,36 @@ func TestOverviewHeadlineAnswersWhetherMasterAndTheReleaseAgree(cur realm, t *te
 	Submit(cross(cur), "persist", "v1.8.1", commit, "", 1, 10, "")
 	Submit(cross(cur), "persist", "master", commit, "", 1, 10, "")
 	uassert.True(t, strings.Contains(Render("overview/lang"), "show the same differences? Yes: 1 on both."))
-	uassert.True(t, strings.Contains(Render(""), "show the same differences? Yes: none on either."))
+	uassert.True(t, strings.Contains(Render("overview/persist"), "show the same differences? Yes: none on either."))
 	Submit(cross(cur), "lang", "master", commit, "go1", 2, 10, "x:2;y:1")
 	uassert.True(t, strings.Contains(Render("overview/lang"), "No: 2 vs 1, 1 shared."))
 	Submit(cross(cur), "lang", "master", commit, "go1", 3, 10, "z:1")
 	uassert.True(t, strings.Contains(Render("overview/lang"), "No: 1 vs 1, 0 shared."))
+}
+
+func TestHomeOpensOnTheLangCheck(cur realm, t *testing.T) {
+	seed(cur)
+	uassert.Equal(t, Render("overview/lang"), Render(""))
+	uassert.True(t, strings.Contains(Render(""), "**lang** | [persist]("+baseURL+":overview/persist)"))
+	uassert.True(t, strings.Contains(Render("overview/persist"), "[lang]("+baseURL+":overview/lang) | **persist**"))
+}
+
+func TestOverviewSaysWhatTheProductDoesAndListsTheGnoBugsItFiled(cur realm, t *testing.T) {
+	seed(cur)
+	for _, p := range []string{"", "overview/lang", "overview/persist"} {
+		page := Render(p)
+		table := strings.Index(page, "| Difference")
+		if table < 0 {
+			table = strings.Index(page, "No differences found.")
+		}
+		uassert.True(t, strings.Contains(page, "deploys your realm on each Gno release and master, naming the first ref that breaks."), p)
+		uassert.True(t, strings.Contains(page, "[releases](https://github.com/Aureliolo/doppelgopher)"), p)
+		for _, n := range []string{"6612", "6613", "6614"} {
+			uassert.True(t, strings.Contains(page, "[#"+n+"](https://github.com/gnolang/gno/issues/"+n+")"), p+n)
+		}
+		uassert.True(t, strings.Contains(page, "[#5694](https://github.com/gnolang/gno/issues/5694#issuecomment-7636894117)"), p)
+		uassert.True(t, strings.Index(page, "[releases](") < table, p+": the lines sit above the table")
+	}
 }
 
 func TestOverviewHeadlineWithoutATaggedReleaseOrARun(cur realm, t *testing.T) {
