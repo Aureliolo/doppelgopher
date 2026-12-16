@@ -1,0 +1,32 @@
+name: action
+on:
+  push:
+    branches: [action]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cur:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - id: check
+        uses: ./
+        continue-on-error: true
+        with:
+          pkg: examples/cur
+      - name: Expect the break to be detected
+        if: ${{ steps.check.outcome != 'failure' }}
+        run: |
+          echo "examples/cur should fail the action"
+          exit 1
+  shadow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./
+        with:
+          pkg: examples/shadow
+          refs: v1.8.1
