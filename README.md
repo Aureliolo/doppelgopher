@@ -114,7 +114,7 @@ The realm is deployed at `gno.land/r/<package name>`. It can import the standard
 
 ## Use it in CI
 
-This GitHub Actions job checks the realm on each push. The realm sits at the root of the repository that runs the job.
+Add one step to a job that has checked out the realm:
 
 ```yaml
 name: gno-releases
@@ -127,20 +127,14 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: Aureliolo/doppelgopher@v1
         with:
-          go-version: stable
-      - name: Build doppelgopher
-        run: |
-          git clone --depth 1 https://github.com/Aureliolo/doppelgopher.git "$RUNNER_TEMP/dg"
-          cd "$RUNNER_TEMP/dg"
-          go build -o doppelgopher ./cmd/doppelgopher
-      - name: Check the realm on each ref
-        working-directory: ${{ runner.temp }}/dg
-        run: ./doppelgopher releases -pkg "$GITHUB_WORKSPACE" -refs v1.8.1,v1.9.0,master -summary "$GITHUB_STEP_SUMMARY"
+          refs: v1.8.1,v1.9.0,master
 ```
 
-The step fails when a ref breaks the realm (exit code 1). The table appears in the job summary.
+The inputs are `pkg` (the realm's directory, the workspace by default), `refs` (`v1.8.1,v1.9.0,master` by default) and `deps` (an optional comma list of directories, as `-dep`). The action caches each Gno build by the ref's commit.
+
+The step fails when a ref breaks the realm (exit code 1). The table appears in the job summary. The outputs `exit-code` (0 works, 1 a ref breaks the realm, 2 a tool error) and `summary` (the table file) let a later step tell them apart.
 
 ## Running it on 15 realms
 
