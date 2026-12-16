@@ -54,7 +54,7 @@ func TestReleasesShowsLatestOfficialRunPerModeAndRelease(cur realm, t *testing.T
 	hasLine(t, page, "- [v1.7.1]("+baseURL+":release/v1.7.1): lang 2 differences")
 	uassert.True(t, strings.Index(page, "[v1.8.1]") < strings.Index(page, "[v1.7.1]"), "newest first")
 	uassert.True(t, strings.Contains(page, "+n appeared and -n went away since the ref before."))
-	uassert.True(t, strings.Contains(page, "+0, -0 means none added or fixed."))
+	uassert.True(t, strings.Contains(page, "+0, -0 means none appeared or went away."))
 	uassert.False(t, strings.Contains(page, "bucket"))
 	uassert.False(t, strings.Contains(page, "v1.9.0"), "a release with only other runners must not appear")
 }
@@ -674,7 +674,7 @@ func TestRunnerPageShowsFiftyNewestRunsInPages(cur realm, t *testing.T) {
 	reset()
 	testing.SetRealm(testing.NewUserRealm(bob))
 	for i := 1; i <= 51; i++ {
-		Submit(cross(cur), "lang", "v1", commit, "", 1, 10, "")
+		Submit(cross(cur), "lang", "v1", commit, "", int64(i), 10, "")
 	}
 	last := (50 + runnerRunsPerPage - 1) / runnerRunsPerPage
 	base := "runner/" + bob.String()
@@ -1221,7 +1221,7 @@ func TestOfficialRunnerPageFitsWithFourDigitRunIDsAndManyDifferences(cur realm, 
 	official = alice
 	testing.SetRealm(testing.NewUserRealm(bob))
 	for i := 0; i < 1000; i++ {
-		Submit(cross(cur), "lang", "v1.1.0", commit, "go1.27.4", 1, 10, "")
+		Submit(cross(cur), "lang", "v1.1.0", commit, "go1.27.4", int64(i), 10, "")
 	}
 	testing.SetRealm(testing.NewUserRealm(alice))
 	ids := ""

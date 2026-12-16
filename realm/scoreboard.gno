@@ -61,6 +61,11 @@ func ownBase(cur realm) string {
 func Submit(cur realm, mode, gnoRef, gnoCommit, goVersion string, seed int64, cases int, buckets string) int {
 	parsed := validateRun(mode, gnoRef, gnoCommit, goVersion, cases, buckets)
 
+	runner := cur.Previous().Address()
+	if prev := latest.Get(latestKey(runner, mode, gnoRef)); prev != nil && sameRun(prev.(*Run), gnoCommit, goVersion, seed, cases, parsed) {
+		panic("run already stored for this runner, mode, release, commit, seed and cases")
+	}
+
 	tree := avl.NewTree()
 	for _, e := range parsed {
 		tree.Set(e.id, e.count)
@@ -68,7 +73,7 @@ func Submit(cur realm, mode, gnoRef, gnoCommit, goVersion string, seed int64, ca
 	id := runs.Size() + 1
 	run := &Run{
 		ID:        id,
-		Runner:    cur.Previous().Address(),
+		Runner:    runner,
 		Mode:      mode,
 		GnoRef:    gnoRef,
 		GnoCommit: gnoCommit,
@@ -86,6 +91,20 @@ func Submit(cur realm, mode, gnoRef, gnoCommit, goVersion string, seed int64, ca
 		indexRef(gnoRef)
 	}
 	return id
+}
+
+// sameRun says the run matches prev in every field. Only the newest run of a runner, mode and ref is kept to
+// compare, so a repeat after a different run in between is stored again.
+func sameRun(prev *Run, gnoCommit, goVersion string, seed int64, cases int, parsed []entry) bool {
+	if prev.GnoCommit != gnoCommit || prev.GoVersion != goVersion || prev.Seed != seed || prev.Cases != cases || prev.Buckets.Size() != len(parsed) {
+		return false
+	}
+	for _, e := range parsed {
+		if count := prev.Buckets.Get(e.id); count == nil || count.(int) != e.count {
+			return false
+		}
+	}
+	return true
 }
 
 // indexRef records a release in official first-seen order. Only the official

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Aureliolo/doppelgopher/internal/chain"
 	"github.com/Aureliolo/doppelgopher/internal/chain/fakegnokey"
 )
 
@@ -223,7 +225,7 @@ func submitAgainstFake(t *testing.T, renderFails int, run1 string, extra ...stri
 	}
 
 	t.Setenv(fakegnokey.Env, "chain")
-	t.Setenv("FAKE_FAILS", "0")
+	t.Setenv("FAKE_FAILS", cmp.Or(os.Getenv("FAKE_FAILS"), "0"))
 	t.Setenv("FAKE_RENDER_FAILS", strconv.Itoa(renderFails))
 
 	t.Setenv("FAKE_RENDER", "- "+run1)
@@ -309,5 +311,71 @@ func TestSubmitSendsWhenTheBalanceCoversTheRun(t *testing.T) {
 	got := submitAgainstFake(t, 0, otherRun(t), "-min-balance", "500")
 	if got != (submitResult{0, 1, 1}) {
 		t.Fatalf("exit, reads, broadcasts %v, want 0, 1, 1", got)
+	}
+}
+
+// The board shows 5 runs a page, so a report 12 runs back is on page 3.
+func TestSubmitSkipStoredReadsEveryPageOfTheRunnerPage(t *testing.T) {
+	t.Setenv("FAKE_PAGE_SIZE", "5")
+
+	runs := strings.TrimSuffix(strings.Repeat(otherRun(t)+"\n- ", 11), "\n- ") + "\n- " + heldRun
+	got := submitAgainstFake(t, 0, runs, "-skip-stored")
+
+	if got != (submitResult{0, 4, 0}) {
+		t.Fatalf("exit, reads, broadcasts %v, want 0, 4, 0", got)
+	}
+}
+
+func TestSubmitTreatsTheRealmsDuplicateRefusalAsStored(t *testing.T) {
+	t.Setenv("FAKE_FAILS", "1")
+	t.Setenv(
+		"FAKE_ERROR",
+		"panic: "+chain.DuplicateRunMsg+", mode, release, commit, seed and cases",
+	)
+
+	got := submitAgainstFake(t, 0, otherRun(t))
+	if got != (submitResult{0, 1, 1}) {
+		t.Fatalf("exit, reads, broadcasts %v, want 0, 1, 1", got)
+	}
+}
+
+func TestCatalogueStopsBeforeACallWhenTheBalanceFallsBelowTheFloor(t *testing.T) {
+	dir := t.TempDir()
+
+	for env, name := range map[string]string{"FAKE_COUNT": "count", "FAKE_SIGNS": "signs", "FAKE_SENT": "sent"} {
+		t.Setenv(env, filepath.Join(dir, name))
+	}
+
+	t.Setenv(fakegnokey.Env, "chain")
+	t.Setenv("FAKE_FAILS", "0")
+	t.Setenv("FAKE_COINS", "1000ugnot")
+	t.Setenv("FAKE_SPEND", "400")
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	args := append([]string{
+		cmdCatalogue,
+		flagReport,
+		validReport,
+		"-gnokey",
+		self,
+		flagGasFee,
+		"1ugnot",
+		"-min-balance",
+		"500",
+	}, append(listFlags(), dryFlags()...)...)
+
+	var out, errOut bytes.Buffer
+
+	if code := run(args, &out, &errOut); code != exitPoor {
+		t.Fatalf("exit %d, want %d, stderr %q", code, exitPoor, errOut.String())
+	}
+
+	data, _ := os.ReadFile(filepath.Join(dir, "count")) //nolint:gosec // the test's own temp file
+	if len(data) != 2 {
+		t.Fatalf("%d broadcasts, want 2 (1000 and 600 pass the 500 floor, 200 does not)", len(data))
 	}
 }

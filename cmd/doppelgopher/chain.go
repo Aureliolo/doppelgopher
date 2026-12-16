@@ -62,7 +62,7 @@ func newChainFlags(name string, stderr io.Writer) (*flag.FlagSet, *chainFlags) {
 	fs.StringVar(&t.MaxDeposit, "max-deposit", "",
 		"cap on the storage deposit of each transaction (default: gnokey's own)")
 	fs.Int64Var(&c.minBalance, "min-balance", 0,
-		"stop before the first send when the key holds fewer ugnot than this (default: no check)")
+		"stop before any send when the key holds fewer ugnot than this (default: no check)")
 	fs.BoolVar(&c.skipStored, "skip-stored", false,
 		"submit only: send nothing when the board already holds a run like the report")
 	fs.BoolVar(&c.dry, "dry", false, "print the gnokey commands and send nothing")
@@ -100,6 +100,12 @@ func (c *chainFlags) dispatch(calls []chain.Call, labels []string, stdout, stder
 	}
 
 	for i, call := range calls {
+		if i > 0 {
+			if code := c.checkBalance(ctx, stderr); code != 0 {
+				return code
+			}
+		}
+
 		hash, err := c.send(ctx, call)
 		if err != nil {
 			say(stderr, err.Error())
@@ -146,6 +152,10 @@ func (c *chainFlags) send(ctx context.Context, call chain.Call) (string, error) 
 	}
 
 	hash, err := c.target.SendRetrying(ctx, call, os.Getenv(passwordEnv), retryWaits, c.stored)
+	if chain.IsDuplicateRun(err) {
+		return "already stored", nil
+	}
+
 	if err != nil {
 		return "", fmt.Errorf("send: %w", err)
 	}

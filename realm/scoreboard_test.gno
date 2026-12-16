@@ -127,7 +127,7 @@ func TestSubmitSizeLimitsAreExact(cur realm, t *testing.T) {
 	Submit(cross(cur), "lang", "v1", commit, strings.Repeat("g", 32), 1, 5, "")
 	uassert.AbortsWithMessage(t, cur, goMsg, func() { Submit(cross(cur), "lang", "v1", commit, strings.Repeat("g", 33), 1, 5, "") })
 
-	Submit(cross(cur), "lang", "v1", commit, "", 1, 5, strings.Repeat("a", 64)+":1")
+	Submit(cross(cur), "lang", "v1", commit, "", 2, 5, strings.Repeat("a", 64)+":1")
 	uassert.AbortsWithMessage(t, cur, idMsg, func() { Submit(cross(cur), "lang", "v1", commit, "", 1, 5, strings.Repeat("a", 65)+":1") })
 
 	// Submit with a string of exactly 16000 characters passes the length check and fails later on shape.
@@ -143,7 +143,7 @@ func TestSubmitSizeLimitsAreExact(cur realm, t *testing.T) {
 		one[i] = "b" + padID(i) + ":1"
 	}
 	copy(two, one)
-	id := Submit(cross(cur), "lang", "v1", commit, "", 1, 5, strings.Join(two, ";"))
+	id := Submit(cross(cur), "lang", "v1", commit, "", 3, 5, strings.Join(two, ";"))
 	uassert.Equal(t, 200, runs.Get(padID(id)).(*Run).Buckets.Size())
 	uassert.AbortsWithMessage(t, cur, "too many buckets", func() {
 		Submit(cross(cur), "lang", "v1", commit, "", 1, 5, strings.Join(one, ";"))
@@ -254,4 +254,49 @@ func TestSetBucketKeepsTheReleaseOfItsExampleAndRefusesABadOne(cur realm, t *tes
 	uassert.Equal(t, "v1.8.1", catalogueEntry("a").Ref)
 	SetBucket(cross(cur), "b", "T", "new", 0, false, "", "", "", "")
 	uassert.Equal(t, "", catalogueEntry("b").Ref)
+}
+
+func TestSubmitRefusesARunTheCallerAlreadyStored(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1;b:2")
+	uassert.AbortsContains(t, cur, "already stored", func() {
+		Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1;b:2")
+	})
+	uassert.Equal(t, 1, runs.Size())
+	uassert.Equal(t, 1, runnerRuns(alice).Size())
+}
+
+func TestSubmitAcceptsARunWithOtherResultsOrGoVersion(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.28.0", 1, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.28.0", 1, 10, "a:2")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.28.0", 1, 10, "a:2;b:1")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.28.0", 1, 10, "b:1")
+	uassert.Equal(t, 5, runs.Size())
+}
+
+func TestSubmitKeepsNoPerRunIndex(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 2, 10, "a:1")
+	uassert.Equal(t, 1, latest.Size())
+}
+
+func TestSubmitAcceptsARunThatDiffersInOneKeyField(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1")
+	other := "fedcba9876543210fedcba9876543210fedcba98"
+	Submit(cross(cur), "persist", "v1.8.1", commit, "", 1, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.8.0", commit, "go1.27.4", 1, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.8.1", other, "go1.27.4", 1, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 2, 10, "a:1")
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 11, "a:1")
+	testing.SetRealm(testing.NewUserRealm(bob))
+	Submit(cross(cur), "lang", "v1.8.1", commit, "go1.27.4", 1, 10, "a:1")
+	uassert.Equal(t, 7, runs.Size())
 }

@@ -33,17 +33,17 @@ The `submit` job runs only when the secret `GNO_KEY_ARMOR` (an armored private k
 By hand:
 
 ```
-export DOPPELGOPHER_KEY_PASSWORD=...
+read -rs DOPPELGOPHER_KEY_PASSWORD && export DOPPELGOPHER_KEY_PASSWORD
 doppelgopher submit -report run.json -realm <pkgpath> -remote <rpc> -chainid <id> -key <name> [-home <gnokey home>]
 ```
 
-It sends one `Submit` call and prints the transaction hash. `-dry` prints the gnokey command and sends nothing. The key password is read from `DOPPELGOPHER_KEY_PASSWORD` and given to gnokey on stdin. Only the key name is a flag. Gnokey must be on the path, or named with `-gnokey`.
+It sends one `Submit` call and prints the transaction hash. `-dry` prints the gnokey command and sends nothing. The key password is read from `DOPPELGOPHER_KEY_PASSWORD` and given to gnokey on stdin. Only the key name is a flag. Read the password with `read -rs`, as above, so it stays out of your shell history, and `unset DOPPELGOPHER_KEY_PASSWORD` after the call. Gnokey must be on the path, or named with `-gnokey`.
 
 ## A mainnet run
 
 Start the workflow by hand and set `network` to `mainnet`. It sends the reports to Gno.land mainnet (chain id `gnoland-1`, RPC `https://rpc.gno.land:443`) with the same key secrets, so the key's account needs GNOT there. The `realm` input is required on mainnet, and the run refuses to start without it. Each call asks for 100,000,000 gas with a fixed fee of 0.2 GNOT (twice the minimum price) and caps its storage deposit at 5 GNOT with `-max-deposit`. Two manual mainnet runs cannot overlap.
 
-A first run on a fresh realm locks about 27 GNOT of storage deposit, which is not refunded, plus about 5 GNOT of fees (0.2 GNOT for each of about 26 calls), so about 32 GNOT in all, and the schedule stays on Onyx. The balance check asks for more than the cost, so the key should hold at least 50 GNOT before a first full run of 12 reports. Before each send the run reads the key's balance and stops when it is below 3.4 GNOT for each report still to send plus 8.8 GNOT for the catalogue. Earlier reports may already have gone out when it stops, and a re-run skips those the board reads as stored. A report the board already holds is skipped and not counted (`submit -skip-stored`, `submit -check-stored`). By hand, `submit` and `catalogue` take `-max-deposit` and `-min-balance` (in ugnot) too.
+A first run on a fresh realm locks about 27 GNOT of storage deposit, which is not refunded, plus about 5 GNOT of fees (0.2 GNOT for each of about 26 calls), so about 32 GNOT in all, and the schedule stays on Onyx. The balance check asks for more than the cost, so the key should hold at least 50 GNOT before a first full run of 12 reports. Before each send the run reads the key's balance and stops when it is below 3.4 GNOT for each report still to send plus 8.8 GNOT for the catalogue. Earlier reports may already have gone out when it stops, and a re-run skips those the board reads as stored. A report the board already holds is skipped and not counted (`submit -skip-stored`, `submit -check-stored`), after the check reads the runner page, which lists only the 50 newest runs, so an older report is not seen. The realm also refuses a run that matches in every field the newest run its caller stored for the same mode and release, and the nightly counts that refusal as already stored. The balance is read again before each call of a catalogue, which stops with exit 3 when it falls below the minimum. By hand, `submit` and `catalogue` take `-max-deposit` and `-min-balance` (in ugnot) too.
 
 Never re-run a mainnet run by hand without checking the board first. Runs are append-only, so a duplicate report stays and its deposit is lost.
 

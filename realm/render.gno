@@ -523,7 +523,7 @@ func renderReleases(page int) string {
 		start = 0
 	}
 	var b strings.Builder
-	b.WriteString(nav("releases") + "\n\n+n appeared and -n went away since the ref before. +0, -0 means none added or fixed.\n\n")
+	b.WriteString(nav("releases") + "\n\n+n appeared and -n went away since the ref before. +0, -0 means none appeared or went away.\n\n")
 	for i := end - 1; i >= start; i-- {
 		var parts []string
 		for _, mode := range modes {
