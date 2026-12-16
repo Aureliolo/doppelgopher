@@ -19,6 +19,7 @@ func reset() {
 	deployer, official = "", ""
 	runs, byRunner, latest = avl.NewTree(), avl.NewTree(), avl.NewTree()
 	refOrder, refSeen, catalogue = avl.NewTree(), avl.NewTree(), avl.NewTree()
+	forecasts = avl.NewTree()
 }
 
 func TestSubmitStoresRunForCaller(cur realm, t *testing.T) {
