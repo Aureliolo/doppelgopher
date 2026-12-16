@@ -3,6 +3,7 @@ package fakegnokey
 
 import (
 	"io"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -38,7 +39,8 @@ func Serve() (int, bool) {
 // FAKE_ERROR, counted in the file FAKE_COUNT. Each sign appends its arguments and stdin to the
 // file FAKE_SIGNS and writes a signature unique to that signing into the transaction file, and each
 // broadcast appends the transaction file's bytes to FAKE_SENT. FAKE_PRICE is the auth/gasprice
-// answer, FAKE_RENDER the runner page and FAKE_COINS the account's coins.
+// answer, FAKE_RENDER the runner page and FAKE_COINS the account's coins,
+// FAKE_SPEND the coins each broadcast takes and FAKE_PAGE_SIZE the lines of FAKE_RENDER on a page.
 func chainMode() bool {
 	args := strings.Join(os.Args[1:], " ")
 
@@ -92,6 +94,13 @@ func fakeAccount() {
 		coins = "1000000000000ugnot"
 	}
 
+	// FAKE_SPEND ugnot leave the account with each broadcast counted in FAKE_COUNT.
+	if spend, _ := strconv.Atoi(os.Getenv("FAKE_SPEND")); spend > 0 {
+		have, _ := strconv.Atoi(strings.TrimSuffix(coins, "ugnot"))
+		sent, _ := os.ReadFile(os.Getenv("FAKE_COUNT")) //nolint:gosec // a test stand-in
+		coins = strconv.Itoa(have-spend*len(sent)) + "ugnot"
+	}
+
 	_, _ = os.Stdout.WriteString(
 		"height: 0\ndata: {\"BaseAccount\":{\"account_number\":\"7\",\"sequence\":\"3\"," +
 			"\"coins\":\"" + coins + "\"}}\n")
@@ -104,9 +113,33 @@ func fakeRender() bool {
 		return false
 	}
 
-	_, _ = os.Stdout.WriteString("height: 0\ndata: " + os.Getenv("FAKE_RENDER") + "\n")
+	_, _ = os.Stdout.WriteString("height: 0\ndata: " + fakeRenderPage() + "\n")
 
 	return true
+}
+
+// fakeRenderPage is the page of FAKE_RENDER's lines that the query's runner/<addr>/N path names,
+// FAKE_PAGE_SIZE lines to a page or all on page 1, and the realm's not found page past the last.
+func fakeRenderPage() string {
+	render := os.Getenv("FAKE_RENDER")
+
+	size, _ := strconv.Atoi(os.Getenv("FAKE_PAGE_SIZE"))
+	if size <= 0 {
+		size = math.MaxInt32
+	}
+
+	page := 1
+	_, path, _ := strings.Cut(os.Args[len(os.Args)-1], ":")
+	if fields := strings.Split(path, "/"); len(fields) == 3 {
+		page, _ = strconv.Atoi(fields[2])
+	}
+
+	lines := strings.Split(render, "\n")
+	if page > 1 && (page-1)*size >= len(lines) {
+		return "nav\n\n# Not found\n\nNothing lives at this address."
+	}
+
+	return strings.Join(lines[(page-1)*size:min(page*size, len(lines))], "\n")
 }
 
 // fakeRenderFails counts runner page reads in FAKE_RENDER_COUNT and fails the first

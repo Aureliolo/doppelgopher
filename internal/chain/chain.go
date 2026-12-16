@@ -222,12 +222,18 @@ func run(ctx context.Context, stdin string, argv ...string) ([]byte, error) {
 	return out, nil
 }
 
+// DuplicateRunMsg starts the realm's refusal of a run its caller already stored.
+const DuplicateRunMsg = "run already stored for this runner"
+
+// notFoundPage is the realm's page for a path that lives nowhere, such as a runner page past the last.
+var notFoundPage = regexp.MustCompile(`(?m)^# Not found$`)
+
 var runNumber = regexp.MustCompile(`(?m)(?:^|\s)- Run (\d+), `)
 
 // NewestRun is the highest run number on this key's runner page, 0 when it has none. Ask it
 // before the first broadcast and pass it to Stored.
 func (t *Target) NewestRun(ctx context.Context) (int, error) {
-	page, err := t.runnerPage(ctx)
+	page, err := t.runnerPage(ctx, 1)
 	if err != nil {
 		return 0, err
 	}
@@ -295,11 +301,6 @@ func retryRead[T any](
 // after. The realm's run line has no seed, so an earlier identical run (the same release, commit,
 // cases and differences) is told apart only by its lower number.
 func (t *Target) Stored(ctx context.Context, r *report.Report, after int) (bool, error) {
-	page, err := t.runnerPage(ctx)
-	if err != nil {
-		return false, err
-	}
-
 	// Mirrors the run line of the realm's runner page (realm/render.gno).
 	line := regexp.MustCompile(fmt.Sprintf(
 		`(?m)(?:^|\s)- Run (\d+), [^,]+, %s on (?:%s|\[%s\]\(\S+\)) `+
@@ -307,13 +308,27 @@ func (t *Target) Stored(ctx context.Context, r *report.Report, after int) (bool,
 		regexp.QuoteMeta(r.Mode), regexp.QuoteMeta(r.Gno.Ref), regexp.QuoteMeta(r.Gno.Ref),
 		regexp.QuoteMeta(r.Gno.Commit[:8]), r.Cases, len(r.Buckets)))
 
-	for _, m := range line.FindAllSubmatch(page, -1) {
-		if n, _ := strconv.Atoi(string(m[1])); n > after {
-			return true, nil
+	for n := 1; ; n++ {
+		page, err := t.runnerPage(ctx, n)
+		if err != nil {
+			return false, err
+		}
+
+		if n > 1 && notFoundPage.Match(page) {
+			return false, nil
+		}
+
+		for _, m := range line.FindAllSubmatch(page, -1) {
+			if num, _ := strconv.Atoi(string(m[1])); num > after {
+				return true, nil
+			}
 		}
 	}
+}
 
-	return false, nil
+// IsDuplicateRun says the realm refused a run because the same caller already stored it.
+func IsDuplicateRun(err error) bool {
+	return err != nil && strings.Contains(err.Error(), DuplicateRunMsg)
 }
 
 // SendRetrying signs c once and broadcasts that signed transaction, again after each wait in
@@ -395,14 +410,20 @@ func (t *Target) Balance(ctx context.Context, denom string) (int64, error) {
 	return 0, nil
 }
 
-func (t *Target) runnerPage(ctx context.Context) ([]byte, error) {
+// runnerPage is page n of this key's runner page, newest runs first.
+func (t *Target) runnerPage(ctx context.Context, n int) ([]byte, error) {
 	addr, err := t.address(ctx)
 	if err != nil {
 		return nil, err
 	}
 
+	path := "runner/" + addr
+	if n > 1 {
+		path += "/" + strconv.Itoa(n)
+	}
+
 	return run(ctx, "", t.Gnokey, "query", "vm/qrender", "-remote", t.Remote,
-		"-data", t.Realm+":runner/"+addr)
+		"-data", t.Realm+":"+path)
 }
 
 // askStored is stored(ctx), or "not yet" when there is no stored.

@@ -4,6 +4,7 @@
 package doppelgopher
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,6 +45,7 @@ var (
 	refOrder  = avl.NewTree() // padded first-seen sequence -> ref
 	refSeen   = avl.NewTree() // ref -> true
 	catalogue = avl.NewTree() // bucket id -> *BucketInfo
+	seen      = avl.NewTree() // runner/mode/ref/commit/seed/cases -> true
 )
 
 func init(cur realm) {
@@ -61,6 +63,13 @@ func ownBase(cur realm) string {
 func Submit(cur realm, mode, gnoRef, gnoCommit, goVersion string, seed int64, cases int, buckets string) int {
 	parsed := validateRun(mode, gnoRef, gnoCommit, goVersion, cases, buckets)
 
+	runner := cur.Previous().Address()
+	key := runner.String() + "/" + mode + "/" + gnoRef + "/" + gnoCommit + "/" + strconv.FormatInt(seed, 10) + "/" + strconv.Itoa(cases)
+	if seen.Has(key) {
+		panic("run already stored for this runner, mode, release, commit, seed and cases")
+	}
+	seen.Set(key, true)
+
 	tree := avl.NewTree()
 	for _, e := range parsed {
 		tree.Set(e.id, e.count)
@@ -68,7 +77,7 @@ func Submit(cur realm, mode, gnoRef, gnoCommit, goVersion string, seed int64, ca
 	id := runs.Size() + 1
 	run := &Run{
 		ID:        id,
-		Runner:    cur.Previous().Address(),
+		Runner:    runner,
 		Mode:      mode,
 		GnoRef:    gnoRef,
 		GnoCommit: gnoCommit,
