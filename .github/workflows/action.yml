@@ -1,18 +1,29 @@
 name: action
 on:
   push:
-    branches: [action]
+    branches: [main, action]
+  pull_request:
+    paths: [action.yml, .github/workflows/action.yml]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  breaks:
+  examples:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        example: [cur, shadow]
+        include:
+          - example: cur
+            code: "1"
+            first: v1.9.0
+          - example: shadow
+            code: "1"
+            first: v1.8.1
+          - example: tally
+            code: "0"
+            first: ""
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - id: check
@@ -20,8 +31,19 @@ jobs:
         continue-on-error: true
         with:
           pkg: examples/${{ matrix.example }}
-      - name: Expect the break to be detected
-        if: ${{ steps.check.outcome != 'failure' }}
+      - name: Expect the exit code and the table
+        env:
+          CODE: ${{ steps.check.outputs.exit-code }}
+          SUMMARY: ${{ steps.check.outputs.summary }}
+          WANT_CODE: ${{ matrix.code }}
+          WANT_FIRST: ${{ matrix.first }}
         run: |
-          echo "examples/${{ matrix.example }} should fail the action"
-          exit 1
+          set -eu
+          [ "$CODE" = "$WANT_CODE" ] || { echo "exit code $CODE, want $WANT_CODE"; exit 1; }
+          [ -n "$SUMMARY" ] && [ -f "$SUMMARY" ] || { echo "no summary table"; exit 1; }
+          grep -q '^| ref | deploy | tests |' "$SUMMARY"
+          if [ -n "$WANT_FIRST" ]; then
+            grep -qx "First break: $WANT_FIRST" "$SUMMARY"
+          else
+            grep -qx 'Works at every ref.' "$SUMMARY"
+          fi
