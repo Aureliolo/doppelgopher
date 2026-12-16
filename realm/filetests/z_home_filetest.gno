@@ -20,6 +20,8 @@ func main(cur realm) {
 }
 
 // Output:
-// **Overview** | [Releases](/r/doppelgopher/doppelgopher:releases) | [Differences](/r/doppelgopher/doppelgopher:differences) | [About](/r/doppelgopher/doppelgopher:about)
+// **Overview** | [Forecast](/r/doppelgopher/doppelgopher:forecast) | [Releases](/r/doppelgopher/doppelgopher:releases) | [Differences](/r/doppelgopher/doppelgopher:differences) | [About](/r/doppelgopher/doppelgopher:about)
+//
+// # Doppelgopher
 //
 // No official runner is set yet.
