@@ -107,7 +107,12 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 
 	res := Result{Ref: ref.Name}
 
-	res.Refused, err = deploy(t, pkg, deps.Deploy, b.blockArgs())
+	depFlag := "-dep"
+	if b.Resolve != nil {
+		depFlag = "-chain-dep"
+	}
+
+	res.Refused, err = deploy(t, pkg, deps.Deploy, depFlag, b.blockArgs())
 	if err != nil {
 		return Result{}, err
 	}
@@ -330,11 +335,11 @@ func exe() string {
 }
 
 // deploy returns the refusal's reason, empty when the package deployed.
-func deploy(t tools, pkg string, deps, block []string) (string, error) {
+func deploy(t tools, pkg string, deps []string, depFlag string, block []string) (string, error) {
 	args := append([]string{"deploy", "-pkg", pkg}, block...)
 
 	for _, dep := range deps {
-		args = append(args, "-dep", dep)
+		args = append(args, depFlag, dep)
 	}
 
 	//nolint:gosec,noctx // a binary built above

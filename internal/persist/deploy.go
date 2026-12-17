@@ -25,12 +25,13 @@ var ErrRefused = errors.New("deploy refused")
 
 // Deploy adds the package in dir to a fresh in-process keeper of the linked Gno release, the way a deploy
 // transaction does. The packages it imports from the release's examples go in first, then each dep in order.
-// A refused dep is reported with its directory.
+// A refused dep is reported with its directory. Chain deps are packages the chain already holds, which are admitted
+// as an importer loads them from the chain. Deps are the author's own and meet the rules of a new deploy.
 // A refusal is reported as ErrRefused, any other error means the check itself could not run.
-func Deploy(dir string, deps ...string) error { return DeployAt(defaultBlock, dir, deps...) }
+func Deploy(dir string, deps ...string) error { return DeployAt(defaultBlock, dir, deps, nil) }
 
 // DeployAt is Deploy with the keeper's context at block. A zero field of block takes the default.
-func DeployAt(block Block, dir string, deps ...string) error {
+func DeployAt(block Block, dir string, deps, chainDeps []string) error {
 	block.Height = cmp.Or(block.Height, defaultBlock.Height)
 
 	if block.Time.IsZero() {
@@ -54,7 +55,12 @@ func DeployAt(block Block, dir string, deps ...string) error {
 
 	deployed := map[string]bool{avlPath: true}
 
-	err = c.deployDeps(tc.examplesDir, deps, deployed)
+	err = c.deployDeps(tc.examplesDir, chainDeps, deployed, asOnChain)
+	if err != nil {
+		return err
+	}
+
+	err = c.deployDeps(tc.examplesDir, deps, deployed, asNew)
 	if err != nil {
 		return err
 	}
@@ -63,14 +69,19 @@ func DeployAt(block Block, dir string, deps ...string) error {
 }
 
 // deployDeps deploys each dep directory in order. A refused dep is reported with its directory.
-func (c *chain) deployDeps(examples string, deps []string, deployed map[string]bool) error {
+func (c *chain) deployDeps(
+	examples string,
+	deps []string,
+	deployed map[string]bool,
+	admit func(sdk.Context) sdk.Context,
+) error {
 	for _, dep := range deps {
 		depMod, err := gnomod.ParseDir(dep)
 		if err != nil {
 			return fmt.Errorf("read gnomod.toml of dep %s: %w", dep, err)
 		}
 
-		err = c.deployTree(examples, depMod.Module, dep, deployed, asOnChain)
+		err = c.deployTree(examples, depMod.Module, dep, deployed, admit)
 		if errors.Is(err, ErrRefused) {
 			reasonText := strings.TrimPrefix(err.Error(), ErrRefused.Error()+": ")
 

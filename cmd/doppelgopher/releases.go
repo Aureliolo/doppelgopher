@@ -60,6 +60,18 @@ func deployCmd(args []string, stdout, stderr io.Writer) int {
 	)
 	deps := depFlag(fs)
 
+	var chainDeps []string
+
+	fs.Func(
+		"chain-dep",
+		"package directory the chain already holds, deployed before -dep, repeatable",
+		func(s string) error {
+			chainDeps = append(chainDeps, s)
+
+			return nil
+		},
+	)
+
 	if code, done := parseFlags(fs, args); done {
 		return code
 	}
@@ -81,7 +93,7 @@ func deployCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	err := persist.DeployAt(block, *pkg, *deps...)
+	err := persist.DeployAt(block, *pkg, *deps, chainDeps)
 
 	switch {
 	case err == nil:

@@ -13,9 +13,11 @@ fi
 
 echo "== go vet"
 go vet ./...
+go vet -tags gno_replay ./...
 
 echo "== golangci-lint"
 go tool golangci-lint run ./...
+go tool golangci-lint run --build-tags gno_replay ./...
 
 echo "== gno cli"
 gno_env="$(bash scripts/gno.sh)"
@@ -25,6 +27,7 @@ eval "$gno_env"
 echo "== go test"
 # The tests carry their own 10 minute limits, so the package timeout must sit well above them.
 go test -timeout 30m ./...
+go test -timeout 30m -tags gno_replay ./internal/persist/...
 
 echo "== jscpd"
 npx --yes jscpd@5.4.3 --config .jscpd.json

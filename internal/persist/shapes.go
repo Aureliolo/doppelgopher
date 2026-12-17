@@ -253,7 +253,7 @@ func runShape(
 
 	deployed := map[string]bool{avlPath: true}
 
-	err = c.deployDeps(tc.examplesDir, deps, deployed)
+	err = c.deployDeps(tc.examplesDir, deps, deployed, asNew)
 	if err != nil {
 		return nil, fmt.Errorf("deploy dep: %w", err)
 	}
