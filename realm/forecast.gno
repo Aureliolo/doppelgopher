@@ -264,14 +264,6 @@ func escapeMarkdown(s string) string {
 	return b.String()
 }
 
-// reasonText is a stored reason as plain text. The runner cuts a reason at the byte limit, so one that fills it is marked cut.
-func reasonText(r string) string {
-	if len(r) < maxBreakReason {
-		return escapeMarkdown(r)
-	}
-	return escapeMarkdown(r) + "..."
-}
-
 func forecastRow(fc *Forecast, b *Break) string {
 	link := "[" + inlineCode(b.Path) + "](" + strings.TrimPrefix(b.Path, "gno.land") + ")"
 	line := "- " + link + " **" + b.Kind + "**"
@@ -282,8 +274,8 @@ func forecastRow(fc *Forecast, b *Break) string {
 			line += ", new"
 		}
 	}
-	if b.Reason != "" {
-		line += "\\\n  " + reasonText(b.Reason)
+	if reason := escapeMarkdown(b.Reason); reason != "" {
+		line += "\\\n  " + reason
 	}
 	return line
 }

@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -44,6 +48,9 @@ type Builder struct {
 	Work string
 	// Deps are package directories deployed, and copied into the test workspace, before the package.
 	Deps []string
+	// Resolve, when set, replaces Deps with the deps of one package, given the ref's examples directory.
+	// Its error is returned by Check as it is.
+	Resolve func(pkg, examples string) (Deps, error)
 	// CacheDir holds the finished builds of refs, keyed by commit, for later runs. Empty means no cache.
 	CacheDir string
 
@@ -52,6 +59,13 @@ type Builder struct {
 
 	mu     sync.Mutex
 	builds map[string]*build
+}
+
+// Deps are the packages a package needs. Deploy ones go on the chain before it, in order. TestOnly ones are only
+// copied into the test workspace. TestOnlyMissing are the test imports that are not on the chain: the test files that
+// import one of them are left out of the run.
+type Deps struct {
+	Deploy, TestOnly, TestOnlyMissing []string
 }
 
 // build is the outcome of building one ref, made once however many packages are checked at it.
@@ -73,23 +87,43 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 		return Result{}, err
 	}
 
+	deps := Deps{Deploy: b.Deps}
+
+	if b.Resolve != nil {
+		deps, err = b.Resolve(pkg, filepath.Join(t.gnoRoot, "examples"))
+		if err != nil {
+			return Result{}, err
+		}
+	}
+
 	res := Result{Ref: ref.Name}
 
-	res.Refused, err = deploy(t, pkg, b.Deps)
+	res.Refused, err = deploy(t, pkg, deps.Deploy)
 	if err != nil {
 		return Result{}, err
 	}
 
 	if res.Refused != "" {
+		res.Refused = string(scrub([]byte(res.Refused), "", t.gnoRoot, userCache()))
 		res.Tests = TestsNotRun
 		res.Notes = depHint(res.Refused, t.gnoRoot, ref.Name)
 
 		return res, nil
 	}
 
-	err = b.test(t, pkg, &res)
+	err = b.test(t, pkg, deps, &res)
 
 	return res, err
+}
+
+// Commit is the commit the ref resolves to.
+func (b *Builder) Commit(ref Ref) (string, error) {
+	modfile, err := b.prepare(ref)
+	if err != nil {
+		return "", err
+	}
+
+	return b.commitOf(ref, modfile)
 }
 
 // Cached reports whether the ref's build is already in the cache. It fails with ErrNoRef for a ref that does not exist.
@@ -328,6 +362,7 @@ func workspace(t tools, pkg string, deps []string, ws string) (string, error) {
 		os.MkdirAll(root, dirMode),
 		os.WriteFile(filepath.Join(root, "gnowork.toml"), nil, fileMode),
 		copyTree(examples, filepath.Join(root, "gno.land")),
+		removeFiles(dir),
 		copyTree(pkg, dir),
 	)
 
@@ -338,7 +373,7 @@ func workspace(t tools, pkg string, deps []string, ws string) (string, error) {
 		}
 
 		depDir := filepath.Join(root, filepath.FromSlash(depMod.Module))
-		err = errors.Join(err, copyTree(dep, depDir))
+		err = errors.Join(err, removeFiles(depDir), copyTree(dep, depDir))
 	}
 
 	if err != nil {
@@ -349,7 +384,7 @@ func workspace(t tools, pkg string, deps []string, ws string) (string, error) {
 }
 
 // test runs the package's tests and filetests with the ref's gno and records the outcome and the first failure in res.
-func (b *Builder) test(t tools, pkg string, res *Result) error {
+func (b *Builder) test(t tools, pkg string, deps Deps, res *Result) error {
 	res.Tests = TestsNone
 
 	found, err := hasTests(pkg)
@@ -364,8 +399,13 @@ func (b *Builder) test(t tools, pkg string, res *Result) error {
 
 	defer func() { _ = os.RemoveAll(ws) }()
 
-	dir, err := workspace(t, pkg, b.Deps, ws)
+	dir, err := workspace(t, pkg, slices.Concat(deps.Deploy, deps.TestOnly), ws)
 	if err != nil {
+		return err
+	}
+
+	allGone, err := dropMissing(dir, deps.TestOnlyMissing, res)
+	if err != nil || allGone {
 		return err
 	}
 
@@ -375,6 +415,12 @@ func (b *Builder) test(t tools, pkg string, res *Result) error {
 	cmd.Env = append(os.Environ(), "GNOROOT="+t.gnoRoot, "GNOHOME="+filepath.Join(ws, "home"))
 
 	out, err := cmd.CombinedOutput()
+
+	return outcome(t, ws, out, err, res)
+}
+
+// outcome records what gno test's output and exit say about the package.
+func outcome(t tools, ws string, out []byte, err error, res *Result) error {
 	if err == nil {
 		res.Tests = TestsPass
 
@@ -385,6 +431,8 @@ func (b *Builder) test(t tools, pkg string, res *Result) error {
 	if !errors.As(err, &exitErr) {
 		return fmt.Errorf("gno test: %w", err)
 	}
+
+	out = scrub(out, ws, t.gnoRoot, userCache())
 
 	if toolFault.Match(out) {
 		return fmt.Errorf("gno test: %w\n%s", err, out)
@@ -399,6 +447,128 @@ func (b *Builder) test(t tools, pkg string, res *Result) error {
 	}
 
 	return nil
+}
+
+// dropMissing leaves out the test files that need a missing package and records it in res. It reports whether that left
+// no test to run, which makes the outcome TestsNotRun.
+func dropMissing(dir string, missing []string, res *Result) (bool, error) {
+	if len(missing) == 0 {
+		return false, nil
+	}
+
+	note, err := dropTestsNeeding(dir, missing)
+	if err != nil {
+		return false, err
+	}
+
+	res.Skipped = note
+
+	left, err := hasTests(dir)
+	if err != nil || left {
+		return false, err
+	}
+
+	res.Tests, res.Notes = TestsNotRun, note
+
+	return true, nil
+}
+
+// scrub removes the workspace's own path and every given root from gno's output, so a reason names the package and not
+// this machine. A root is matched with either kind of slash.
+func scrub(out []byte, ws string, roots ...string) []byte {
+	if ws != "" {
+		root := filepath.Join(ws, "src") + string(filepath.Separator)
+		out = bytes.ReplaceAll(out, []byte(root), nil)
+		out = bytes.ReplaceAll(out, []byte(ws), []byte("."))
+	}
+
+	for _, r := range roots {
+		if r == "" {
+			continue
+		}
+
+		for _, form := range []string{r, filepath.ToSlash(r)} {
+			out = bytes.ReplaceAll(out, []byte(form+"/"), nil)
+			out = bytes.ReplaceAll(out, []byte(form+string(filepath.Separator)), nil)
+			out = bytes.ReplaceAll(out, []byte(form), nil)
+		}
+	}
+
+	return out
+}
+
+// userCache is the user's cache directory, empty when there is none.
+func userCache() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+
+	return dir
+}
+
+// ImportsOf are the import paths of the .gno file, none when it does not parse.
+func ImportsOf(name string) []string {
+	parsed, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
+	if err != nil {
+		return nil
+	}
+
+	out := make([]string, 0, len(parsed.Imports))
+
+	for _, spec := range parsed.Imports {
+		imp, _ := strconv.Unquote(spec.Path.Value)
+		out = append(out, imp)
+	}
+
+	return out
+}
+
+// dropTestsNeeding deletes the test files in dir that import one of the missing packages and says which and why.
+// A file that does not parse stays: gno reports it.
+func dropTestsNeeding(dir string, missing []string) (string, error) {
+	var (
+		dropped []string
+		needed  []string
+	)
+
+	for _, pattern := range []string{"*_test.gno", "*_filetest.gno"} {
+		files, err := filepath.Glob(filepath.Join(dir, pattern))
+		if err != nil {
+			return "", fmt.Errorf("find tests: %w", err)
+		}
+
+		for _, name := range files {
+			for _, imp := range ImportsOf(name) {
+				if !slices.Contains(missing, imp) {
+					continue
+				}
+
+				err = os.Remove(name)
+				if err != nil {
+					return "", fmt.Errorf("remove %s: %w", filepath.Base(name), err)
+				}
+
+				dropped = append(dropped, filepath.Base(name))
+				if !slices.Contains(needed, imp) {
+					needed = append(needed, imp)
+				}
+
+				break
+			}
+		}
+	}
+
+	if len(dropped) == 0 {
+		return "", nil
+	}
+
+	slices.Sort(needed)
+
+	return fmt.Sprintf(
+		"%d test files need %s, which is not on the chain",
+		len(dropped), strings.Join(needed, ", "),
+	), nil
 }
 
 // depHint says to pass -dep when the refusal is an import that is neither standard library nor in the ref's examples.
@@ -463,8 +633,8 @@ func detailStart(line, test string) func(string) bool {
 
 // isDiffHeader is a line that frames a filetest's diff or fail line and says nothing about what differed.
 func isDiffHeader(line string) bool {
-	return strings.HasPrefix(line, "--- FAIL: ") || strings.HasPrefix(line, "@@") ||
-		line == "--- Expected" || line == "+++ Actual"
+	return slices.Contains([]string{"Output diff:", "--- Expected", "+++ Actual"}, line) ||
+		strings.HasPrefix(line, "--- FAIL: ") || strings.HasPrefix(line, "@@")
 }
 
 func endsTest(line string) bool {
@@ -488,6 +658,40 @@ func firstReason(out string) string {
 	return "no output"
 }
 
+// removeFiles deletes the files directly in dir, so a package that is also in the examples replaces theirs. Packages
+// below dir are other packages and stay.
+func removeFiles(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("list %s: %w", dir, err)
+	}
+
+	for _, e := range entries {
+		if e.IsDir() {
+			// gno reads a filetests directory as part of the package, so a copy of it would clash with the new files.
+			if e.Name() == "filetests" {
+				err = os.RemoveAll(filepath.Join(dir, e.Name()))
+				if err != nil {
+					return fmt.Errorf("remove %s: %w", e.Name(), err)
+				}
+			}
+
+			continue
+		}
+
+		err = os.Remove(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return fmt.Errorf("remove %s: %w", e.Name(), err)
+		}
+	}
+
+	return nil
+}
+
 func copyTree(from, to string) error {
 	err := filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -504,8 +708,20 @@ func copyTree(from, to string) error {
 			return os.MkdirAll(target, dirMode)
 		}
 
+		// A link makes the workspace of a ref's thousands of example files cheap. A copy is the fallback.
+		linkErr := os.Link(path, target) //nolint:gosec // both sit in directories this builder owns
+		if linkErr == nil {
+			return nil
+		}
+
 		data, err := os.ReadFile(path) //nolint:gosec // a package directory or the ref's examples
 		if err != nil {
+			return err //nolint:wrapcheck // wrapped below
+		}
+
+		// Removed first, so a write never reaches a linked file.
+		err = os.Remove(target)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err //nolint:wrapcheck // wrapped below
 		}
 

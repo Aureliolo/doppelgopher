@@ -39,6 +39,9 @@ type Result struct {
 	FirstFailure string
 	// Notes are extra lines for the progress output only: a hint for a refusal, or the failing test's message.
 	Notes string
+	// Skipped says which test files were left out because a package they import is not on the chain, empty when
+	// every test ran.
+	Skipped string
 }
 
 // Broken reports whether the package does not deploy or its tests fail.

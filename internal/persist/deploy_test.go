@@ -79,3 +79,84 @@ func TestDeployPutsADepFirstAndNamesItOnRefusal(t *testing.T) {
 		t.Fatalf("error %v, want a refusal naming %s", err, bad)
 	}
 }
+
+const ownerRealm = `package home
+
+import "chain/runtime/unsafe"
+
+var owner = address("g176nfw8ucuyrv7kpdzjqugx4zvuj8g2f8dwud5d")
+
+func init() {
+	if unsafe.OriginCaller() != owner {
+		panic("deployed by its owner only")
+	}
+}
+`
+
+func writeMod(t *testing.T, dir, body string) {
+	t.Helper()
+
+	err := os.WriteFile(filepath.Join(dir, "gnomod.toml"), []byte(body), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeployRunsAsTheCreatorTheModuleFileNames(t *testing.T) {
+	t.Parallel()
+
+	dir := realm(t, ownerRealm)
+
+	writeMod(t, dir, "module = \"gno.land/r/probe/home\"\ngno = \"0.9\"\n")
+
+	if !errors.Is(persist.Deploy(dir), persist.ErrRefused) {
+		t.Fatal("an owner-only realm deployed by a stranger")
+	}
+
+	writeMod(
+		t,
+		dir,
+		"module = \"gno.land/r/probe/home\"\ngno = \"0.9\"\n\n[addpkg]\n"+
+			"  creator = \"g176nfw8ucuyrv7kpdzjqugx4zvuj8g2f8dwud5d\"\n",
+	)
+
+	err := persist.Deploy(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeployRunsAsTheAddressInTheRealmPath(t *testing.T) {
+	t.Parallel()
+
+	dir := realm(t, ownerRealm)
+
+	writeMod(
+		t,
+		dir,
+		"module = \"gno.land/r/g176nfw8ucuyrv7kpdzjqugx4zvuj8g2f8dwud5d/home\"\ngno = \"0.9\"\n",
+	)
+
+	err := persist.Deploy(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeployWithAnUnusableCreatorIsAnErrorNotARefusal(t *testing.T) {
+	t.Parallel()
+
+	dir := realm(t, ownerRealm)
+
+	writeMod(
+		t,
+		dir,
+		"module = \"gno.land/r/probe/home\"\ngno = \"0.9\"\n\n[addpkg]\n  creator = \"not-an-address\"\n",
+	)
+
+	err := persist.Deploy(dir)
+	if err == nil || errors.Is(err, persist.ErrRefused) ||
+		!strings.Contains(err.Error(), "creator") {
+		t.Fatalf("error %v, want a plain error naming the creator", err)
+	}
+}

@@ -44,6 +44,10 @@ type chainFlags struct {
 var retryWaits = []time.Duration{20 * time.Second, 60 * time.Second, 60 * time.Second}
 
 func newChainFlags(name string, stderr io.Writer) (*flag.FlagSet, *chainFlags) {
+	return newChainFlagsWithGas(name, stderr, defaultGas)
+}
+
+func newChainFlagsWithGas(name string, stderr io.Writer, gas int64) (*flag.FlagSet, *chainFlags) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
@@ -58,7 +62,7 @@ func newChainFlags(name string, stderr io.Writer) (*flag.FlagSet, *chainFlags) {
 	fs.StringVar(&t.Gnokey, "gnokey", "gnokey", "gnokey binary")
 	fs.StringVar(&t.GasFee, "gas-fee", "",
 		"gas fee for each transaction (default: twice the chain's minimum)")
-	fs.Int64Var(&t.GasWanted, "gas-wanted", defaultGas, "gas limit for each transaction")
+	fs.Int64Var(&t.GasWanted, "gas-wanted", gas, "gas limit for each transaction")
 	fs.StringVar(&t.MaxDeposit, "max-deposit", "",
 		"cap on the storage deposit of each transaction (default: gnokey's own)")
 	fs.Int64Var(&c.minBalance, "min-balance", 0,
@@ -312,6 +316,12 @@ func catalogueCmd(args []string, stdout, stderr io.Writer) int {
 	}
 
 	calls := chain.CatalogueCalls(intended, known, reports...)
+
+	return c.dispatchByFirstArg(calls, stdout, stderr)
+}
+
+// dispatchByFirstArg sends calls, each labelled by its first argument.
+func (c *chainFlags) dispatchByFirstArg(calls []chain.Call, stdout, stderr io.Writer) int {
 	labels := make([]string, len(calls))
 
 	for i, call := range calls {

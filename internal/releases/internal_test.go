@@ -141,7 +141,7 @@ func TestFailureDetailOfAFiletestFollowsItsFailLine(t *testing.T) {
 		"--- Expected\n+++ Actual\n@@ -1 +1 @@\n-4\n+3\n\n./z_total_filetest.gno failed\nFAIL\t.\t0.02s\n"
 
 	got := failureDetail(out, "./z_total_filetest.gno")
-	if got != "    Output diff:\n    -4\n    +3" {
+	if got != "    -4\n    +3" {
 		t.Fatalf("detail %q", got)
 	}
 }
@@ -153,7 +153,7 @@ func TestFiletestDetailKeepsADiffLineThatSaysFailed(t *testing.T) {
 		"--- Expected\n+++ Actual\n@@ -1 +1 @@\n-transfer ok\n+transfer failed\n\n./z_a_filetest.gno failed\n"
 
 	got := failureDetail(out, "./z_a_filetest.gno")
-	if got != "    Output diff:\n    -transfer ok\n    +transfer failed" {
+	if got != "    -transfer ok\n    +transfer failed" {
 		t.Fatalf("detail %q", got)
 	}
 }
@@ -186,5 +186,140 @@ func TestDepHintOnlyForAnImportTheRefLacks(t *testing.T) {
 		if got := depHint(refused, root, "v1.8.1"); got != "" {
 			t.Errorf("hint %q for %q", got, refused)
 		}
+	}
+}
+
+func writeFiles(t *testing.T, files map[string]string) {
+	t.Helper()
+
+	for path, body := range files {
+		err := errors.Join(
+			os.MkdirAll(filepath.Dir(path), dirMode),
+			os.WriteFile(path, []byte(body), fileMode),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestWorkspaceKeepsAPackageWhoseDepIsItsParent(t *testing.T) {
+	t.Parallel()
+
+	root, pkg, dep, ws := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	writeFiles(t, map[string]string{
+		filepath.Join(root, "examples", "gno.land", "k"): "",
+		filepath.Join(pkg, "relay.gno"):                  "package relay",
+		filepath.Join(pkg, "gnomod.toml"):                "module = \"gno.land/r/a/v9/relay\"\ngno = \"0.9\"\n",
+		filepath.Join(dep, "v9.gno"):                     "package v9",
+		filepath.Join(dep, "gnomod.toml"):                "module = \"gno.land/r/a/v9\"\ngno = \"0.9\"\n",
+	})
+
+	dir, err := workspace(tools{gnoRoot: root}, pkg, []string{dep}, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Stat(filepath.Join(dir, "relay.gno"))
+	if err != nil {
+		t.Fatalf("the package was removed from its own workspace: %v", err)
+	}
+}
+
+func TestScrubRemovesTheWorkspacePathFromOutput(t *testing.T) {
+	t.Parallel()
+
+	ws := filepath.Join(t.TempDir(), "ws-1")
+	out := ws + string(
+		filepath.Separator,
+	) + "src" + string(
+		filepath.Separator,
+	) + "gno.land: bad (in " + ws + ")"
+
+	got := string(scrub([]byte(out), ws))
+	if got != "gno.land: bad (in .)" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestWorkspaceKeepsExamplePackagesBelowTheReplacedOne(t *testing.T) {
+	t.Parallel()
+
+	root, pkg, ws := t.TempDir(), t.TempDir(), t.TempDir()
+	vm := filepath.Join(root, "examples", "gno.land", "r", "tests", "vm")
+	writeFiles(t, map[string]string{
+		filepath.Join(vm, "old.gno"):                      "package old",
+		filepath.Join(vm, "filetests", "z0_filetest.gno"): "package main",
+		filepath.Join(vm, "subtests", "s.gno"):            "package subtests",
+		filepath.Join(pkg, "tests.gno"):                   "package tests",
+		filepath.Join(pkg, "gnomod.toml"):                 "module = \"gno.land/r/tests/vm\"\ngno = \"0.9\"\n",
+	})
+
+	dir, err := workspace(tools{gnoRoot: root}, pkg, nil, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Stat(filepath.Join(dir, "subtests", "s.gno"))
+	if err != nil {
+		t.Fatalf("a nested example package was removed: %v", err)
+	}
+
+	_, err = os.Stat(filepath.Join(dir, "old.gno"))
+	if err == nil {
+		t.Fatal("a file of the replaced example package is still there")
+	}
+
+	// gno reads a filetests directory as part of the package, so the example's would clash with the new files.
+	_, err = os.Stat(filepath.Join(dir, "filetests"))
+	if err == nil {
+		t.Fatal("the example's filetests directory is still there")
+	}
+}
+
+func TestTestFilesThatNeedAMissingPackageAreDroppedAndTheRestKept(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFiles(t, map[string]string{
+		filepath.Join(dir, "a.gno"):                 "package a\n",
+		filepath.Join(dir, "a_test.gno"):            "package a\n\nimport \"gno.land/p/demo/ok\"\n",
+		filepath.Join(dir, "b_test.gno"):            "package a\n\nimport (\n\t\"gno.land/r/test/gone\"\n)\n",
+		filepath.Join(dir, "z_broken_filetest.gno"): "package main\n\nimport \"gno.land/r/test/gone\"\n",
+	})
+
+	note, err := dropTestsNeeding(dir, []string{"gno.land/r/test/gone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(note, "2 test files") || !strings.Contains(note, "gno.land/r/test/gone") {
+		t.Fatalf("note %q", note)
+	}
+
+	for name, want := range map[string]bool{
+		"a.gno": true, "a_test.gno": true, "b_test.gno": false, "z_broken_filetest.gno": false,
+	} {
+		_, statErr := os.Stat(filepath.Join(dir, name))
+		if (statErr == nil) != want {
+			t.Errorf("%s kept: %v", name, statErr == nil)
+		}
+	}
+}
+
+func TestScrubRemovesTheGnoRootAndCacheWhateverTheirSpacesAndSlashes(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "Some One", "gno")
+	cache := filepath.Join(t.TempDir(), "My Cache")
+	out := root + string(
+		filepath.Separator,
+	) + "examples: bad, " + filepath.ToSlash(
+		cache,
+	) + "/doppelgopher/x: worse"
+
+	got := string(scrub([]byte(out), filepath.Join(t.TempDir(), "ws"), root, cache))
+	if got != "examples: bad, doppelgopher/x: worse" {
+		t.Fatalf("got %q", got)
 	}
 }

@@ -231,6 +231,29 @@ func (c *chain) deploy(path string, files []*std.MemFile) error {
 	return err
 }
 
+// deployAs deploys the package with creator as the deployer, which owns what the package's init checks. An account
+// that does not exist yet is made and funded.
+func (c *chain) deployAs(creator crypto.Address, path string, files []*std.MemFile) error {
+	_, err := c.tx(func(ctx sdk.Context) (string, error) {
+		if c.acck.GetAccount(ctx, creator) == nil {
+			c.acck.SetAccount(ctx, c.acck.NewAccountWithAddress(ctx, creator))
+
+			err := c.bankk.SetCoins(
+				ctx,
+				creator,
+				std.MustParseCoins(ugnot.ValueString(callerFunds)),
+			)
+			if err != nil {
+				return "", fmt.Errorf("fund creator: %w", err)
+			}
+		}
+
+		return "", c.keeper.AddPackage(ctx, vm.NewMsgAddPackage(creator, path, files))
+	})
+
+	return err
+}
+
 func (c *chain) deployRealm(path, source string) error {
 	return c.deploy(path, []*std.MemFile{
 		{Name: modFile, Body: gnolang.GenGnoModLatest(path)},

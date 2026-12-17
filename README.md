@@ -136,6 +136,22 @@ The inputs are `pkg` (the realm's directory, the workspace by default), `refs` (
 
 The step fails when a ref breaks the realm (exit code 1). The table appears in the job summary. The outputs `exit-code` (0 works, 1 a ref breaks the realm, 2 a tool error) and `summary` (the table file) let a later step tell them apart.
 
+## Forecast for mainnet realms
+
+`forecast` checks every realm deployed on Gno mainnet against the next releases. It reads the realms from the chain with `vm/qfile`, fetches their imports in dependency order and runs each realm through the same deploy and test pass as `releases`. Nothing is sent to the chain.
+
+```
+doppelgopher forecast -out forecast-out -summary forecast.md
+doppelgopher forecast -prefix gno.land/r/demo/ -refs v1.8.1,master
+doppelgopher forecast -paths realms.txt -j 4 -fetch-j 6
+```
+
+The default refs are v1.8.1, v1.9.0 and `master`. The default prefix is every `gno.land/r/` path. `-rpc` names the node. `-paths FILE` lists realm paths, one per line, instead of a prefix.
+
+`forecast.json` holds every realm and its result per ref: `ok`, `refused`, `fail` or `error`, with the first line of the reason. A realm that cannot be fetched is skipped, with its reason. A realm whose check could not run is `error`, with its reason. Neither is dropped. The Markdown summary and the console give, per ref, "checked T, broken B, could not check E". T is the realms whose check ran, ok or broken. B is the realms refused or failing a test. E is the skipped realms plus the errors at that ref. Each realm that could not be checked is listed with its reason. A realm whose tests could not run, for example because a test-only import is not on the chain, counts as checked and ok, and its reason says the tests were not run. Realms are deployed as the creator their gnomod.toml names, or the address in their path. Then comes each break with its path, ref, kind and reason. The exit code is 0 whatever the result. Fetched sources are kept in `-out/src`, so a second run fetches nothing again.
+
+`-submit` sends the counts (the total is T, the realms checked at that ref, never the ones that could not be checked), the full number of breaking realms and the first 300 breaks to the nightly board with the same signing as `submit`. It always includes v1.8.1 as the baseline.
+
 ## Running it on 15 realms
 
 We ran `releases` on 15 public Gno realm repositories, at v1.8.1, v1.9.0 and `master`. We do not name them. They hold 17 realm packages, and five of the 15 repos import their own `p/` packages, which we passed with `-dep`. All 17 deployed and passed their tests at v1.8.1. At v1.9.0 and at `master`, 12 of the 17 deployed and passed, and 5 were refused. Those five packages are in four of the 15 repos, each refused for a local variable named `cur`. So v1.9.0 breaks four of 15 public realm repositories. The other 11 deployed and passed at all three refs. `examples/cur` reproduces the pattern. This is the output for one of the four, with the owner address and name replaced:
