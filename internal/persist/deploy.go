@@ -1,6 +1,7 @@
 package persist
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -25,7 +26,16 @@ var ErrRefused = errors.New("deploy refused")
 // transaction does. The packages it imports from the release's examples go in first, then each dep in order.
 // A refused dep is reported with its directory.
 // A refusal is reported as ErrRefused, any other error means the check itself could not run.
-func Deploy(dir string, deps ...string) error {
+func Deploy(dir string, deps ...string) error { return DeployAt(defaultBlock, dir, deps...) }
+
+// DeployAt is Deploy with the keeper's context at block. A zero field of block takes the default.
+func DeployAt(block Block, dir string, deps ...string) error {
+	block.Height = cmp.Or(block.Height, defaultBlock.Height)
+
+	if block.Time.IsZero() {
+		block.Time = defaultBlock.Time
+	}
+
 	tc, err := loadToolchain()
 	if err != nil {
 		return err
@@ -36,7 +46,7 @@ func Deploy(dir string, deps ...string) error {
 		return fmt.Errorf("read gnomod.toml: %w", err)
 	}
 
-	c, err := newChain(tc)
+	c, err := newChainAt(tc, block)
 	if err != nil {
 		return err
 	}

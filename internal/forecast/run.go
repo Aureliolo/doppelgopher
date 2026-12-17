@@ -32,6 +32,9 @@ const (
 	minWordCut = 150
 )
 
+// GasOnlyReason starts the reason of a check that passed but for the gas golden of a filetest.
+const GasOnlyReason = "gas golden differs only"
+
 // RefResult is what one ref says about one realm.
 type RefResult struct {
 	Ref    string `json:"ref"`
@@ -79,6 +82,9 @@ type Config struct {
 	Refs    []releases.Ref
 	Checker releases.Checker
 	Source  Source
+	// Baseline is the ref the chain runs. A realm it refuses was accepted by the chain, so the sandbox lacks state
+	// and the realm is left out at every ref. Empty means no baseline.
+	Baseline string
 	// Workers is how many realms are checked at once, FetchWorkers how many are fetched at once.
 	Workers      int
 	FetchWorkers int
@@ -235,6 +241,18 @@ func checkRealm(cfg *Config, r ready) Realm {
 		}
 	}
 
+	for _, res := range realm.Results {
+		if cfg.Baseline != "" && res.Ref == cfg.Baseline && res.Status == StatusRefused {
+			return Realm{
+				Path: r.path,
+				Skipped: reasonLine(
+					"refused at " + res.Ref + ", which the chain runs: " + res.Reason,
+				),
+				Results: nil,
+			}
+		}
+	}
+
 	return realm
 }
 
@@ -258,6 +276,8 @@ func refResult(ref string, res *releases.Result) RefResult {
 		)
 	case res.Tests == releases.TestsNotRun:
 		out.Reason = reasonLine("tests not run: " + res.Notes)
+	case res.Tests == releases.TestsFail && res.GasOnly:
+		out.Reason = reasonLine(GasOnlyReason + ": " + res.FirstFailure)
 	case res.Tests == releases.TestsFail:
 		out.Status, out.Reason = StatusFail, reasonLine(res.FirstFailure)
 
@@ -402,6 +422,21 @@ func (f *Forecast) PartlyRun() []Unchecked {
 		for _, res := range r.Results {
 			if res.Partial != "" {
 				out = append(out, Unchecked{Path: r.Path, Ref: res.Ref, Reason: res.Partial})
+			}
+		}
+	}
+
+	return out
+}
+
+// GasOnly lists the checks that count as passing though a filetest's gas golden differs, by path.
+func (f *Forecast) GasOnly() []Unchecked {
+	var out []Unchecked
+
+	for _, r := range f.Realms {
+		for _, res := range r.Results {
+			if res.Status == StatusOK && strings.HasPrefix(res.Reason, GasOnlyReason) {
+				out = append(out, Unchecked{Path: r.Path, Ref: res.Ref, Reason: res.Reason})
 			}
 		}
 	}

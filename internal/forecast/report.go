@@ -48,6 +48,7 @@ func (f *Forecast) Markdown() string {
 	}
 
 	lines = appendTable(lines, "Tests partly run", f.PartlyRun())
+	lines = appendTable(lines, "Gas golden differs only", f.GasOnly())
 	lines = appendTable(lines, "Could not check", f.Unchecked())
 
 	return strings.Join(lines, "\n") + "\n"
@@ -95,6 +96,16 @@ func (f *Forecast) Headline() string {
 		lines = append(
 			lines,
 			fmt.Sprintf("- tests partly run %d (realm, ref) checks, listed below.", n),
+		)
+	}
+
+	if n := len(f.GasOnly()); n > 0 {
+		lines = append(
+			lines,
+			fmt.Sprintf(
+				"- gas golden differs only, counted as passing: %d (realm, ref) checks, listed below.",
+				n,
+			),
 		)
 	}
 

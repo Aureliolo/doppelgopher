@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/gnolang/gno/gno.land/pkg/gnoland/ugnot"
 	"github.com/gnolang/gno/gno.land/pkg/sdk/vm"
@@ -36,6 +37,18 @@ const (
 
 var errPanic = errors.New("panic")
 
+// Block is the height and time the keeper's context carries, which a realm reads as the chain's block.
+type Block struct {
+	Height int64
+	Time   time.Time
+}
+
+// defaultBlock is the fixed block every run uses unless it is given one, so a realm never sees the zero time.
+var defaultBlock = Block{
+	Height: chainHeight,
+	Time:   time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC),
+}
+
 // chain is an in-process Gno VM keeper on a memory multistore.
 type chain struct {
 	ctx    sdk.Context
@@ -49,8 +62,11 @@ type chain struct {
 }
 
 // newChain boots a keeper with the stdlib and the avl package loaded, and one funded caller.
-func newChain(tc *toolchain) (*chain, error) {
-	return protect(func() (*chain, error) { return boot(tc) })
+func newChain(tc *toolchain) (*chain, error) { return newChainAt(tc, defaultBlock) }
+
+// newChainAt is newChain with the block the context carries.
+func newChainAt(tc *toolchain, block Block) (*chain, error) {
+	return protect(func() (*chain, error) { return boot(tc, block) })
 }
 
 // protect runs f and turns a panic in it into an error, since the Gno VM reports some faults by panicking.
@@ -75,7 +91,7 @@ func protect[T any](f func() (T, error)) (T, error) {
 	return res, err
 }
 
-func boot(tc *toolchain) (*chain, error) {
+func boot(tc *toolchain, block Block) (*chain, error) {
 	db := memdb.NewMemDB()
 	baseKey := store.NewStoreKey("baseCapKey")
 	iavlKey := store.NewStoreKey("iavlCapKey")
@@ -91,7 +107,7 @@ func boot(tc *toolchain) (*chain, error) {
 	ctx := sdk.NewContext(
 		sdk.RunTxModeDeliver,
 		stores,
-		&bft.Header{ChainID: chainID, Height: chainHeight},
+		&bft.Header{ChainID: chainID, Height: block.Height, Time: block.Time},
 		log.NewNoopLogger(),
 	)
 	prmk := params.NewParamsKeeper(iavlKey)

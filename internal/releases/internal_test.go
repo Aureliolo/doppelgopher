@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func writeEntry(t *testing.T, dir, gnoRoot string) {
@@ -321,5 +322,70 @@ func TestScrubRemovesTheGnoRootAndCacheWhateverTheirSpacesAndSlashes(t *testing.
 	got := string(scrub([]byte(out), filepath.Join(t.TempDir(), "ws"), root, cache))
 	if got != "examples: bad, doppelgopher/x: worse" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestFailureDetailOfATestThatPrintsAfterItsFailLine(t *testing.T) {
+	t.Parallel()
+
+	out := "=== RUN   TestB\n--- FAIL: TestB (0.00s)\npanic: boom\nstack line\n=== RUN   TestC\n--- PASS: TestC\n"
+
+	got := failureDetail(out, "TestB")
+	if got != "    panic: boom\n    stack line" {
+		t.Fatalf("detail %q", got)
+	}
+}
+
+func TestFailureDetailOfAGasDiffSkipsItsHeader(t *testing.T) {
+	t.Parallel()
+
+	out := "=== RUN   ./z_a_filetest.gno\n--- FAIL: ./z_a_filetest.gno (elapsed: 0.00s, gas: 1)\nGas diff:\n" +
+		"--- Expected\n+++ Actual\n@@ -1 +1 @@\n-1000\n+2000\n\n./z_a_filetest.gno failed\nFAIL\t.\t0.02s\n"
+
+	got := failureDetail(out, "./z_a_filetest.gno")
+	if got != "    -1000\n    +2000" {
+		t.Fatalf("detail %q", got)
+	}
+}
+
+func TestFirstReasonNeverIsABareRunLine(t *testing.T) {
+	t.Parallel()
+
+	got := firstReason("=== RUN   TestX\npanic: boom\n")
+	if got != "panic: boom" {
+		t.Fatalf("reason %q", got)
+	}
+}
+
+func TestOnlyGasDiffsNeedsEveryFailureToBeAGasDiffOfAFiletest(t *testing.T) {
+	t.Parallel()
+
+	gas := "--- FAIL: ./z_a_filetest.gno (elapsed: 0s)\nGas diff:\n-1\n+2\n"
+	both := "--- FAIL: ./z_b_filetest.gno (elapsed: 0s)\nGas diff:\n-1\n+2\n; Output diff:\n-a\n+b\n"
+	unit := "--- FAIL: TestX (0s)\n"
+
+	for out, want := range map[string]bool{
+		gas:        true,
+		gas + both: false,
+		gas + unit: false,
+		unit:       false,
+		both:       false,
+	} {
+		if got := onlyGasDiffs(out); got != want {
+			t.Errorf("onlyGasDiffs(%q) = %v, want %v", out, got, want)
+		}
+	}
+}
+
+func TestBlockArgsNameTheBlockOnlyWhenSet(t *testing.T) {
+	t.Parallel()
+
+	if got := (&Builder{}).blockArgs(); len(got) != 0 {
+		t.Fatalf("args %v for no block", got)
+	}
+
+	b := &Builder{BlockHeight: 9, BlockTime: time.Date(2026, time.May, 1, 2, 3, 4, 0, time.UTC)}
+	if got := strings.Join(b.blockArgs(), " "); got != "-height 9 -time 2026-05-01T02:03:04Z" {
+		t.Fatalf("args %q", got)
 	}
 }

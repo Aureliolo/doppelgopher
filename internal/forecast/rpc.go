@@ -112,6 +112,55 @@ func (c *Client) Query(ctx context.Context, path, data string) ([]byte, error) {
 	}
 }
 
+// statusAnswer is the part of the node's status that names its latest block.
+type statusAnswer struct {
+	Result statusResult `json:"result"`
+}
+
+//nolint:tagliatelle // the node's JSON
+type statusResult struct {
+	SyncInfo syncInfo `json:"sync_info"`
+}
+
+//nolint:tagliatelle // the node's JSON
+type syncInfo struct {
+	Height string    `json:"latest_block_height"`
+	Time   time.Time `json:"latest_block_time"`
+}
+
+// LatestBlock is the height and time of the node's latest block, which the realms are read at.
+func (c *Client) LatestBlock(ctx context.Context) (int64, time.Time, error) {
+	body := []byte(`{"jsonrpc":"2.0","id":1,"method":"status","params":{}}`)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(body))
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("make request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("read status: %w", err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	var ans statusAnswer
+
+	err = json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(&ans)
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("%w: status: %w", errAnswer, err)
+	}
+
+	height, err := strconv.ParseInt(ans.Result.SyncInfo.Height, 10, 64)
+	if err != nil || height < 1 || ans.Result.SyncInfo.Time.IsZero() {
+		return 0, time.Time{}, fmt.Errorf("%w: status has no latest block", errAnswer)
+	}
+
+	return height, ans.Result.SyncInfo.Time, nil
+}
+
 // Files lists the file names of a package.
 func (c *Client) Files(ctx context.Context, pkg string) ([]string, error) {
 	out, err := c.Query(ctx, "vm/qfile", pkg)
