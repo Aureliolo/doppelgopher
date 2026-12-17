@@ -49,7 +49,12 @@ type forecastFlags struct {
 func newForecastFlags(fs *flag.FlagSet) *forecastFlags {
 	var o forecastFlags
 
-	fs.StringVar(&o.rpc, "rpc", defaultRPC, "RPC address of the chain whose realms are read and checked (not the board, see -remote)")
+	fs.StringVar(
+		&o.rpc,
+		"rpc",
+		defaultRPC,
+		"RPC address of the chain whose realms are read and checked (not the board, see -remote)",
+	)
 	fs.StringVar(
 		&o.prefixes,
 		"prefix",
