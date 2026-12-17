@@ -29,7 +29,11 @@ The Markdown summary and the console give, per ref, "checked T, broken B, could 
 - B is the realms refused or failing a test.
 - E is the skipped realms plus the errors at that ref.
 
-A realm that cannot be fetched is skipped, with its reason. A realm whose check could not run is `error`, with its reason. Neither is dropped. Each realm that could not be checked is listed with its reason, then each break with its path, ref, kind and reason.
+Realms are deployed with the height and time of the node's latest block, so a realm that reads the clock in `init` sees the chain's time.
+
+A realm that cannot be fetched is skipped, with its reason. So is a realm that v1.8.1 refuses, since mainnet accepted it and the sandbox lacks some chain state. It is left out at every ref, with the v1.8.1 reason. A realm whose check could not run is `error`, with its reason. None is dropped. Each realm that could not be checked is listed with its reason, then each break with its path, ref, kind and reason.
+
+A filetest whose only difference is its Gas golden counts as a pass. The summary counts these and lists them. A failing test's reason is its first assertion, panic or diff line.
 
 When a test file needs a test-only import that is not on the chain, only that file is dropped. The other tests run, and the realm is marked "tests partly run". Realms are deployed as the creator their `gnomod.toml` names, or the address in their path.
 

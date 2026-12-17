@@ -94,22 +94,70 @@ func (c *Client) Query(ctx context.Context, path, data string) ([]byte, error) {
 		return nil, fmt.Errorf("encode query: %w", err)
 	}
 
-	wait := c.Wait
+	return retry(ctx, c.Wait, path, body, c.post)
+}
 
+func retry(
+	ctx context.Context,
+	wait time.Duration,
+	what string,
+	body []byte,
+	send func(context.Context, []byte) ([]byte, error),
+) ([]byte, error) {
 	for try := 1; ; try++ {
-		out, err := c.post(ctx, body)
+		out, err := send(ctx, body)
 		if err == nil || !errors.As(err, new(*transientError)) || try == attempts {
 			return out, err
 		}
 
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("query %s: %w", path, ctx.Err())
+			return nil, fmt.Errorf("query %s: %w", what, ctx.Err())
 		case <-time.After(wait):
 		}
 
 		wait *= 2
 	}
+}
+
+// statusAnswer is the part of the node's status that names its latest block.
+type statusAnswer struct {
+	Result statusResult `json:"result"`
+}
+
+//nolint:tagliatelle // the node's JSON
+type statusResult struct {
+	SyncInfo syncInfo `json:"sync_info"`
+}
+
+//nolint:tagliatelle // the node's JSON
+type syncInfo struct {
+	Height string    `json:"latest_block_height"`
+	Time   time.Time `json:"latest_block_time"`
+}
+
+// LatestBlock is the height and time of the node's latest block, which the realms are read at.
+func (c *Client) LatestBlock(ctx context.Context) (int64, time.Time, error) {
+	body := []byte(`{"jsonrpc":"2.0","id":1,"method":"status","params":{}}`)
+
+	raw, err := retry(ctx, c.Wait, "status", body, c.send)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+
+	var ans statusAnswer
+
+	err = json.Unmarshal(raw, &ans)
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("%w: status: %w", errAnswer, err)
+	}
+
+	height, err := strconv.ParseInt(ans.Result.SyncInfo.Height, 10, 64)
+	if err != nil || height < 1 || ans.Result.SyncInfo.Time.IsZero() {
+		return 0, time.Time{}, fmt.Errorf("%w: status has no latest block", errAnswer)
+	}
+
+	return height, ans.Result.SyncInfo.Time, nil
 }
 
 // Files lists the file names of a package.
@@ -169,6 +217,33 @@ func (c *Client) expand(ctx context.Context, prefix string, depth int) ([]string
 
 // post sends one request. A failure that may pass on a repeat is a *transientError.
 func (c *Client) post(ctx context.Context, body []byte) ([]byte, error) {
+	raw, err := c.send(ctx, body)
+	if err != nil {
+		return nil, err
+	}
+
+	var ans abciAnswer
+
+	err = json.Unmarshal(raw, &ans)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errAnswer, err)
+	}
+
+	if ans.Error != nil {
+		return nil, &transientError{
+			fmt.Errorf("%w: %s %s", errAnswer, ans.Error.Message, ans.Error.Data),
+		}
+	}
+
+	base := ans.Result.Response.ResponseBase
+	if len(base.Error) > 0 && string(base.Error) != "null" {
+		return nil, queryError(base.Log)
+	}
+
+	return base.Data, nil
+}
+
+func (c *Client) send(ctx context.Context, body []byte) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("make request: %w", err)
@@ -197,25 +272,7 @@ func (c *Client) post(ctx context.Context, body []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	var ans abciAnswer
-
-	err = json.Unmarshal(raw, &ans)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errAnswer, err)
-	}
-
-	if ans.Error != nil {
-		return nil, &transientError{
-			fmt.Errorf("%w: %s %s", errAnswer, ans.Error.Message, ans.Error.Data),
-		}
-	}
-
-	base := ans.Result.Response.ResponseBase
-	if len(base.Error) > 0 && string(base.Error) != "null" {
-		return nil, queryError(base.Log)
-	}
-
-	return base.Data, nil
+	return raw, nil
 }
 
 // queryError is the error for a failed query, from the first useful line of the node's log.

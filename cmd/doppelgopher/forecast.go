@@ -313,28 +313,57 @@ func runForecast(
 	defer func() { _ = os.RemoveAll(work) }()
 
 	fetcher := forecast.NewFetcher(client, filepath.Join(s.out, "src"), s.fetchWorkers)
-	builder := &releases.Builder{
-		Src:      src,
-		Work:     work,
-		CacheDir: cache,
-		Resolve: func(pkg, examples string) (releases.Deps, error) {
-			return fetcher.Resolve(ctx, pkg, examples)
-		},
-	}
 
-	for _, ref := range refs {
-		_, err = builder.Cached(ref)
-		if err != nil {
-			return nil, err //nolint:wrapcheck // names the ref
-		}
+	base := &releases.Builder{Src: src, Work: work, CacheDir: cache}
+
+	builder, err := newBuilder(ctx, client, fetcher, base, refs)
+	if err != nil {
+		return nil, err
 	}
 
 	say(progress, fmt.Sprintf("%d realms, refs %s", len(paths), s.refs))
 
 	return forecast.Run(ctx, &forecast.Config{ //nolint:wrapcheck // Run names its own failures
-		RPC: s.rpc, Paths: paths, Refs: refs, Checker: builder, Source: fetcher,
-		Workers: s.workers, FetchWorkers: s.fetchWorkers, Log: progress,
+		RPC:          s.rpc,
+		Paths:        paths,
+		Refs:         refs,
+		Checker:      builder,
+		Source:       fetcher,
+		Baseline:     mainnetRef,
+		Workers:      s.workers,
+		FetchWorkers: s.fetchWorkers,
+		Log:          progress,
 	})
+}
+
+// newBuilder sets what a forecast needs on b: the fetcher for its deps and the chain's latest block, which the
+// realms are deployed at. It builds every ref, so a missing one fails before any realm is checked.
+func newBuilder(
+	ctx context.Context,
+	client *forecast.Client,
+	fetcher *forecast.Fetcher,
+	b *releases.Builder,
+	refs []releases.Ref,
+) (*releases.Builder, error) {
+	var err error
+
+	b.BlockHeight, b.BlockTime, err = client.LatestBlock(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errForecastInput, err)
+	}
+
+	b.Resolve = func(pkg, examples string) (releases.Deps, error) {
+		return fetcher.Resolve(ctx, pkg, examples)
+	}
+
+	for _, ref := range refs {
+		_, err = b.Cached(ref)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // names the ref
+		}
+	}
+
+	return b, nil
 }
 
 // realmPaths are the packages to check: the lines of -paths, else the chain's listing of each prefix.

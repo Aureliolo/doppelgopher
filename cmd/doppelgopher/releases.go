@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Aureliolo/doppelgopher/internal/persist"
 	"github.com/Aureliolo/doppelgopher/internal/releases"
@@ -51,6 +52,12 @@ func deployCmd(args []string, stdout, stderr io.Writer) int {
 
 	pkg := fs.String("pkg", "", "package directory (required)")
 
+	height := fs.Int64("height", 0, "block height of the keeper's context, default a fixed one")
+	blockTime := fs.String(
+		"time",
+		"",
+		"block time of the keeper's context, RFC 3339, default a fixed one",
+	)
 	deps := depFlag(fs)
 
 	if code, done := parseFlags(fs, args); done {
@@ -61,7 +68,20 @@ func deployCmd(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	err := persist.Deploy(*pkg, *deps...)
+	block := persist.Block{Height: *height}
+
+	if *blockTime != "" {
+		var err error
+
+		block.Time, err = time.Parse(time.RFC3339, *blockTime)
+		if err != nil {
+			say(stderr, "deploy -time: "+err.Error())
+
+			return exitUsage
+		}
+	}
+
+	err := persist.DeployAt(block, *pkg, *deps...)
 
 	switch {
 	case err == nil:
