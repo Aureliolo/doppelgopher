@@ -2,6 +2,10 @@
 *.test
 *.out
 /doppelgopher
+/forecast-out/
+/lang.json
+/persist.json
+/report.json
 /bin/
 /.cache/
 .env

@@ -49,7 +49,12 @@ type forecastFlags struct {
 func newForecastFlags(fs *flag.FlagSet) *forecastFlags {
 	var o forecastFlags
 
-	fs.StringVar(&o.rpc, "rpc", defaultRPC, "RPC address of the chain whose realms are checked")
+	fs.StringVar(
+		&o.rpc,
+		"rpc",
+		defaultRPC,
+		"RPC address of the chain whose realms are read and checked (not the board, see -remote)",
+	)
 	fs.StringVar(
 		&o.prefixes,
 		"prefix",
@@ -93,6 +98,16 @@ func newForecastFlags(fs *flag.FlagSet) *forecastFlags {
 // forecastChainFlags are the chain flags with the gas limit a forecast submit needs, which -gas-wanted still sets.
 func forecastChainFlags(stderr io.Writer) (*flag.FlagSet, *chainFlags) {
 	fs, c := newChainFlagsWithGas("forecast", stderr, forecastGas)
+
+	// The shared usage says "(required)", which only holds for submit and catalogue.
+	for name, usage := range map[string]string{
+		"realm":   "package path of the scoreboard realm (needed with -submit)",
+		"remote":  "RPC address of the chain the scoreboard realm is on (needed with -submit)",
+		"chainid": "chain id of the scoreboard chain (needed with -submit)",
+		"key":     "name of the key in the gnokey keybase (needed with -submit)",
+	} {
+		fs.Lookup(name).Usage = usage
+	}
 
 	return fs, c
 }

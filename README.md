@@ -7,7 +7,7 @@
 
 # Doppelgopher
 
-Doppelgopher checks your Gno realm against every Gno release, and checks every Gno release against Go. It names the first release where your realm stops deploying or its tests fail. It also finds bugs in Gno itself.
+Doppelgopher checks your Gno realm against each Gno release you name, from v1.7.0 by default, and checks every Gno release against Go. It names the first release where your realm stops deploying or its tests fail. It also finds bugs in Gno itself.
 
 Gno v1.9.0 breaks real code. It refuses four of the 15 public realm repositories we tried, which all deploy on v1.8.1. Each uses a local variable named `cur`. See [the 15 realms](docs/realm-authors.md#running-it-on-15-realms).
 
@@ -16,7 +16,7 @@ Gno v1.9.0 breaks real code. It refuses four of the 15 public realm repositories
 The scoreboard realm runs on Gno mainnet. It shows each Gno release, each difference found and the forecast for mainnet realms.
 
 - [Doppelgopher on gno.land](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/doppelgopher)
-- To see the tool run without installing it, open [this GitHub Actions run](https://github.com/Aureliolo/doppelgopher/actions/runs/49794900722) on the two example realms.
+- To see the tool run without installing it, open [this GitHub Actions run](https://github.com/Aureliolo/doppelgopher/actions/runs/49794900722) on the two example realms, `examples/cur` and `examples/shadow`.
 
 ![The scoreboard home page: what Doppelgopher is, the forecast headline and the Gno bugs found](docs/assets/readme-home.png)
 
@@ -24,7 +24,7 @@ The scoreboard realm runs on Gno mainnet. It shows each Gno release, each differ
 
 ## What it found
 
-Three issues filed on gnolang/gno and one new trigger for an open issue. Each names the check that found it.
+Three new issues filed on gnolang/gno and one new trigger for an open issue, four Gno bugs in all. Each names the check that found it.
 
 - [gnolang/gno#6612](https://github.com/gnolang/gno/issues/6612): Gno cannot recover a nil pointer dereference through a pointer to an unnamed struct. Found by `lang`.
 - [gnolang/gno#6613](https://github.com/gnolang/gno/issues/6613): `append` grows capacity only to the new length, so `append` loops cost quadratic gas and `io.ReadAll` calls `Read` once per byte. Found by `lang`.
@@ -45,6 +45,8 @@ go build -o doppelgopher ./cmd/doppelgopher
 ```
 
 `examples/cur` is a small realm with a local variable named `cur`. From v1.9.0, `cur` is a contextual keyword, so the deploy is refused and the tests are not run. The command exits with code 1 and prints this table. Progress lines go to stderr.
+
+`examples/shadow` is a second example. A `switch` case shadows a variable and then falls through. v1.8.1 uses the shadowing value, so its test fails. v1.9.0 and `master` pass. The first break is v1.8.1, and the realm is fine from v1.9.0. Run it the same way: `./doppelgopher releases -pkg examples/shadow -refs v1.8.1,v1.9.0,master`.
 
 ```
 gnomod.toml gno: 0.9
@@ -78,7 +80,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: Aureliolo/doppelgopher@v1
         with:
-          refs: v1.8.1,v1.9.0,master
+          pkg: my-realm
 ```
 
 The inputs are `pkg` (the realm's directory, the workspace by default), `refs` (`v1.8.1,v1.9.0,master` by default) and `deps` (an optional comma list of directories of packages the realm imports). The action caches each Gno build by the ref's commit.
@@ -87,21 +89,13 @@ The step fails when a ref breaks the realm. The table appears in the job summary
 
 ## Forecast for mainnet realms
 
-`forecast` checks every realm deployed on Gno mainnet against the next releases. It reads the realms from the chain with `vm/qfile`, fetches their imports in dependency order and runs each realm through the same deploy and test pass as `releases`. Nothing is sent to the chain.
+`forecast` answers one question: which realms on Gno mainnet break on the next Gno releases. It reads each realm from the chain and runs it through the same deploy and test pass as `releases`. Nothing is sent to the chain.
 
 ```
-doppelgopher forecast -out forecast-out -summary forecast.md
-doppelgopher forecast -prefix gno.land/r/demo/ -refs v1.8.1,master
-doppelgopher forecast -paths realms.txt -j 4 -fetch-j 6
+./doppelgopher forecast -out forecast-out -summary forecast.md
 ```
 
-The default refs are v1.8.1, v1.9.0 and `master`. The default prefix is every `gno.land/r/` path. `-rpc` names the node. `-paths FILE` lists realm paths, one per line, instead of a prefix.
-
-`forecast.json` holds every realm and its result per ref: `ok`, `refused`, `fail` or `error`, with the first line of the reason. A realm that cannot be fetched is skipped, with its reason. A realm whose check could not run is `error`, with its reason. Neither is dropped. The Markdown summary and the console give, per ref, "checked T, broken B, could not check E". T is the realms whose check ran, ok or broken. B is the realms refused or failing a test. E is the skipped realms plus the errors at that ref. Each realm that could not be checked is listed with its reason. A realm whose tests could not run, for example because a test-only import is not on the chain, counts as checked and ok, and its reason says the tests were not run. Realms are deployed as the creator their gnomod.toml names, or the address in their path. Then comes each break with its path, ref, kind and reason. The exit code is 0 whatever the result. Fetched sources are kept in `-out/src`, so a second run fetches nothing again.
-
-`-submit` sends the counts (the total is T, the realms checked at that ref, never the ones that could not be checked), the full number of breaking realms and the first 300 breaks to the nightly board with the same signing as `submit`. It always includes v1.8.1 as the baseline.
-
-The headline counts for each ref are on the [board](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/doppelgopher).
+The [forecast reference](docs/forecast.md) has the flags, the counts and how to send the result to the board. The headline counts for each ref are on the [board](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/doppelgopher).
 
 ## How it works
 
@@ -111,6 +105,8 @@ flowchart LR
   B --> C[Deploy and test on a local in-process chain]
   B --> D[Run random programs under Go and under Gno]
   C --> E[Table of first break per realm]
+  C --> H[Forecast of mainnet realms]
+  H --> G
   D --> F[Report: buckets of differences]
   F --> G[Board realm on gno.land]
 ```
@@ -120,6 +116,10 @@ flowchart LR
 - `persist` runs random realms with tangled state as one transaction, as one transaction per operation and as one crossing call, and compares the final state.
 - Each difference goes into a bucket named for its cause, with a verdict of `new`, `known` or `intended`. The [report format](docs/report-format.md) is documented.
 - A nightly job sends the reports to the [scoreboard realm](docs/scoreboard.md). Anyone can submit a run, and runs cannot be edited or deleted.
+
+## Related work
+
+The tools below are close to parts of Doppelgopher.
 
 | Project | What it does | How Doppelgopher differs |
 |---|---|---|
@@ -132,6 +132,7 @@ flowchart LR
 - [docs/realm-authors.md](docs/realm-authors.md): `releases`, `deploy` and `shapes` in full
 - [docs/maintainers.md](docs/maintainers.md): running `lang` and `persist`, reading buckets, cataloguing a difference, the gate
 - [docs/scoreboard.md](docs/scoreboard.md): the board realm and its rules
+- [docs/forecast.md](docs/forecast.md): `forecast` in full
 - [docs/nightly.md](docs/nightly.md): the nightly job and mainnet runs
 - [docs/deploy-realm.md](docs/deploy-realm.md): deploying your own copy of the board
 - [docs/report-format.md](docs/report-format.md): the run report
