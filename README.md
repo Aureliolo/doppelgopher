@@ -98,7 +98,7 @@ jobs:
 
 Both steps are pinned to a commit, so a moved tag can never change what runs. Renovate and Dependabot keep such pins up to date.
 
-The inputs are `pkg` (the realm's directory, the workspace by default), `refs` (`v1.8.1,v1.9.0,master` by default) and `deps` (an optional comma list of directories of packages the realm imports). The action caches each Gno build by the ref's commit.
+The inputs are `pkg` (the realm's directory, the workspace by default), `refs` (`v1.9.0,master` by default) and `deps` (an optional comma list of directories of packages the realm imports). The action caches each Gno build by the ref's commit.
 
 The step fails when a ref breaks the realm. The table appears in the job summary. The outputs `exit-code` (0 works, 1 a ref breaks the realm, 2 a tool error) and `summary` (the table file) let a later step tell them apart.
 
