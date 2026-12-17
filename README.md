@@ -20,7 +20,7 @@ Doppelgopher checks your Gno realm against each Gno release you name, from v1.7.
 
 Gno v1.9.0 is the release mainnet has run since 15 December. We checked every realm on mainnet, 1111 in all. On master, the next release, 30 of the 1108 we could check break: 22 refuse to deploy and 8 fail a test. None of the 30 is new: each fails on v1.9.0 too. A package that is already on the chain is not checked again when another realm imports it, so the forecast loads each dependency the way the chain holds it. A realm that v1.9.0 refuses because of a language rule counts as a break, with the rule as the reason. A realm our sandbox cannot start counts as could not check, with why. 3 realms could not be checked. See [the forecast](docs/forecast.md).
 
-The 22 refusals come from two language rules of v1.9.0. 13 realms use `cur` as a name, which v1.9.0 made a contextual keyword. 9 shadow the builtin `address`. All 22 were deployed before the upgrade. The chain keeps running them, but it would refuse the same code if it were deployed again.
+The 22 refusals come from two language rules of v1.9.0. 13 realms use `cur` as a name, which v1.9.0 made a contextual keyword. 9 shadow a builtin: 8 shadow `address` and 1 shadows `cap`. All 22 were deployed before the upgrade. The chain keeps running them, but it would refuse the same code if it were deployed again.
 
 ## See it live
 
