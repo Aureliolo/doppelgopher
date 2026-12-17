@@ -1,6 +1,6 @@
 # Notes for Gno maintainers
 
-Read this to run `lang` and `persist`, to read their buckets, to catalogue a difference, or to run `gate.sh` before a change. The realm-author commands are in the [README](../README.md).
+Read this to run `lang` and `persist`, to read their buckets, to catalogue a difference, or to run `gate.sh` before a change. The realm-author commands are in [realm-authors.md](realm-authors.md).
 
 ## lang and persist
 
@@ -16,7 +16,7 @@ Each bucket gets one verdict:
 
 The scoreboard shows the same three verdicts, plus `uncatalogued` for a bucket with no catalogue entry yet.
 
-To run them, build the `doppelgopher` binary as in the README's [Quick start](../README.md#quick-start), then:
+To run them, build the `doppelgopher` binary as in the README's [Use it on your realm](../README.md#use-it-on-your-realm), then:
 
 ```
 eval "$(bash scripts/gno.sh)"
@@ -62,9 +62,9 @@ The verdict is `intended`, because Gno forbids a realm to write directly into an
 
 Both take `-cases`, `-seed`, `-workers` (default 4) and `-out`. Without `-out`, `lang` writes `report.json` and `persist` writes to stdout. `lang` also takes `-timeout` for each build or run (default 30s). `lang` can test any Gno binary that you give it with `-gno`, and `-gno-commit` names its commit if the binary cannot say. The same seed, case count, Gno commit and Go release give the same buckets and counts. A case that times out goes into its own bucket, `timeout`.
 
-## Adding a known or intended difference
+## Adding a catalogue entry
 
-Edit one of two files and add one entry with the bucket id and a title.
+Edit one of three files and add one entry with the bucket id and a title.
 
 - `internal/lang/data/intended.json`: `{"id": "...", "title": "...", "link": "..."}`, with a link to Gno's compatibility documentation.
 - `internal/lang/data/new.json`: `{"id": "...", "title": "..."}`, an optional title for a bucket that is still `new`. It is empty now.
