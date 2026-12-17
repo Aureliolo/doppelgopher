@@ -1,20 +1,26 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Upgrades land once a week in one pull request on Monday morning.",
   "extends": [
     "config:best-practices",
     ":semanticCommitsDisabled"
   ],
+  "timezone": "Europe/Zurich",
   "schedule": [
     "before 6am on monday"
   ],
-  "separateMajorMinor": false,
-  "separateMultipleMajor": false,
-  "rangeStrategy": "pin",
-  "vulnerabilityAlerts": {
-    "enabled": true
+  "dependencyDashboard": {
+    "enabled": true,
+    "labels": [
+      "renovate"
+    ]
   },
-  "osvVulnerabilityAlerts": true,
+  "separateMajorMinor": false,
+  "commitMessageAction": "Raise",
+  "commitMessageTopic": "{{depName}}",
+  "commitMessageExtra": "to {{newVersion}}",
+  "vulnerabilityAlerts": {
+    "enabled": false
+  },
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [
@@ -23,12 +29,11 @@
   },
   "packageRules": [
     {
-      "description": "One pull request for the week's updates, majors included",
       "matchPackageNames": [
         "*"
       ],
-      "groupName": "weekly updates",
-      "groupSlug": "weekly"
+      "groupName": "all dependencies",
+      "groupSlug": "all"
     }
   ]
 }

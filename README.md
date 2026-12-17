@@ -7,6 +7,15 @@
 
 # Doppelgopher
 
+[![gate](https://github.com/Aureliolo/doppelgopher/actions/workflows/gate.yml/badge.svg)](https://github.com/Aureliolo/doppelgopher/actions/workflows/gate.yml)
+[![action-test](https://github.com/Aureliolo/doppelgopher/actions/workflows/action-test.yml/badge.svg)](https://github.com/Aureliolo/doppelgopher/actions/workflows/action-test.yml)
+[![workflows](https://github.com/Aureliolo/doppelgopher/actions/workflows/workflows.yml/badge.svg)](https://github.com/Aureliolo/doppelgopher/actions/workflows/workflows.yml)
+[![Release](https://img.shields.io/github/v/release/Aureliolo/doppelgopher)](https://github.com/Aureliolo/doppelgopher/releases/latest)
+[![GitHub Marketplace](https://img.shields.io/badge/marketplace-doppelgopher-blue?logo=github)](https://github.com/marketplace/actions/doppelgopher)
+[![Live on Gno mainnet](https://img.shields.io/badge/Gno-live%20on%20mainnet-green)](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/v4/doppelgopher)
+[![Go version](https://img.shields.io/github/go-mod/go-version/Aureliolo/doppelgopher)](go.mod)
+[![Licence: MIT](https://img.shields.io/github/license/Aureliolo/doppelgopher)](LICENSE)
+
 Doppelgopher checks your Gno realm against each Gno release you name, from v1.7.0 by default, and checks every Gno release against Go. It names the first release where your realm stops deploying or its tests fail. It also finds bugs in Gno itself.
 
 Gno v1.9.0 breaks 177 of the 1108 mainnet realms we checked. 170 refuse to deploy and 7 fail a test. 172 of the 177 are new since v1.8.1, which mainnet runs. On v1.8.1, 5 realms fail our sandbox check. 3 realms could not be checked, because v1.8.1 itself refuses them in our sandbox. The new breaks have three main causes: `cur` declared outside the first parameter of a crossing function, now a contextual keyword (102), a shadowed builtin `address` (37) and a shadowed builtin `cap` (31). See [the forecast](docs/forecast.md).
@@ -82,7 +91,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: Aureliolo/doppelgopher@v1
+      - uses: Aureliolo/doppelgopher@v1.0.0
         with:
           pkg: my-realm
 ```

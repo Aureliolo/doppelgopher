@@ -15,20 +15,27 @@ on:
         default: ""
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 env:
   LANG_CASES: 200
   PERSIST_CASES: 100
 jobs:
   refs:
+    name: refs
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.refs.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: refs
         run: echo "matrix=$(bash scripts/gno-refs.sh)" >> "$GITHUB_OUTPUT"
   check:
+    name: check
     needs: refs
     runs-on: ubuntu-latest
     # The step limits below fit inside the job limit, so a late step cannot cancel the job and lose a finished report.
@@ -43,6 +50,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 2
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         timeout-minutes: 2
         with:
@@ -84,6 +93,7 @@ jobs:
           path: reports/persist-*.json
           if-no-files-found: ignore
   submit:
+    name: submit
     needs: check
     if: ${{ !cancelled() }}
     # Two manual mainnet runs must not overlap. Every other run gets a group of its own.
@@ -100,6 +110,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
         with:
