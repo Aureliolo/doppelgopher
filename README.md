@@ -90,13 +90,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
-      - uses: Aureliolo/doppelgopher@v1.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Aureliolo/doppelgopher@871006ec291add401fe7bc42c8b4a490d5db09c6 # v1.0.0
         with:
           pkg: my-realm
 ```
 
-To pin the checkout step to a commit instead of a tag, use `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`.
+Both steps are pinned to a commit, so a moved tag can never change what runs. Renovate and Dependabot keep such pins up to date.
 
 The inputs are `pkg` (the realm's directory, the workspace by default), `refs` (`v1.8.1,v1.9.0,master` by default) and `deps` (an optional comma list of directories of packages the realm imports). The action caches each Gno build by the ref's commit.
 
