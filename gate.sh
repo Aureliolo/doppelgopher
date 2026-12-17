@@ -19,6 +19,16 @@ echo "== golangci-lint"
 go tool golangci-lint run ./...
 go tool golangci-lint run --build-tags gno_replay ./...
 
+echo "== actionlint"
+go tool actionlint
+
+echo "== zizmor"
+if command -v uvx >/dev/null 2>&1; then
+	uvx zizmor@1.33.1 --persona pedantic --no-progress .github action.yml
+else
+	pipx run zizmor==1.33.1 --persona pedantic --no-progress .github action.yml
+fi
+
 echo "== gno cli"
 gno_env="$(bash scripts/gno.sh)"
 eval "$gno_env"

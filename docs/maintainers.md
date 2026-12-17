@@ -74,4 +74,4 @@ The lists are embedded in the binary, so rebuild after a change. Both `lang` and
 
 ## Checks before a change
 
-`bash gate.sh` is the one check before a change. It runs gofmt, `go vet`, golangci-lint, the Go tests, a copy check and the realm tests. The copy check is jscpd through `npx`, so it needs Node. Last, it starts a throwaway local `gnoland` node, deploys the realm there and submits a report. It builds Gno v1.9.0 on the first run. Nothing is sent to a public chain.
+`bash gate.sh` is the one check before a change. It runs gofmt, `go vet`, golangci-lint, the Go tests, a copy check and the realm tests. `gate.sh` also runs actionlint and zizmor, and zizmor needs uv or pipx. The copy check is jscpd through `npx`, so it needs Node. Last, it starts a throwaway local `gnoland` node, deploys the realm there and submits a report. It builds Gno v1.9.0 on the first run. Nothing is sent to a public chain.

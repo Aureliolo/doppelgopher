@@ -7,6 +7,15 @@
 
 # Doppelgopher
 
+[![gate](https://github.com/Aureliolo/doppelgopher/actions/workflows/gate.yml/badge.svg)](https://github.com/Aureliolo/doppelgopher/actions/workflows/gate.yml)
+[![action-test](https://github.com/Aureliolo/doppelgopher/actions/workflows/action-test.yml/badge.svg)](https://github.com/Aureliolo/doppelgopher/actions/workflows/action-test.yml)
+[![workflows](https://github.com/Aureliolo/doppelgopher/actions/workflows/workflows.yml/badge.svg)](https://github.com/Aureliolo/doppelgopher/actions/workflows/workflows.yml)
+[![Release](https://img.shields.io/github/v/release/Aureliolo/doppelgopher)](https://github.com/Aureliolo/doppelgopher/releases/latest)
+[![GitHub Marketplace](https://img.shields.io/badge/marketplace-doppelgopher-blue?logo=github)](https://github.com/marketplace/actions/doppelgopher)
+[![Live on Gno mainnet](https://img.shields.io/badge/Gno-live%20on%20mainnet-green)](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/v4/doppelgopher)
+[![Go version](https://img.shields.io/github/go-mod/go-version/Aureliolo/doppelgopher)](go.mod)
+[![Licence: MIT](https://img.shields.io/github/license/Aureliolo/doppelgopher)](LICENSE)
+
 Doppelgopher checks your Gno realm against each Gno release you name, from v1.7.0 by default, and checks every Gno release against Go. It names the first release where your realm stops deploying or its tests fail. It also finds bugs in Gno itself.
 
 Gno v1.9.0 is the release mainnet runs. On it, TBD of the TBD mainnet realms we checked break: TBD refuse to deploy and TBD fail a test. On master, the next release, TBD realms break, TBD of them new since v1.9.0. A package that is already on the chain is not checked again when another realm imports it, so the forecast loads each dependency the way the chain holds it. A realm is refused only for its own source, or for a dependency the chain does not have. A realm that v1.9.0 refuses because of a language rule counts as a break, with the rule as the reason. A realm our sandbox cannot start counts as could not check, with why. TBD realms could not be checked. See [the forecast](docs/forecast.md).
@@ -82,7 +91,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: Aureliolo/doppelgopher@v1
+      - uses: Aureliolo/doppelgopher@v1.0.0
         with:
           pkg: my-realm
 ```
