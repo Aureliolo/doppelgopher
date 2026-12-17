@@ -860,13 +860,13 @@ func TestABaselineRefusalNamesALaterBreakForAnotherReason(t *testing.T) {
 			Refused: "VM panic: implementation is not initialized", Tests: releases.TestsNotRun,
 		},
 		refMaster: {
-			Refused: "builtin identifiers cannot be shadowed: address", Tests: releases.TestsNotRun,
+			Refused: shadowReason, Tests: releases.TestsNotRun,
 		},
 	})
 
 	unchecked := got.Unchecked()
 	if len(got.Breaks("")) != 0 || len(unchecked) != 1 ||
-		!strings.Contains(unchecked[0].Reason, "builtin identifiers cannot be shadowed: address") ||
+		!strings.Contains(unchecked[0].Reason, shadowReason) ||
 		!strings.Contains(unchecked[0].Reason, refMaster) {
 		t.Fatalf("breaks %v, unchecked %+v", got.Breaks(""), unchecked)
 	}
@@ -910,6 +910,37 @@ func TestARefusalOnlyAfterTheBaselineStillCountsAsABreak(t *testing.T) {
 
 	if got.Skipped() != 0 || len(got.Breaks(refMaster)) != 1 || got.Checked(refMaster) != 1 {
 		t.Fatalf("skipped %d, breaks %v", got.Skipped(), got.Breaks(refMaster))
+	}
+}
+
+const shadowReason = "builtin identifiers cannot be shadowed: address"
+
+func TestARuleRefusalAtTheBaselineIsABreakAtEveryRefItFails(t *testing.T) {
+	t.Parallel()
+
+	rule := releases.Result{
+		Refused: shadowReason, Tests: releases.TestsNotRun,
+	}
+	got := runTwoRefs(t, byRef{refMain: rule, refMaster: rule})
+
+	if got.Skipped() != 0 || got.Checked(refMain) != 1 || got.Checked(refMaster) != 1 ||
+		len(got.Breaks(refMain)) != 1 || len(got.Breaks(refMaster)) != 1 ||
+		got.Breaks(refMain)[0].Kind != forecast.StatusRefused ||
+		got.Breaks(refMain)[0].Reason != shadowReason {
+		t.Fatalf("skipped %d, breaks %v", got.Skipped(), got.Breaks(""))
+	}
+}
+
+func TestADepRefusalAtTheBaselineStaysCouldNotCheck(t *testing.T) {
+	t.Parallel()
+
+	dep := releases.Result{
+		Refused: "dep gno.land/r/x/lib: VM panic: implementation is not initialized",
+	}
+	got := runTwoRefs(t, byRef{refMain: dep, refMaster: dep})
+
+	if got.Skipped() != 1 || len(got.Breaks("")) != 0 {
+		t.Fatalf("skipped %d, breaks %v", got.Skipped(), got.Breaks(""))
 	}
 }
 

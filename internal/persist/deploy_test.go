@@ -170,7 +170,7 @@ func TestDeployAtGivesTheRealmTheBlockTime(t *testing.T) {
 
 	block := persist.Block{Height: 123, Time: time.Date(2026, time.March, 5, 10, 0, 0, 0, time.UTC)}
 
-	err := persist.DeployAt(block, realm(t, oldClockRealm))
+	err := persist.DeployAt(block, realm(t, oldClockRealm), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

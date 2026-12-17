@@ -12,7 +12,7 @@ import (
 
 const (
 	// mainnetRef is the release mainnet runs, so forecasts mark the breaks that also fail there.
-	mainnetRef = "v1.8.1"
+	mainnetRef = "v1.9.0"
 
 	KindRefused = "refused"
 	KindFail    = "fail"
@@ -179,12 +179,12 @@ func forecastRefs() []string {
 	return out
 }
 
-// headlineForecast is the forecast the home page leads with: the newest tagged release above mainnet's,
-// else mainnet's own, else nil.
+// headlineForecast is the forecast the home page leads with: the newest stored ref after mainnet's, where master
+// counts as after every tag, else mainnet's own, else nil.
 func headlineForecast() *Forecast {
 	refs := forecastRefs()
 	for i := len(refs) - 1; i >= 0; i-- {
-		if _, tagged := refRank(refs[i]); tagged && refs[i] != mainnetRef && refBefore(mainnetRef, refs[i]) {
+		if refs[i] != mainnetRef && refBefore(mainnetRef, refs[i]) {
 			return forecastOf(refs[i])
 		}
 	}

@@ -507,3 +507,82 @@ func TestEachRefIsProbedOnceAndTheProbesOverlap(t *testing.T) {
 		t.Errorf("at most %d probes at once, want them to overlap", peak)
 	}
 }
+
+const (
+	badDep     = "package depp\n\nfunc One() int {\n\tcur := 0\n\tcur++\n\n\treturn cur\n}\n"
+	depImport  = "package probe\n\nimport \"gno.land/p/demo/depp\"\n\nfunc Total() int { return depp.One() }\n"
+	depModBody = "module = \"gno.land/p/demo/depp\"\ngno = \"0.9\"\n"
+)
+
+func writeBadDep(t *testing.T) string {
+	t.Helper()
+
+	dep := testrealm.Write(t, map[string]string{"depp.gno": badDep})
+
+	err := os.WriteFile(filepath.Join(dep, "gnomod.toml"), []byte(depModBody), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return dep
+}
+
+func checkAtMaster(t *testing.T, b *releases.Builder, files map[string]string) releases.Result {
+	t.Helper()
+
+	b.Src, b.Work, b.CacheDir = realSrc(t), t.TempDir(), t.TempDir()
+
+	master := []releases.Ref{{Name: refMaster, Version: refMaster}}
+
+	got, err := releases.CheckAll(b, testrealm.Write(t, files), master)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return got[0]
+}
+
+func realSrc(t *testing.T) string {
+	t.Helper()
+
+	if os.Getenv("DOPPELGOPHER_GNO") == "" {
+		t.Skip("DOPPELGOPHER_GNO is not set, run: eval \"$(bash scripts/gno.sh)\"")
+	}
+
+	src, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return src
+}
+
+func TestChainDepBreakingANewDeployRuleIsAcceptedButTheRealmIsRefused(t *testing.T) {
+	t.Parallel()
+
+	dep := writeBadDep(t)
+	b := &releases.Builder{Resolve: func(string, string) (releases.Deps, error) {
+		return releases.Deps{Deploy: []string{dep}}, nil
+	}}
+
+	if got := checkAtMaster(t, b, map[string]string{fileProbe: depImport}); got.Refused != "" {
+		t.Errorf("a dep the chain holds was refused: %s", got.Refused)
+	}
+
+	asRealm := strings.Replace(badDep, "package depp", "package probe", 1)
+
+	realm := map[string]string{fileProbe: asRealm}
+	if got := checkAtMaster(t, &releases.Builder{}, realm); got.Refused == "" {
+		t.Error("the same code as the realm was accepted")
+	}
+}
+
+func TestUserDepBreakingANewDeployRuleIsRefused(t *testing.T) {
+	t.Parallel()
+
+	b := &releases.Builder{Deps: []string{writeBadDep(t)}}
+
+	if got := checkAtMaster(t, b, map[string]string{fileProbe: depImport}); got.Refused == "" {
+		t.Error("a user dep that breaks a deploy rule was accepted")
+	}
+}

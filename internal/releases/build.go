@@ -107,7 +107,12 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 
 	res := Result{Ref: ref.Name}
 
-	res.Refused, err = deploy(t, pkg, deps.Deploy, b.blockArgs())
+	depFlag := "-dep"
+	if b.Resolve != nil {
+		depFlag = "-chain-dep"
+	}
+
+	res.Refused, err = deploy(t, pkg, deps.Deploy, depFlag, b.blockArgs())
 	if err != nil {
 		return Result{}, err
 	}
@@ -273,31 +278,50 @@ func (b *Builder) cachedBuild(ref Ref, modfile string) (tools, error) {
 	return publish(b.CacheDir, key, tmp, t.gnoRoot)
 }
 
+// replayTag selects the deploy that waives admission-only rules for packages the chain already holds. Only a Gno
+// that has the genesis replay marker can build it.
+const replayTag = "gno_replay"
+
+// buildTags puts -tags replayTag in front of args when the Gno source at root has the genesis replay marker.
+func buildTags(root string, args ...string) []string {
+	//nolint:gosec // a path inside the module cache
+	src, err := os.ReadFile(filepath.Join(root, "tm2", "pkg", "sdk", "auth", "ante.go"))
+	if err != nil || !bytes.Contains(src, []byte("GenesisReplayKey")) {
+		return args
+	}
+
+	return append([]string{"-tags", replayTag}, args...)
+}
+
 // compile builds the two binaries at version into out. A cached build passes the commit it keyed on, so a moving
 // ref cannot be stored under another commit's key.
 func (b *Builder) compile(version, modfile, out string) (tools, error) {
 	t := entryTools(out)
 
-	steps := [][]string{
-		{
-			"get",
-			modfile,
-			gnoModule + "@" + version,
-			gnoModule + "/gnovm/cmd/gno@" + version,
-		},
-		{"build", modfile, "-o", t.doppelgopher, "./cmd/doppelgopher"},
-		{"build", modfile, "-o", t.gno, gnoModule + "/gnovm/cmd/gno"},
+	_, err := b.goCmd(
+		"get",
+		modfile,
+		gnoModule+"@"+version,
+		gnoModule+"/gnovm/cmd/gno@"+version,
+	)
+	if err != nil {
+		return tools{}, err
 	}
-	for _, args := range steps {
-		_, err := b.goCmd(args...)
-		if err != nil {
-			return tools{}, err
-		}
-	}
-
-	var err error
 
 	t.gnoRoot, err = b.goCmd("list", modfile, "-m", "-f", "{{.Dir}}", gnoModule)
+	if err != nil {
+		return tools{}, err
+	}
+
+	_, err = b.goCmd(
+		append(
+			[]string{"build", modfile},
+			buildTags(t.gnoRoot, "-o", t.doppelgopher, "./cmd/doppelgopher")...)...)
+	if err != nil {
+		return tools{}, err
+	}
+
+	_, err = b.goCmd("build", modfile, "-o", t.gno, gnoModule+"/gnovm/cmd/gno")
 
 	return t, err
 }
@@ -311,11 +335,11 @@ func exe() string {
 }
 
 // deploy returns the refusal's reason, empty when the package deployed.
-func deploy(t tools, pkg string, deps, block []string) (string, error) {
+func deploy(t tools, pkg string, deps []string, depFlag string, block []string) (string, error) {
 	args := append([]string{"deploy", "-pkg", pkg}, block...)
 
 	for _, dep := range deps {
-		args = append(args, "-dep", dep)
+		args = append(args, depFlag, dep)
 	}
 
 	//nolint:gosec,noctx // a binary built above
