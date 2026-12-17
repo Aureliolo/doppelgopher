@@ -17,6 +17,7 @@ const (
 	flagOut     = "-out"
 	flagRealm   = "-realm"
 	flagRemote  = "-remote"
+	flagKey     = "-key"
 	cmdForecast = "forecast"
 )
 
@@ -185,7 +186,7 @@ func writeSample(t *testing.T, f *forecast.Forecast) string {
 func fromArgs(path string, extra ...string) []string {
 	return append([]string{
 		cmdForecast, "-from", path, flagRealm, "gno.land/r/x", flagRemote, "http://r",
-		flagChainID, "c", "-key", "k", "-submit", "-dry",
+		flagChainID, "c", flagKey, "k", "-submit", "-dry",
 	}, extra...)
 }
 
@@ -194,6 +195,9 @@ func TestForecastFromSubmitsTheSameCallsAsTheResultItCameFrom(t *testing.T) {
 
 	sha := func(c string) string { return strings.Repeat(c, 40) }
 	f := sampleForecast(map[string]string{refMaster: sha("b"), refV181: sha("a")})
+	f.Realms[0].Results[1] = forecast.RefResult{
+		Ref: refV181, Status: forecast.StatusFail, Reason: "old", Partial: "",
+	}
 
 	calls, err := forecastCalls(f, io.Discard)
 	if err != nil {
@@ -202,19 +206,31 @@ func TestForecastFromSubmitsTheSameCallsAsTheResultItCameFrom(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 
+	path := writeSample(t, f)
 	summary := filepath.Join(t.TempDir(), "s.md")
-	if got := run(fromArgs(writeSample(t, f), "-summary", summary), &out, &errOut); got != 0 {
+
+	if got := run(fromArgs(path, "-summary", summary), &out, &errOut); got != 0 {
 		t.Fatalf("exit %d, %q", got, errOut.String())
 	}
 
-	for _, call := range calls {
-		if !strings.Contains(out.String(), call.Args[1]) {
-			t.Errorf("no command for %s in %q", call.Args[0], out.String())
-		}
+	var want bytes.Buffer
+
+	fs, c := forecastChainFlags(io.Discard)
+
+	err = fs.Parse([]string{
+		flagRealm, "gno.land/r/x", flagRemote, "http://r", flagChainID, "c", flagKey, "k", "-dry",
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if strings.Count(out.String(), "SubmitForecast") != len(calls) {
-		t.Errorf("calls differ: %q", out.String())
+	if code := c.dispatch(calls, nil, &want, io.Discard); code != 0 {
+		t.Fatalf("expected calls: exit %d", code)
+	}
+
+	twoCalls := strings.Count(want.String(), "SubmitForecast") == 2
+	if !twoCalls || !strings.HasSuffix(out.String(), want.String()) {
+		t.Errorf("calls differ:\ngot  %q\nwant %q", out.String(), want.String())
 	}
 
 	_, err = os.Stat(summary)
@@ -232,7 +248,9 @@ func TestForecastFromWithoutTheBaselineSendsNothing(t *testing.T) {
 	var out, errOut bytes.Buffer
 
 	got := run(fromArgs(writeSample(t, f)), &out, &errOut)
-	if got != 2 || !strings.Contains(errOut.String(), mainnetRef) || out.Len() != 0 {
+	named := strings.Contains(errOut.String(), "has no "+mainnetRef+" result")
+
+	if got != 2 || !named || out.Len() != 0 {
 		t.Fatalf("exit %d, stdout %q, stderr %q", got, out.String(), errOut.String())
 	}
 }
@@ -254,15 +272,15 @@ func TestForecastFromRefusesBadFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, path := range map[string]string{
-		"missing":  filepath.Join(dir, "none.json"),
-		"not json": notJSON,
-		"format":   other,
+	for name, c := range map[string]struct{ path, msg string }{
+		"missing":  {filepath.Join(dir, "none.json"), "read -from"},
+		"not json": {notJSON, "is not a forecast file"},
+		"format":   {other, "format 2"},
 	} {
 		var out, errOut bytes.Buffer
 
-		got := run([]string{cmdForecast, "-from", path}, &out, &errOut)
-		if got != 2 || errOut.Len() == 0 {
+		got := run([]string{cmdForecast, "-from", c.path}, &out, &errOut)
+		if got != 2 || !strings.Contains(errOut.String(), c.msg) || out.Len() != 0 {
 			t.Errorf("%s: exit %d, stderr %q", name, got, errOut.String())
 		}
 	}

@@ -275,6 +275,9 @@ func refResult(ref string, res *releases.Result) RefResult {
 // localPath is an absolute Windows path, up to and including its last directory, whatever spaces its names hold.
 var localPath = regexp.MustCompile(`[A-Za-z]:[\\/](?:[^\\/:"<>|]+[\\/])+`)
 
+// slashedPackage is a gno.land package path that a Windows run wrote with backslashes.
+var slashedPackage = regexp.MustCompile(`gno\.land(?:\\[^\\\s:]+)+`)
+
 // filePosition is the file and line of an error, at the start of a reason or after its dep prefix. The text after
 // it says what is wrong, and the board shows the realm and the ref already.
 var filePosition = regexp.MustCompile(`(^|dep \S+: )\S+\.gno:\d+(?::\d+)?: `)
@@ -318,6 +321,9 @@ func errorReason(s string) string {
 func reasonLine(s string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
 	line = localPath.ReplaceAllString(line, "")
+	line = slashedPackage.ReplaceAllStringFunc(line, func(p string) string {
+		return strings.ReplaceAll(p, "\\", "/")
+	})
 
 	line = strings.Map(func(r rune) rune {
 		if r == utf8.RuneError || !unicode.IsPrint(r) {
