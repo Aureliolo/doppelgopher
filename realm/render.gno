@@ -698,7 +698,7 @@ func statColumns(newest string, diffs, persist int) string {
 	if fc := headlineForecast(); fc != nil {
 		first = "**" + strconv.Itoa(fc.Broken) + " of " + strconv.Itoa(fc.Total) + "**\n\nmainnet realms break on " + fc.Ref + ". [See which](" + baseURL + ":forecast)"
 	} else {
-		first = "**No forecast yet**\n\nIt will say how many mainnet realms break on the next release. [Forecast](" + baseURL + ":forecast)"
+		first = "**No forecast yet**\n\nIt will say how many mainnet realms break on the release mainnet runs and on master, the next release. [Forecast](" + baseURL + ":forecast)"
 	}
 	second := "**3 Gno bugs filed**\n\n" + bugsText
 	third := "**" + plural(diffs, "difference") + "**\n\nbetween Go and Gno on " + newest + ". [See them](" + baseURL + ":differences)"
@@ -735,7 +735,7 @@ func renderOverview(mode string) string {
 	b.WriteString(nav("") + "\n\n# Doppelgopher\n\n![Doppelgopher logo, a gopher in a gnome hat](" + logoURL + ")\n\n" + intro + "\n\n" + forecastAlert() + statColumns(newest, diffs, persist))
 	b.WriteString("## Use it on your realm\n\nClone [the repo](" + repoURL + "), build it with `go build -o doppelgopher ./cmd/doppelgopher` and run `./doppelgopher releases -pkg ../myrealm`. It prints the first Gno ref that breaks your realm.\n\n")
 	b.WriteString("## Where to look\n\n" +
-		"- [Forecast](" + baseURL + ":forecast): which mainnet realms break on the next release\n" +
+		"- [Forecast](" + baseURL + ":forecast): which mainnet realms break on the release mainnet runs and on master, the next release\n" +
 		"- [Releases](" + baseURL + ":releases): the checks on each Gno release\n" +
 		"- [Differences](" + baseURL + ":differences): what the checks found on " + newest + "\n" +
 		"- [About](" + baseURL + ":about): what the checks and verdicts mean\n" +

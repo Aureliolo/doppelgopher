@@ -12,7 +12,7 @@ import (
 
 const (
 	// mainnetRef is the release mainnet runs, so forecasts mark the breaks that also fail there.
-	mainnetRef = "v1.8.1"
+	mainnetRef = "v1.9.0"
 
 	KindRefused = "refused"
 	KindFail    = "fail"
