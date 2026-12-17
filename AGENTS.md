@@ -25,5 +25,5 @@ A Go tool and GitHub Action that checks a Gno realm against each Gno release you
 - The key password reaches gnokey only through `DOPPELGOPHER_KEY_PASSWORD` on standard input. Never add a flag or a log line for it.
 - Every workflow sets `permissions` and pins each `uses:` to a full commit SHA with its version in a comment.- The realm is append-only. No edit, no delete, no admin override of a run.
 - The repository is public. Put no local path, private repository name, key or secret in a file.
-- Documentation names the Action as `Aureliolo/doppelgopher@v1.0.0`, never a moving tag.
+- Documentation pins the Action to the commit of its release, with the version as a comment, never a tag alone.
 - Never skip git hooks.
