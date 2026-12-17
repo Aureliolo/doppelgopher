@@ -1,3 +1,0 @@
-[
-  {"id": "panic-message-text", "title": "Runtime panic message text differs from Go", "issue": 6538}
-]

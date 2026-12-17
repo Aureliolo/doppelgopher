@@ -1,0 +1,95 @@
+name: Doppelgopher
+description: Check a Gno realm on several Gno releases and fail the job when a ref breaks it.
+branding:
+  icon: check-circle
+  color: green
+inputs:
+  pkg:
+    description: Directory of the realm, relative to the workspace.
+    default: .
+  refs:
+    description: Comma list of Gno refs to check.
+    default: v1.8.1,v1.9.0,master
+  deps:
+    description: Comma list of directories of packages the realm imports, in deploy order.
+    default: ""
+outputs:
+  exit-code:
+    description: Exit code of the check. 0 works at every ref, 1 a ref breaks the realm, 2 a tool error.
+    value: ${{ steps.check.outputs.exit-code }}
+  summary:
+    description: Path of the Markdown table the check wrote, empty when it wrote none.
+    value: ${{ steps.check.outputs.summary }}
+runs:
+  using: composite
+  steps:
+    - name: Resolve the ref commits
+      id: commits
+      shell: bash
+      env:
+        REFS: ${{ inputs.refs }}
+      run: |
+        set -euo pipefail
+        list=""
+        IFS=',' read -ra refs <<< "$REFS"
+        for ref in "${refs[@]}"; do
+          out="$(git ls-remote https://github.com/gnolang/gno "refs/heads/$ref" "refs/tags/$ref" "refs/tags/$ref^{}")"
+          sha="$(printf '%s\n' "$out" | awk -v peeled="refs/tags/$ref^{}" '$2 == peeled {print $1; exit} NF && !first {first = $1} END {if (first) print first}' | head -n 1)"
+          if [ -z "$sha" ]; then
+            echo "::error::Gno ref $ref not found"
+            exit 2
+          fi
+          list="$list $sha"
+        done
+        echo "key=$(echo "$list" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+    - name: Restore the Gno builds
+      id: cache
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: ~/.cache/doppelgopher
+        key: doppelgopher-${{ runner.os }}-${{ runner.arch }}-${{ steps.commits.outputs.key }}
+    - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      with:
+        go-version-file: ${{ github.action_path }}/go.mod
+        cache: false
+    - name: Build doppelgopher
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: go build -o "$RUNNER_TEMP/doppelgopher" ./cmd/doppelgopher
+    - name: Check the realm on each ref
+      id: check
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      env:
+        PKG: ${{ inputs.pkg }}
+        REFS: ${{ inputs.refs }}
+        DEPS: ${{ inputs.deps }}
+      run: |
+        set -uo pipefail
+        summary="$RUNNER_TEMP/doppelgopher-summary.md"
+        rm -f "$summary"
+        args=(releases -src . -pkg "$GITHUB_WORKSPACE/$PKG" -refs "$REFS" -summary "$summary")
+        IFS=',' read -ra deps <<< "$DEPS"
+        for dep in "${deps[@]}"; do
+          dep="${dep// /}"
+          if [ -n "$dep" ]; then
+            args+=(-dep "$GITHUB_WORKSPACE/$dep")
+          fi
+        done
+        code=0
+        "$RUNNER_TEMP/doppelgopher" "${args[@]}" || code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ -f "$summary" ]; then
+          echo "summary=$summary" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Doppelgopher: $PKG"
+            cat "$summary"
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$code"
+    - name: Save the Gno builds
+      if: ${{ always() && steps.commits.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && steps.check.outputs.exit-code != '' && steps.check.outputs.exit-code != '2' }}
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: ~/.cache/doppelgopher
+        key: doppelgopher-${{ runner.os }}-${{ runner.arch }}-${{ steps.commits.outputs.key }}

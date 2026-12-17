@@ -1,10 +1,10 @@
+<p align="center"><img src="docs/assets/logo-wide.svg" alt="Doppelgopher"></p>
+
 # Doppelgopher
 
 Doppelgopher checks your realm against every Gno release, and checks every Gno release against Go. For your realm, it deploys the realm on each Gno release and on `master`, runs its tests there, and names the first ref where the deploy is refused or a test fails.
 
 Gno v1.9.0 breaks real code. It refuses four of the 15 public realm repositories we tried, which all deploy on v1.8.1. Each uses a local variable named `cur`. See [Running it on 15 realms](#running-it-on-15-realms).
-
-For AI agents: `releases` is one command. Its exit code is 0 when no ref breaks the realm, 1 when one does and 2 when the tool fails, and `-summary FILE` writes a Markdown file an agent can read.
 
 ## Quick start
 
@@ -95,7 +95,7 @@ AddThenFail
 Add
 ```
 
-`examples/tally` has `Add`, which adds 1 to a counter, and `AddThenFail`, which adds 10 and then panics. Run against it with `./doppelgopher shapes -pkg examples/tally -calls calls.txt`, the file above prints the lines below and exits 1.
+`examples/tally` has `Add`, which adds 1 to a counter, and `AddThenFail`, which adds 10 and then panics. Run against it with `./doppelgopher shapes -pkg examples/tally -calls examples/tally/calls.txt`, the file above prints the lines below and exits 1.
 
 ```
 call 3 (Add) diverged
@@ -114,7 +114,7 @@ The realm is deployed at `gno.land/r/<package name>`. It can import the standard
 
 ## Use it in CI
 
-This GitHub Actions job checks the realm on each push. The realm sits at the root of the repository that runs the job.
+Add one step to a job that has checked out the realm:
 
 ```yaml
 name: gno-releases
@@ -127,20 +127,14 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: Aureliolo/doppelgopher@v1
         with:
-          go-version: stable
-      - name: Build doppelgopher
-        run: |
-          git clone --depth 1 https://github.com/Aureliolo/doppelgopher.git "$RUNNER_TEMP/dg"
-          cd "$RUNNER_TEMP/dg"
-          go build -o doppelgopher ./cmd/doppelgopher
-      - name: Check the realm on each ref
-        working-directory: ${{ runner.temp }}/dg
-        run: ./doppelgopher releases -pkg "$GITHUB_WORKSPACE" -refs v1.8.1,v1.9.0,master -summary "$GITHUB_STEP_SUMMARY"
+          refs: v1.8.1,v1.9.0,master
 ```
 
-The step fails when a ref breaks the realm (exit code 1). The table appears in the job summary.
+The inputs are `pkg` (the realm's directory, the workspace by default), `refs` (`v1.8.1,v1.9.0,master` by default) and `deps` (an optional comma list of directories, as `-dep`). The action caches each Gno build by the ref's commit.
+
+The step fails when a ref breaks the realm (exit code 1). The table appears in the job summary. The outputs `exit-code` (0 works, 1 a ref breaks the realm, 2 a tool error) and `summary` (the table file) let a later step tell them apart.
 
 ## Forecast for mainnet realms
 
@@ -252,12 +246,13 @@ Three are filed issues awaiting triage. The fourth is a new trigger posted as a 
 
 `realm/` is the scoreboard, a Gno realm that stores run reports and shows them on gnoweb. It has these pages:
 
-- an Overview home page
+- an Overview home page that says what Doppelgopher is, with the forecast headline and the Gno bugs found
+- a Forecast, which lists the mainnet realms that break on the newest release, as sent by `SubmitForecast(cur, ref, gnoCommit, total, broken, breaks)`. `broken` is the true number of breaking realms. `breaks` lists at most 300 of them, one `path`, `kind` and `reason` per line separated by tabs, so the headline can say more than the page lists
 - Releases, the latest run for each check and release
 - Differences, every bucket on the newest ref
 - About, which explains the checks and the verdict words
 - a page for each ref
-- a page for each bucket, with its example, its program and a chart of its count across releases
+- a page for each bucket, with its example, its program and a chart of its presence across releases
 - a page for each runner
 
 Anyone can submit a run, and the caller's address is the runner. Runs cannot be edited or deleted. The realm checks the shape of every run and rejects a bad one whole. Only the deployer can set a bucket's title, verdict, issue and example. The deployer names one official runner, the nightly job. Only its runs are charted. A bucket whose issue was filed from Doppelgopher's own findings shows as `found` in the Differences and release lists and as `found by Doppelgopher` on its own page. `known.json` marks it with `"found": true`, as in `{"id": "...", "title": "...", "issue": 1234, "found": true}`. Results from other runners show under their own address.
@@ -268,7 +263,7 @@ Testnet scoreboard on Onyx: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smk
 
 The mainnet board holds runs submitted by hand, and the nightly job fills the Onyx testnet board.
 
-The Onyx realm sits in a `board5` folder because deployed realm code cannot change, and each redeploy takes a new path.
+`realm/gnomod.toml` names `gno.land/r/doppelgopher/doppelgopher`, which is the local name. The deployed paths are the mainnet and Onyx ones above.
 
 The nightly workflow is a GitHub Actions job. Every night it runs `lang` and `persist` against Gno's `master` and every release from v1.7.0, and sends the reports to the scoreboard realm. After each run it adds a catalogue entry for every new bucket. Until then, a new bucket shows as `uncatalogued`, meaning it has no title or verdict yet. [docs/nightly.md](docs/nightly.md) has the setup, the `submit` and `catalogue` commands and the local node test.
 
@@ -276,10 +271,12 @@ The nightly workflow is a GitHub Actions job. Every night it runs `lang` and `pe
 
 | Project | What it does | How Doppelgopher differs |
 |---|---|---|
-| gnodiff (gnolang/gno PR 6539) | Differential fuzzer of Go against Gno, built inside the gno repository and run on its one Gno version | The `lang` check also compares Go and Gno. Doppelgopher runs it at every ref and charts the buckets across releases. |
-| Go test corpus as Gno conformance ledger (gnolang/gno issue 6344) | Proposes running Go's own test suite against Gno to track conformance, with the type checker built on it | `releases` tests your own realm at each ref and names the first ref that breaks it. |
+| gnodiff ([gnolang/gno PR 6539](https://github.com/gnolang/gno/pull/6539)) | Differential fuzzer of Go against Gno, built inside the gno repository and run on its one Gno version | The `lang` check also compares Go and Gno. Doppelgopher runs it at every ref and charts the buckets across releases. |
+| Go test corpus as Gno conformance ledger ([gnolang/gno issue 6344](https://github.com/gnolang/gno/issues/6344)) | Proposes running Go's own test suite against Gno to track conformance, with the type checker built on it | `releases` tests your own realm at each ref and names the first ref that breaks it. |
 | gnoreplay (gnoverse) | Replays recorded chain transactions against a Gno build | Doppelgopher does not replay chain history. It deploys your realm and runs its tests, and `shapes` runs the calls you list in two shapes. |
 
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+The gopher is derived from the Go gopher, designed by Renee French (CC BY 4.0). The gnome is an original illustration and is not an official Gno.land mark.

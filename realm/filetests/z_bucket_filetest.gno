@@ -20,8 +20,8 @@ func main(cur realm) {
 }
 
 // Output:
-// [Overview](/r/doppelgopher/doppelgopher) | [Releases](/r/doppelgopher/doppelgopher:releases) | [Differences](/r/doppelgopher/doppelgopher:differences) | [About](/r/doppelgopher/doppelgopher:about)
+// [Overview](/r/doppelgopher/doppelgopher) | [Forecast](/r/doppelgopher/doppelgopher:forecast) | [Releases](/r/doppelgopher/doppelgopher:releases) | [Differences](/r/doppelgopher/doppelgopher:differences) | [About](/r/doppelgopher/doppelgopher:about)
 //
 // # Not found
 //
-// Nothing lives at this address.
+// No difference has that name. Try the [Overview](/r/doppelgopher/doppelgopher), [Differences](/r/doppelgopher/doppelgopher:differences) or [Releases](/r/doppelgopher/doppelgopher:releases).

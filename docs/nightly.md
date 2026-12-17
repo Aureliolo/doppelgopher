@@ -8,13 +8,13 @@ In `lang`, a ref whose Gno does not build is written to the job summary as unsup
 
 ## Deploying the realm
 
-Onyx requires the package name to equal the last element of the path, so the realm is the package `doppelgopher` at `gno.land/r/<address>/doppelgopher`. The deployer is the key's address. Deployed code cannot change, so a redeploy needs a new path, such as a new folder name (the Onyx live scoreboard uses `board5`, and mainnet is `gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/doppelgopher`): `gno.land/r/<address>/board5/doppelgopher`. `realm/gnomod.toml` names `gno.land/r/doppelgopher/doppelgopher`, so rewrite its module line to your path in a copy before you deploy:
+Onyx requires the package name to equal the last element of the path, so the realm is the package `doppelgopher` at `gno.land/r/<address>/doppelgopher`. The deployer is the key's address. Deployed code cannot change, so a redeploy needs a new path, such as a new folder name: `gno.land/r/<address>/board2/doppelgopher`. `realm/gnomod.toml` names `gno.land/r/doppelgopher/doppelgopher`, so rewrite its module line to your path in a copy before you deploy:
 
 ```
 cp -r realm "$TMPDIR/realm"
 sed -i 's|^module = .*|module = "gno.land/r/<address>/doppelgopher"|' "$TMPDIR/realm/gnomod.toml"
 gnokey maketx addpkg -pkgpath gno.land/r/<address>/doppelgopher -pkgdir "$TMPDIR/realm" \
-  -gas-fee 1000000ugnot -gas-wanted 200000000 -broadcast -chainid onyx-1 \
+  -gas-fee 1000000ugnot -gas-wanted 300000000 -broadcast -chainid onyx-1 \
   -remote https://rpc.onyx.testnets.gno.land:443 <key name>
 gnokey maketx call -pkgpath gno.land/r/<address>/doppelgopher -func SetOfficial -args <runner address> \
   -gas-fee 1000000ugnot -gas-wanted 10000000 -broadcast -chainid onyx-1 \
@@ -22,13 +22,13 @@ gnokey maketx call -pkgpath gno.land/r/<address>/doppelgopher -func SetOfficial 
 doppelgopher catalogue -realm gno.land/r/<address>/doppelgopher -remote https://rpc.onyx.testnets.gno.land:443 -chainid onyx-1 -key <key name>
 ```
 
-The `addpkg` at `-gas-wanted 200000000` was accepted on Onyx and used 155,070,008 gas.
+The `addpkg` needs a little over 200,000,000 gas on a local chain, so it asks for 300000000.
 
 `SetOfficial` names the one official runner, once, and only the deployer may call it. Then `catalogue` fills the bucket titles. For the nightly submit job, set the secrets `GNO_KEY_ARMOR` and `GNO_KEY_PASSWORD` and the variable `GNO_REALM` (the realm path you deployed to, such as `gno.land/r/<address>/doppelgopher`).
 
 ## Sending the reports to the chain
 
-The `submit` job runs only when the secret `GNO_KEY_ARMOR` (an armored private key) and the variable `GNO_REALM` (the realm's package path) are set. The secret `GNO_KEY_PASSWORD` is the key's passphrase. The job imports the key into a temporary keybase and sends each report by default to Onyx (chain id `onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`). A manual run can pick mainnet instead (see below).
+The `submit` job runs only when the secret `GNO_KEY_ARMOR` (an armored private key) and the variable `GNO_REALM` (the realm's package path) are set. The secret `GNO_KEY_PASSWORD` is the key's passphrase. The job imports the key into a temporary keybase and sends each report by default to Onyx (chain id `onyx-1`, RPC `https://rpc.onyx.testnets.gno.land:443`). Scheduled runs always go to the free Onyx testnet. A mainnet run is started by hand (see below).
 
 By hand:
 

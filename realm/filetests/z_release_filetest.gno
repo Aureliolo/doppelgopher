@@ -20,8 +20,8 @@ func main(cur realm) {
 }
 
 // Output:
-// [Overview](/r/doppelgopher/doppelgopher) | [Releases](/r/doppelgopher/doppelgopher:releases) | [Differences](/r/doppelgopher/doppelgopher:differences) | [About](/r/doppelgopher/doppelgopher:about)
+// [Overview](/r/doppelgopher/doppelgopher) | [Forecast](/r/doppelgopher/doppelgopher:forecast) | [Releases](/r/doppelgopher/doppelgopher:releases) | [Differences](/r/doppelgopher/doppelgopher:differences) | [About](/r/doppelgopher/doppelgopher:about)
 //
-// ## Gno release v1.8.1
+// # Not found
 //
-// No official run for this release.
+// No official run exists for that release. Try the [Overview](/r/doppelgopher/doppelgopher), [Differences](/r/doppelgopher/doppelgopher:differences) or [Releases](/r/doppelgopher/doppelgopher:releases).

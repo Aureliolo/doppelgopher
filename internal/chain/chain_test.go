@@ -209,8 +209,8 @@ func TestSignTakesThePasswordOnStdinOnly(t *testing.T) {
 func TestReadList(t *testing.T) {
 	t.Parallel()
 
-	list, err := chain.ReadList("../../cmd/doppelgopher/testdata/known.json")
-	if err != nil || len(list) != 1 || list[0].Issue != 6538 {
+	list, err := chain.ReadList("../lang/data/known.json")
+	if err != nil || len(list) == 0 || list[0].Issue == 0 {
 		t.Fatalf("list %v, err %v", list, err)
 	}
 
