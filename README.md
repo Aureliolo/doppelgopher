@@ -9,15 +9,15 @@
 
 Doppelgopher checks your Gno realm against each Gno release you name, from v1.7.0 by default, and checks every Gno release against Go. It names the first release where your realm stops deploying or its tests fail. It also finds bugs in Gno itself.
 
-Gno v1.9.0 breaks 156 mainnet realms that pass today, out of 1033. Mainnet runs v1.8.1, where 10 realms are already broken. On v1.9.0 and on `master`, 165 are. The new breaks have three main causes: `cur` declared outside the first parameter of a crossing function, now a contextual keyword (83), a shadowed builtin `address` (37) and a shadowed builtin `cap` (31). Two more are a filetest gas diff, and three are other test failures. See [the forecast](docs/forecast.md).
+Gno v1.9.0 breaks 177 of the 1108 mainnet realms we checked. 170 refuse to deploy and 7 fail a test. 172 of the 177 are new since v1.8.1, which mainnet runs. On v1.8.1, 5 realms fail our sandbox check. 3 realms could not be checked, because v1.8.1 itself refuses them in our sandbox. See [the forecast](docs/forecast.md).
 
-Most breaks come through an import. The 165 broken realms trace back to 54 packages. Gnoswap, the biggest app on the chain, has 17 of its 39 realms fail on v1.9.0, and 16 of them pass on v1.8.1 today. Three of them shadow `address` themselves and the rest import one. One package, its gns token realm, breaks 19 realms on its own.
+Most breaks come through an import. 50 root packages cause them, and the board lists each one with the realms it breaks.
 
 ## See it live
 
-The scoreboard realm runs on Gno mainnet. It shows each Gno release, each difference found and the forecast for mainnet realms. The forecast groups the breaks by root cause and has a page for each owner, such as `:forecast/v1.9.0/owner/gnoswap`.
+The scoreboard realm runs on Gno mainnet. It shows each Gno release, each difference found and the forecast for mainnet realms. The forecast groups the breaks by root cause. To find your own realm, open `:forecast/v1.9.0/owner/<namespace>` on the board, such as `:forecast/v1.9.0/owner/gnoswap`. The forecast page itself is `:forecast/v1.9.0`.
 
-- [Doppelgopher on gno.land](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/v2/doppelgopher)
+- [Doppelgopher on gno.land](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/v3/doppelgopher)
 - To see the tool run without installing it, open [this GitHub Actions run](https://github.com/Aureliolo/doppelgopher/actions/runs/49794900722) on the two example realms, `examples/cur` and `examples/shadow`.
 
 ![The scoreboard home page: what Doppelgopher is, the forecast headline and the Gno bugs found](docs/assets/readme-home.png)
@@ -26,7 +26,7 @@ The scoreboard realm runs on Gno mainnet. It shows each Gno release, each differ
 
 ## What it found
 
-The forecast is a read-only run of every `gno.land/r/` realm on mainnet on 17 Dec 2026, with Gno `master` at f85cc19. It checked 1033 realms at each ref and skipped none. Seven checks ran with some test files dropped, marked "tests partly run". The older catalogue below comes from a separate run of the release-by-release check on 15 public realm repositories. Four of them are refused on v1.9.0 and all deploy on v1.8.1. Each uses a local variable named `cur`. See [the 15 realms](docs/realm-authors.md#running-it-on-15-realms).
+The forecast is a read-only run of every `gno.land/r/` realm on mainnet on 17 Dec 2026. It covers v1.8.1 and v1.9.0 only. It checked 1108 realms, and 3 could not be checked. Some checks ran with test files dropped, marked "tests partly run". The older catalogue below comes from a separate run of the release-by-release check on 15 public realm repositories. Four of them are refused on v1.9.0 and all deploy on v1.8.1. Each uses a local variable named `cur`. See [the 15 realms](docs/realm-authors.md#running-it-on-15-realms).
 
 Doppelgopher also found Gno bugs. Three new issues filed on gnolang/gno and one new trigger for an open issue. The board counts the three filed. Each names the check that found it.
 
@@ -99,7 +99,7 @@ The step fails when a ref breaks the realm. The table appears in the job summary
 ./doppelgopher forecast -out forecast-out -summary forecast.md
 ```
 
-The [forecast reference](docs/forecast.md) has the flags, the counts and how to send the result to the board. The headline counts for each ref are on the [board](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/v2/doppelgopher).
+The [forecast reference](docs/forecast.md) has the flags, the counts and how to send the result to the board. The headline counts for each ref are on the [board](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/v3/doppelgopher).
 
 ## How it works
 
