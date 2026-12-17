@@ -15,7 +15,7 @@ Most breaks come through an import. The 165 broken realms trace back to 54 packa
 
 ## See it live
 
-The scoreboard realm runs on Gno mainnet. It shows each Gno release, each difference found and the forecast for mainnet realms.
+The scoreboard realm runs on Gno mainnet. It shows each Gno release, each difference found and the forecast for mainnet realms. The forecast groups the breaks by root cause and has a page for each owner, such as `:forecast/v1.9.0/owner/gnoswap`.
 
 - [Doppelgopher on gno.land](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/v2/doppelgopher)
 - To see the tool run without installing it, open [this GitHub Actions run](https://github.com/Aureliolo/doppelgopher/actions/runs/49794900722) on the two example realms, `examples/cur` and `examples/shadow`.
@@ -28,7 +28,7 @@ The scoreboard realm runs on Gno mainnet. It shows each Gno release, each differ
 
 The forecast is a read-only run of every `gno.land/r/` realm on mainnet on 17 Dec 2026, with Gno `master` at f85cc19. It checked 1033 realms at each ref and skipped none. Seven checks ran with some test files dropped, marked "tests partly run". The older catalogue below comes from a separate run of the release-by-release check on 15 public realm repositories. Four of them are refused on v1.9.0 and all deploy on v1.8.1. Each uses a local variable named `cur`. See [the 15 realms](docs/realm-authors.md#running-it-on-15-realms).
 
-Doppelgopher also found Gno bugs. Three new issues filed on gnolang/gno and one new trigger for an open issue, four Gno bugs in all. Each names the check that found it.
+Doppelgopher also found Gno bugs. Three new issues filed on gnolang/gno and one new trigger for an open issue. The board counts the three filed. Each names the check that found it.
 
 - [gnolang/gno#6612](https://github.com/gnolang/gno/issues/6612): Gno cannot recover a nil pointer dereference through a pointer to an unnamed struct. Found by `lang`.
 - [gnolang/gno#6613](https://github.com/gnolang/gno/issues/6613): `append` grows capacity only to the new length, so `append` loops cost quadratic gas and `io.ReadAll` calls `Read` once per byte. Found by `lang`.
@@ -118,7 +118,7 @@ flowchart LR
 - `releases` and `forecast` build each ref, deploy your realm through that ref's VM keeper (the code a node uses to accept a package) and run its tests. Nothing is sent to a chain.
 - `lang` runs random Go programs that are valid in both languages under Go and under Gno, and compares output, panics and exit status.
 - `persist` runs random realms with tangled state as one transaction, as one transaction per operation and as one crossing call, and compares the final state.
-- Each difference goes into a bucket named for its cause, with a verdict of `new`, `known` or `intended`. The [report format](docs/report-format.md) is documented.
+- Each difference goes into a bucket named for its cause, with a verdict. A report holds `new`, `known` or `intended`. The board shows `new` as unreported and adds `found` for issues filed from Doppelgopher's own findings. The [report format](docs/report-format.md) is documented.
 - A nightly job sends the reports to the [scoreboard realm](docs/scoreboard.md). Anyone can submit a run, and runs cannot be edited or deleted.
 
 ## Related work

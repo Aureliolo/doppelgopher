@@ -490,10 +490,10 @@ func TestHomeIsALandingPage(cur realm, t *testing.T) {
 		page := Render(p)
 		for _, want := range []string{
 			"\n\n# Doppelgopher\n\n",
-			"deploys your realm on every Gno release and on master, runs its tests there, and names the first release that breaks it.",
+			"deploys your realm on the Gno releases you pick, runs its tests there, and names the first release that breaks it.",
 			"It also diffs the GnoVM against Go",
 			"<gno-columns>", "<gno-columns-sep />", "</gno-columns>",
-			"**4 Gno bugs found**",
+			"**3 Gno bugs filed**",
 			"[#5694](https://github.com/gnolang/gno/issues/5694#issuecomment-7636894117)",
 			"Clone [the repo](https://github.com/Aureliolo/doppelgopher), build it with `go build -o doppelgopher ./cmd/doppelgopher` and run `./doppelgopher releases -pkg ../myrealm`.",
 			"- [Forecast](" + baseURL + ":forecast)", "- [Releases](" + baseURL + ":releases)", "- [Differences](" + baseURL + ":differences)", "- [About](" + baseURL + ":about)",
@@ -546,7 +546,7 @@ func TestReleasesAndDifferencesHaveHeadingsForTheContentsBox(cur realm, t *testi
 func TestHomeLeadsWithTheForecastWhenThereIsOne(cur realm, t *testing.T) {
 	seedForecast(cur)
 	page := Render("")
-	uassert.True(t, strings.Contains(page, "> [!WARNING] v1.9.0 breaks 3 of 309 mainnet realms\n"), page)
+	uassert.True(t, strings.Contains(page, "> [!WARNING] v1.9.0 breaks 3 of 309 mainnet realms: 1 refuses to deploy, 2 fail a test\n"), page)
 	uassert.True(t, strings.Contains(page, "**3 of 309**\n\nmainnet realms break on v1.9.0."))
 	reset()
 	official = alice
@@ -664,7 +664,7 @@ func TestAboutExplainsTheBoardWithoutClaimingANightlyRun(cur realm, t *testing.T
 	for _, want := range []string{
 		"\n\n# About\n\n",
 		"[github.com/Aureliolo/doppelgopher](https://github.com/Aureliolo/doppelgopher)",
-		"- **forecast** deploys every realm it is given",
+		"- **forecast** deploys every realm it is given on a Gno release",
 		"- **lang** runs random programs",
 		"- **persist** runs random realms three ways: as one transaction, as one transaction per operation, and as one crossing call, which is one call into another realm.",
 		"\n## Verdicts\n", "A list shows this word only while such a difference exists.",
@@ -1003,7 +1003,7 @@ func TestUnknownPagesAreNotFoundAndNeverEchoed(cur realm, t *testing.T) {
 	seed(cur)
 	for _, p := range []string{"nothing", "release/<script>", "release/v9.9.9", "bucket/Bad_Id", "bucket/never-seen", "runner/nope", "releases/0", "releases/9", "releases/x", "differences/9", "forecast/2", "about/1",
 		"bucket/slice-cap/nothing", "bucket/slice-cap/chart/2", "bucket/slice-cap/example/0", "overview/x", "overview/lang/2", "bucket/slice-cap/program/9", "bucket/never-seen/program", "bucket/slice-cap/example/9", "bucket/slice-cap/releases/9", "bucket/slice-cap/releases/2/3",
-		"bucket/slice-cap/2", "bucket/never-seen/chart", "runner/" + alice.String() + "/9", "runner/" + alice.String() + "/0", "runner/nope/2"} {
+		"bucket/slice-cap/2", "bucket/never-seen/chart", "forecast/x", "forecast/v1.9.0/x", "forecast/v1.9.0/owner/a%b", "forecast/v1.9.0/owner/", "runner/" + alice.String() + "/9", "runner/" + alice.String() + "/0", "runner/nope/2"} {
 		page := Render(p)
 		uassert.True(t, strings.Contains(page, "\n\n# Not found\n"), p)
 		uassert.Equal(t, navLinks("-"), strings.Split(page, "\n")[0], p)
@@ -1172,10 +1172,10 @@ func TestForecastPageShowsHeadlineAndMarksNewBreaks(cur realm, t *testing.T) {
 	page := Render("forecast")
 	uassert.Equal(t, navLinks("forecast"), strings.Split(page, "\n")[0])
 	uassert.True(t, strings.Contains(page, "# Forecast\n"), page)
-	uassert.True(t, strings.Contains(page, "**v1.9.0 breaks 3 of 309 mainnet realms.**"), page)
+	uassert.True(t, strings.Contains(page, "**v1.9.0 breaks 3 of 309 mainnet realms: 1 refuses to deploy, 2 fail a test.**"), page)
 	uassert.True(t, strings.Contains(page, "[` gno.land/r/b/two `]("), page)
 	uassert.True(t, strings.Contains(page, "**refused**, new"), page)
-	uassert.True(t, strings.Contains(page, "**fail**, already breaks on v1.8.1"), page)
+	uassert.True(t, strings.Contains(page, "**fail**, also fails on v1.8.1"), page)
 	uassert.True(t, strings.Contains(page, "\n## v1.9.0\n"), "the page opens on the headline ref")
 	uassert.False(t, strings.Contains(page, "v1.8.1\n\n[v1.8.1]"), "one ref at a time")
 	row := "a/one `](/r/a/one) **fail**\\\n  old break"
@@ -1190,12 +1190,12 @@ func TestForecastShowsOneRefAtATimeWithLinksToSwitch(cur realm, t *testing.T) {
 	SubmitForecast(cross(cur), "master", commit2, 309, 1, "gno.land/r/m/main\tfail\tmaster only")
 	page := Render("forecast")
 	hasLine(t, page, "Ref: **v1.9.0** | [master]("+baseURL+":forecast/master) | [v1.8.1]("+baseURL+":forecast/v1.8.1)")
-	hasLine(t, page, "**v1.9.0 breaks 3 of 309 mainnet realms.**")
+	hasLine(t, page, "**v1.9.0 breaks 3 of 309 mainnet realms: 1 refuses to deploy, 2 fail a test.**")
 	hasLine(t, page, "## v1.9.0")
 	uassert.False(t, strings.Contains(page, "m/main"))
 	m := Render("forecast/master")
 	hasLine(t, m, "Ref: [v1.9.0]("+baseURL+":forecast/v1.9.0) | **master** | [v1.8.1]("+baseURL+":forecast/v1.8.1)")
-	hasLine(t, m, "**master breaks 1 of 309 mainnet realms.**")
+	hasLine(t, m, "**master breaks 1 of 309 mainnet realms: 1 fails a test.**")
 	hasLine(t, m, "## master")
 	uassert.True(t, strings.Contains(m, "m/main"))
 	uassert.False(t, strings.Contains(m, "b/two"))
@@ -1273,7 +1273,7 @@ func TestForecastPagesHoldTwentyFiveRows(cur realm, t *testing.T) {
 	for p, want := range []int{25, 25, 10} {
 		uassert.Equal(t, want, strings.Count(Render("forecast/"+strconv.Itoa(p+1)), "\n- ["))
 	}
-	uassert.True(t, strings.Contains(Render("forecast/2"), "## v1.9.0 (continued)"))
+	uassert.True(t, strings.Contains(Render("forecast/2"), "## All breaks (page 2 of 3)"))
 	uassert.True(t, strings.Contains(Render("forecast/v1.9.0/3"), "Page 3 of 3."))
 	uassert.True(t, strings.Contains(Render("forecast"), baseURL+":forecast/v1.9.0/2)"))
 	uassert.True(t, strings.Contains(Render("forecast/4"), "# Not found"))
@@ -1287,6 +1287,132 @@ func TestForecastIsNotFoundBeyondPageOneWhenEmpty(cur realm, t *testing.T) {
 
 func TestForecastShowsOnReleaseAndReleasesPages(cur realm, t *testing.T) {
 	seedForecast(cur)
-	uassert.True(t, strings.Contains(Render("release/v1.9.0"), "- forecast: v1.9.0 breaks 3 of 309 mainnet realms."))
+	uassert.True(t, strings.Contains(Render("release/v1.9.0"), "- forecast: v1.9.0 breaks 3 of 309 mainnet realms: 1 refuses to deploy, 2 fail a test."))
 	uassert.True(t, strings.Contains(Render("releases"), "forecast 3 of 309 realms break"))
+}
+
+func seedRoots(cur realm, t *testing.T) {
+	seedForecast(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	breaks := "gno.land/r/a/one\trefused\tdep gno.land/p/core/base: builtin identifiers cannot be shadowed: address\n" +
+		"gno.land/r/a/two\trefused\tdep gno.land/p/core/base: builtin identifiers cannot be shadowed: address\n" +
+		"gno.land/r/b/solo\tfail\tboom\n" +
+		"gno.land/r/c/aaa\trefused\tdep gno.land/r/c/aaa: x\n" +
+		"gno.land/r/d/odd\trefused\tdep bad|pkg: y\n" +
+		"gno.land/r/core/in\tfail\tdep gno.land/p/core/base: later reason"
+	uassert.Equal(t, 6, SubmitForecast(cross(cur), "v1.9.0", commit2, 309, 6, breaks))
+}
+
+func TestForecastGroupsBreaksByRootPackage(cur realm, t *testing.T) {
+	seedRoots(cur, t)
+	page := Render("forecast")
+	rows := []string{
+		"| [` gno.land/p/core/base `](" + baseURL + ":forecast/v1.9.0/owner/core) | builtin identifiers cannot be shadowed: address | 3 |",
+		"| [` gno.land/r/b/solo `](" + baseURL + ":forecast/v1.9.0/owner/b) | boom | 1 |",
+		"| [` gno.land/r/c/aaa `](" + baseURL + ":forecast/v1.9.0/owner/c) | x | 1 |",
+		"| [` gno.land/r/d/odd `](" + baseURL + ":forecast/v1.9.0/owner/d) | dep bad\\|pkg: y | 1 |",
+	}
+	last := -1
+	for _, row := range rows {
+		at := strings.Index(page, row)
+		uassert.True(t, at > last, "root row out of order or missing: "+row)
+		last = at
+	}
+	uassert.True(t, strings.Index(page, "## Root causes") < strings.Index(page, "## All breaks"))
+	uassert.True(t, strings.Contains(page, "| Root package | Reason | Realms broken |"))
+	uassert.True(t, strings.Contains(page, "4 packages cause these breaks"), page)
+}
+
+func TestForecastRootTableIsCapped(cur realm, t *testing.T) {
+	seed(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	lines := []string{}
+	for i := 0; i < 120; i++ {
+		lines = append(lines, "gno.land/r/p/r"+strconv.Itoa(i)+"\tfail\tx")
+	}
+	SubmitForecast(cross(cur), "v1.9.0", commit, 200, 120, strings.Join(lines, "\n"))
+	page := Render("forecast")
+	uassert.Equal(t, maxRootRows, strings.Count(page, "\n| [`"))
+	uassert.True(t, strings.Contains(page, "And 20 more roots."), page)
+}
+
+func TestForecastHeadlineAndRunLineSplitRefusalsFromTestFailures(cur realm, t *testing.T) {
+	seedForecast(cur)
+	page := Render("forecast")
+	uassert.True(t, strings.Contains(page, "3 break (1 refuses to deploy, 2 fail a test)."), page)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	SubmitForecast(cross(cur), "v1.9.0", commit2, 20, 3, "gno.land/r/a/a\trefused\tx\ngno.land/r/a/b\trefused\tx\ngno.land/r/a/c\tfail\tx")
+	uassert.True(t, strings.Contains(Render("forecast"), "v1.9.0 breaks 3 of 20 mainnet realms: 2 refuse to deploy, 1 fails a test."))
+	SubmitForecast(cross(cur), "v1.9.0", commit2, 20, 2, "gno.land/r/a/a\trefused\tx\ngno.land/r/a/b\trefused\tx")
+	uassert.True(t, strings.Contains(Render("forecast"), "v1.9.0 breaks 2 of 20 mainnet realms: 2 refuse to deploy."))
+}
+
+func TestForecastOwnerListsOnlyBreaksUnderTheNamespace(cur realm, t *testing.T) {
+	seedRoots(cur, t)
+	page := Render("forecast/v1.9.0/owner/a")
+	uassert.Equal(t, navLinks("forecast"), strings.Split(page, "\n")[0])
+	uassert.True(t, strings.Contains(page, "## Breaks under ` gno.land/r/a/ `"), page)
+	uassert.True(t, strings.Contains(page, "gno.land/r/a/one"))
+	uassert.True(t, strings.Contains(page, "gno.land/r/a/two"))
+	uassert.False(t, strings.Contains(page, "gno.land/r/b/solo"))
+	uassert.False(t, strings.Contains(page, "gno.land/r/core/in"))
+	uassert.True(t, strings.Contains(page, "[All breaks on v1.9.0]("+baseURL+":forecast/v1.9.0)"))
+	uassert.False(t, strings.Contains(Render("forecast/v1.9.0/owner/co"), "gno.land/r/core/in"), "a namespace is not a prefix match")
+	uassert.True(t, strings.Contains(Render("forecast/v1.9.0/owner/nobody"), "None of the listed breaks are under that namespace."))
+}
+
+func TestForecastPageOneLinksTheOwnerRouteWithAnExample(cur realm, t *testing.T) {
+	seedRoots(cur, t)
+	page := Render("forecast")
+	uassert.True(t, strings.Contains(page, "Find your realm: open ` :forecast/v1.9.0/owner/<namespace> `"), page)
+	uassert.True(t, strings.Contains(page, "For example, [core]("+baseURL+":forecast/v1.9.0/owner/core)."), page)
+}
+
+func TestForecastLaterPagesKeepHeadlineRunLineAndMenu(cur realm, t *testing.T) {
+	seed(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	lines := []string{}
+	for i := 0; i < 60; i++ {
+		lines = append(lines, "gno.land/r/p/r"+strconv.Itoa(i)+"\tfail\tx")
+	}
+	SubmitForecast(cross(cur), "v1.9.0", commit, 100, 60, strings.Join(lines, "\n"))
+	page := Render("forecast/v1.9.0/2")
+	uassert.True(t, strings.Contains(page, "**v1.9.0 breaks 60 of 100 mainnet realms: 60 fail a test.**"), page)
+	uassert.True(t, strings.Contains(page, "Checked 100 realms at block"), page)
+	uassert.True(t, strings.Contains(page, "Ref: **v1.9.0**"), page)
+	uassert.True(t, strings.Contains(page, "## All breaks (page 2 of 3)"), page)
+	uassert.False(t, strings.Contains(page, "## Root causes"))
+}
+
+func TestForecastNotFoundPagesSayWhatIsMissingAndLinkBack(cur realm, t *testing.T) {
+	seedForecast(cur)
+	for p, want := range map[string]string{
+		"forecast/v7.7.7":           "No forecast exists for that ref.",
+		"forecast/x":                "No forecast has that ref.",
+		"forecast/v1.9.0/9":         "The forecast for that ref has 1 page.",
+		"forecast/v1.9.0/x":         "That is not a page number.",
+		"forecast/v1.9.0/owner/a%b": "That is not a namespace.",
+		"forecast/v7.7.7/owner/a":   "No forecast exists for that ref.",
+		"forecast/9":                "The forecast for that ref has 1 page.",
+	} {
+		page := Render(p)
+		uassert.True(t, strings.Contains(page, want), p+": "+page)
+		uassert.True(t, strings.Contains(page, "[Forecast]("+baseURL+":forecast)"), p)
+	}
+}
+
+func TestAboutNamesOnlyTheForecastsItStores(cur realm, t *testing.T) {
+	seed(cur)
+	uassert.True(t, strings.Contains(Render("about"), "None is stored yet."))
+	seedForecast(cur)
+	page := Render("about")
+	uassert.True(t, strings.Contains(page, "Stored for v1.8.1, v1.9.0."), page)
+	uassert.False(t, strings.Contains(page, "master"))
+}
+
+func TestHomeCountsThreeFiledBugs(cur realm, t *testing.T) {
+	seed(cur)
+	page := Render("")
+	uassert.True(t, strings.Contains(page, "**3 Gno bugs filed**"))
+	uassert.True(t, strings.Contains(page, "a new trigger for [#5694]"))
 }

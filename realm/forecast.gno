@@ -2,6 +2,7 @@ package doppelgopher
 
 import (
 	"chain/runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -10,7 +11,7 @@ import (
 )
 
 const (
-	// mainnetRef is the release mainnet runs. A break there is already live, so forecasts mark it apart.
+	// mainnetRef is the release mainnet runs, so forecasts mark the breaks that also fail there.
 	mainnetRef = "v1.8.1"
 
 	KindRefused = "refused"
@@ -138,14 +139,22 @@ func validBreakPath(p string) bool {
 	if !strings.HasPrefix(p, breakPathPrefix) || len(p) == len(breakPathPrefix) || len(p) > maxBreakPath {
 		return false
 	}
-	for i := len(breakPathPrefix); i < len(p); i++ {
-		c := p[i]
+	return pathChars(p[len(breakPathPrefix):])
+}
+
+func pathChars(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
 		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-' || c == '/'
 		if !ok {
 			return false
 		}
 	}
 	return true
+}
+
+func validNamespace(ns string) bool {
+	return ns != "" && len(ns) <= 64 && !strings.Contains(ns, "/") && pathChars(ns)
 }
 
 func forecastOf(ref string) *Forecast {
@@ -183,7 +192,89 @@ func headlineForecast() *Forecast {
 }
 
 func (f *Forecast) headline() string {
-	return f.Ref + " breaks " + strconv.Itoa(f.Broken) + " of " + strconv.Itoa(f.Total) + " mainnet realms"
+	out := f.Ref + " breaks " + strconv.Itoa(f.Broken) + " of " + strconv.Itoa(f.Total) + " mainnet realms"
+	if split := f.split(); split != "" {
+		out += ": " + split
+	}
+	return out
+}
+
+// split says how many listed breaks refuse to deploy and how many fail a test. It is empty when rows are missing, since the split would then be a guess.
+func (f *Forecast) split() string {
+	if f.Broken == 0 || f.Broken != len(f.Breaks) {
+		return ""
+	}
+	refused := 0
+	for _, b := range f.Breaks {
+		if b.Kind == KindRefused {
+			refused++
+		}
+	}
+	var parts []string
+	if refused == 1 {
+		parts = append(parts, "1 refuses to deploy")
+	} else if refused > 1 {
+		parts = append(parts, strconv.Itoa(refused)+" refuse to deploy")
+	}
+	failed := len(f.Breaks) - refused
+	if failed == 1 {
+		parts = append(parts, "1 fails a test")
+	} else if failed > 1 {
+		parts = append(parts, strconv.Itoa(failed)+" fail a test")
+	}
+	return strings.Join(parts, ", ")
+}
+
+type root struct {
+	path   string
+	reason string
+	count  int
+}
+
+// roots groups the breaks by the package that causes them, most realms first.
+// A reason "dep <pkg>: why" names <pkg> as the cause. Any other break is its own cause.
+func (f *Forecast) roots() []root {
+	var out []root
+	at := map[string]int{}
+	for i := range f.Breaks {
+		path, reason := f.Breaks[i].Path, f.Breaks[i].Reason
+		if strings.HasPrefix(reason, "dep ") {
+			if pkg, why, ok := strings.Cut(reason[len("dep "):], ":"); ok && strings.HasPrefix(pkg, "gno.land/") && len(pkg) <= maxBreakPath && pathChars(pkg) {
+				path, reason = pkg, strings.TrimSpace(why)
+			}
+		}
+		if n, seen := at[path]; seen {
+			out[n].count++
+		} else {
+			at[path] = len(out)
+			out = append(out, root{path: path, reason: reason, count: 1})
+		}
+	}
+	sort.Sort(byCount(out))
+	return out
+}
+
+type byCount []root
+
+func (s byCount) Len() int      { return len(s) }
+func (s byCount) Swap(i, j int) { s[i], s[j] = s[j], s[i] }
+func (s byCount) Less(i, j int) bool {
+	if s[i].count != s[j].count {
+		return s[i].count > s[j].count
+	}
+	return s[i].path < s[j].path
+}
+
+func (r root) namespace() string {
+	parts := strings.Split(r.path, "/")
+	if len(parts) < 3 || !validNamespace(parts[2]) {
+		return ""
+	}
+	return parts[2]
+}
+
+func ownerURL(ref, ns string) string {
+	return baseURL + ":forecast/" + ref + "/owner/" + ns
 }
 
 func (f *Forecast) breaksPath(path string) bool {
@@ -218,7 +309,11 @@ func forecastFacts(fc *Forecast) string {
 	if fc.Broken == 0 {
 		return out + "None of them break."
 	}
-	out += strconv.Itoa(fc.Broken) + " break."
+	out += strconv.Itoa(fc.Broken) + " break"
+	if split := fc.split(); split != "" {
+		out += " (" + split + ")"
+	}
+	out += "."
 	listed := "of them"
 	if fc.Broken > len(fc.Breaks) {
 		out += " This page lists the first " + strconv.Itoa(len(fc.Breaks)) + "."
@@ -269,7 +364,7 @@ func forecastRow(fc *Forecast, b *Break) string {
 	line := "- " + link + " **" + b.Kind + "**"
 	if base := forecastOf(mainnetRef); base != nil && fc.Ref != mainnetRef {
 		if base.breaksPath(b.Path) {
-			line += ", already breaks on " + mainnetRef
+			line += ", also fails on " + mainnetRef
 		} else {
 			line += ", new"
 		}
@@ -280,8 +375,8 @@ func forecastRow(fc *Forecast, b *Break) string {
 	return line
 }
 
-const forecastExplainer = "A realm breaks on a ref when its deploy is refused or one of its tests fails there. " +
-	mainnetRef + " is the release mainnet runs, so a break there is live today and a break only on a later ref is new."
+const forecastExplainer = "A realm breaks on a ref when its deploy is refused or one of its tests fails in our sandbox there. " +
+	"A break on " + mainnetRef + " means the realm fails our sandbox check on the release mainnet runs. A break only on a later ref is new."
 
 // defaultForecast is the forecast the page opens on: the headline one, else the newest ref.
 func defaultForecast() *Forecast {
@@ -318,6 +413,96 @@ func refSwitch(shown, first string) string {
 	return "Ref: " + strings.Join(parts, " | ")
 }
 
+const maxRootRows = 100
+
+func forecastMissing(what string) string {
+	return missing(what + " Back to the [Forecast](" + baseURL + ":forecast).")
+}
+
+func renderForecastRoute(arg string) string {
+	if page, ok := pageNumber(arg); ok {
+		return renderForecast("", page)
+	}
+	ref, rest, _ := strings.Cut(arg, "/")
+	if !validForecastRef(ref) {
+		return forecastMissing("No forecast has that ref.")
+	}
+	if strings.HasPrefix(rest, "owner/") {
+		return renderForecastOwner(ref, rest[len("owner/"):])
+	}
+	page, ok := pageNumber(rest)
+	if !ok {
+		return forecastMissing("That is not a page number.")
+	}
+	return renderForecast(ref, page)
+}
+
+func forecastTop(fc *Forecast, first *Forecast) string {
+	return "**" + fc.headline() + ".**\n\n" + forecastExplainer + "\n\n" + refSwitch(fc.Ref, first.Ref) + "\n\n" +
+		"## " + fc.Ref + "\n\n" + releaseLink(fc.Ref) + ": " + forecastFacts(fc) + "\n\n"
+}
+
+func forecastRoots(fc *Forecast) string {
+	roots := fc.roots()
+	if len(roots) == 0 {
+		return ""
+	}
+	example := ""
+	for _, r := range roots {
+		if ns := r.namespace(); ns != "" {
+			example = " For example, [" + ns + "](" + ownerURL(fc.Ref, ns) + ")."
+			break
+		}
+	}
+	var b strings.Builder
+	b.WriteString("Find your realm: open " + inlineCode(":forecast/"+fc.Ref+"/owner/<namespace>") + " with your user name or address as the namespace." + example + "\n\n")
+	b.WriteString("## Root causes\n\n" + plural(len(roots), "package") + " cause these breaks. A root links to every break under its owner.\n\n")
+	b.WriteString("| Root package | Reason | Realms broken |\n| --- | --- | ---: |\n")
+	for i, r := range roots {
+		if i == maxRootRows {
+			b.WriteString("\nAnd " + plural(len(roots)-maxRootRows, "more root") + ".\n")
+			break
+		}
+		cell := inlineCode(r.path)
+		if ns := r.namespace(); ns != "" {
+			cell = "[" + cell + "](" + ownerURL(fc.Ref, ns) + ")"
+		}
+		b.WriteString("| " + cell + " | " + escapeMarkdown(r.reason) + " | " + strconv.Itoa(r.count) + " |\n")
+	}
+	return b.String() + "\n"
+}
+
+func renderForecastOwner(ref, ns string) string {
+	if official == "" {
+		return noOfficial("forecast")
+	}
+	first := defaultForecast()
+	if first == nil {
+		return forecastMissing("No forecast has been submitted yet.")
+	}
+	fc := forecastOf(ref)
+	if fc == nil {
+		return forecastMissing("No forecast exists for that ref.")
+	}
+	if !validNamespace(ns) {
+		return forecastMissing("That is not a namespace. Use a user name or an address.")
+	}
+	prefix := breakPathPrefix + ns + "/"
+	var b strings.Builder
+	b.WriteString(nav("forecast") + "\n\n# Forecast\n\n" + forecastTop(fc, first) + "## Breaks under " + inlineCode(prefix) + "\n\n")
+	rows := 0
+	for i := range fc.Breaks {
+		if strings.HasPrefix(fc.Breaks[i].Path, prefix) {
+			b.WriteString(forecastRow(fc, &fc.Breaks[i]) + "\n")
+			rows++
+		}
+	}
+	if rows == 0 {
+		b.WriteString("None of the listed breaks are under that namespace.\n")
+	}
+	return b.String() + "\n[All breaks on " + fc.Ref + "](" + baseURL + ":forecast/" + fc.Ref + ")\n"
+}
+
 func renderForecast(ref string, page int) string {
 	if official == "" {
 		return noOfficial("forecast")
@@ -326,31 +511,30 @@ func renderForecast(ref string, page int) string {
 	first := defaultForecast()
 	if first == nil {
 		if page > 1 || ref != "" {
-			return notFound()
+			return forecastMissing("No forecast has been submitted yet.")
 		}
 		return head + "No forecast has been submitted yet.\n\n" + forecastExplainer + "\n"
 	}
 	fc := first
 	if ref != "" {
 		if fc = forecastOf(ref); fc == nil {
-			return notFound()
+			return forecastMissing("No forecast exists for that ref.")
 		}
 	}
 	pages := pageCount(len(fc.Breaks), forecastPerPage)
 	if page > pages {
-		return notFound()
+		return forecastMissing("The forecast for that ref has " + plural(pages, "page") + ".")
 	}
 	var b strings.Builder
-	b.WriteString(head)
+	b.WriteString(head + forecastTop(fc, first))
 	if page == 1 {
-		b.WriteString("**" + fc.headline() + ".**\n\n" + forecastExplainer + "\n\n")
+		b.WriteString(forecastRoots(fc))
 	}
-	b.WriteString(refSwitch(fc.Ref, first.Ref) + "\n\n")
-	if page == 1 {
-		b.WriteString("## " + fc.Ref + "\n\n" + releaseLink(fc.Ref) + ": " + forecastFacts(fc) + "\n\n")
-	} else {
-		b.WriteString("## " + fc.Ref + " (continued)\n\n")
+	b.WriteString("## All breaks")
+	if pages > 1 {
+		b.WriteString(" (page " + strconv.Itoa(page) + " of " + strconv.Itoa(pages) + ")")
 	}
+	b.WriteString("\n\n")
 	end := minInt(page*forecastPerPage, len(fc.Breaks))
 	for i := (page - 1) * forecastPerPage; i < end; i++ {
 		b.WriteString(forecastRow(fc, &fc.Breaks[i]) + "\n")

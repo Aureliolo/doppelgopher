@@ -27,7 +27,7 @@ var baseURL string
 
 var modes = []string{ModeLang, ModePersist}
 
-// Render serves gnoweb. Views: "" or overview/<mode>, forecast[/page] or forecast/<ref>[/page], releases[/page], differences[/page], about.
+// Render serves gnoweb. Views: "" or overview/<mode>, forecast[/page] or forecast/<ref>[/page] or forecast/<ref>/owner/<namespace>, releases[/page], differences[/page], about.
 // Details: release/<ref>[/page], bucket/<id>[/example|/program|/chart|/releases[/page]], runner/<address>[/page].
 func Render(path string) string {
 	kind, arg, _ := strings.Cut(path, "/")
@@ -41,13 +41,7 @@ func Render(path string) string {
 	case path == "about":
 		return renderAbout()
 	case kind == "forecast":
-		if page, ok := pageNumber(arg); ok {
-			return renderForecast("", page)
-		}
-		ref, rest, _ := strings.Cut(arg, "/")
-		if page, ok := pageNumber(rest); ok && validForecastRef(ref) {
-			return renderForecast(ref, page)
-		}
+		return renderForecastRoute(arg)
 	case kind == "releases":
 		if page, ok := pageNumber(arg); ok {
 			return renderReleases(page)
@@ -549,10 +543,10 @@ func verdictNote() string {
 	return "Verdicts: [what the words mean](" + baseURL + ":about#verdicts)."
 }
 
-const about = "Doppelgopher tells you which Gno release breaks your realm, and where the GnoVM differs from Go. Source and method: [github.com/Aureliolo/doppelgopher](" + repoURL + ").\n\n" +
-	"## What it checks\n\n" +
-	"- **forecast** deploys every realm it is given on each Gno release and on master, runs its tests there, and lists those that are refused or fail.\n" +
-	"- **lang** runs random programs under Go and Gno. Any difference in output, panic or exit counts.\n" +
+const aboutTop = "Doppelgopher tells you which Gno release breaks your realm, and where the GnoVM differs from Go. Source and method: [github.com/Aureliolo/doppelgopher](" + repoURL + ").\n\n" +
+	"## What it checks\n\n"
+
+const about = "- **lang** runs random programs under Go and Gno. Any difference in output, panic or exit counts.\n" +
 	"- **persist** runs random realms three ways: as one transaction, as one transaction per operation, and as one crossing call, which is one call into another realm. Any difference counts.\n\n" +
 	"## Verdicts\n\n" +
 	"A **difference** (the tool calls it a bucket) groups differing cases by one cause.\n\n" +
@@ -565,9 +559,17 @@ const about = "Doppelgopher tells you which Gno release breaks your realm, and w
 	"Only the official runner's runs count on the Overview, Releases and Differences pages. Runs from anyone else show under their own address.\n\n" +
 	"The lang check depends on the Go version it ran with, shown on each release page. Releases checked with different Go versions are not strictly comparable.\n"
 
+func aboutForecast() string {
+	out := "- **forecast** deploys every realm it is given on a Gno release, runs its tests there, and lists those that are refused or fail."
+	if refs := forecastRefs(); len(refs) > 0 {
+		return out + " Stored for " + strings.Join(refs, ", ") + ".\n"
+	}
+	return out + " None is stored yet.\n"
+}
+
 func renderAbout() string {
 	var b strings.Builder
-	b.WriteString(nav("about") + "\n\n# About\n\n" + about)
+	b.WriteString(nav("about") + "\n\n# About\n\n" + aboutTop + aboutForecast() + about)
 	if official != "" {
 		b.WriteString("\n## Who submits\n\nThe official runner is this address:\n\n[`" + official.String() + "`](" + baseURL + ":runner/" + official.String() + ")\n\n")
 		if last := latestRunTime(orderedRefs()); last > 0 {
@@ -684,9 +686,8 @@ func overviewTable(mode string, cols []string) (table string, total int) {
 	return b.String(), len(ids)
 }
 
-// The home page's fixed text holds for any data. The bug list is the four Gno issues this work filed or extended.
 const (
-	intro = "Doppelgopher tells you which Gno release breaks your realm. It deploys your realm on every Gno release and on master, runs its tests there, " +
+	intro = "Doppelgopher tells you which Gno release breaks your realm. It deploys your realm on the Gno releases you pick, runs its tests there, " +
 		"and names the first release that breaks it. It also diffs the GnoVM against Go, to find bugs in Gno itself."
 	bugsText = "[#6612](" + issueURL + "6612), [#6613](" + issueURL + "6613), [#6614](" + issueURL + "6614) and a new trigger for [#5694](" + issueURL + "5694#issuecomment-7636894117)."
 )
@@ -699,7 +700,7 @@ func statColumns(newest string, diffs, persist int) string {
 	} else {
 		first = "**No forecast yet**\n\nIt will say how many mainnet realms break on the next release. [Forecast](" + baseURL + ":forecast)"
 	}
-	second := "**4 Gno bugs found**\n\n" + bugsText
+	second := "**3 Gno bugs filed**\n\n" + bugsText
 	third := "**" + plural(diffs, "difference") + "**\n\nbetween Go and Gno on " + newest + ". [See them](" + baseURL + ":differences)"
 	if persist > 0 {
 		third += "\n\nAlso " + plural(persist, "persist difference") + ", where one transaction and many disagree."
@@ -712,7 +713,7 @@ func forecastAlert() string {
 	if fc == nil {
 		return ""
 	}
-	return "> [!WARNING] " + fc.headline() + "\n> The forecast lists each realm, and says whether it already breaks on " + mainnetRef + ", the release mainnet runs. [Open the forecast](" + baseURL + ":forecast).\n\n"
+	return "> [!WARNING] " + fc.headline() + "\n> The forecast groups the breaks by root cause, and says whether each also fails our sandbox check on " + mainnetRef + ", the release mainnet runs. [Open the forecast](" + baseURL + ":forecast).\n\n"
 }
 
 func renderOverview(mode string) string {
