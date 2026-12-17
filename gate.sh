@@ -34,6 +34,13 @@ gno_env="$(bash scripts/gno.sh)"
 eval "$gno_env"
 : "${DOPPELGOPHER_GNO:?gno cli did not build}"
 
+echo "== commit subjects"
+if [ -n "$(git log --format=%H origin/main..HEAD)" ]; then
+	bash scripts/check-commits.sh origin/main..HEAD
+else
+	echo "no commits ahead of origin/main, skipped"
+fi
+
 echo "== go test"
 # The tests carry their own 10 minute limits, so the package timeout must sit well above them.
 go test -timeout 30m ./...
