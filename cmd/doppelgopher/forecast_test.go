@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,7 +13,12 @@ import (
 	"github.com/Aureliolo/doppelgopher/internal/forecast"
 )
 
-const flagOut = "-out"
+const (
+	flagOut     = "-out"
+	flagRealm   = "-realm"
+	flagRemote  = "-remote"
+	cmdForecast = "forecast"
+)
 
 func sampleForecast(commits map[string]string) *forecast.Forecast {
 	return &forecast.Forecast{
@@ -102,7 +109,7 @@ func TestForecastSubmitNeedsTheChainFlags(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 
-	got := run([]string{"forecast", "-submit"}, &out, &errOut)
+	got := run([]string{cmdForecast, "-submit"}, &out, &errOut)
 
 	if got != 2 || !strings.Contains(errOut.String(), "-realm") {
 		t.Fatalf("exit %d, stderr %q", got, errOut.String())
@@ -154,5 +161,109 @@ func TestForecastConsoleListsTestsPartlyRunWithTheReason(t *testing.T) {
 		"tests partly run gno.land/r/b at master: 2 test files need gno.land/p/x",
 	) {
 		t.Fatalf("lines %q", lines)
+	}
+}
+
+func writeSample(t *testing.T, f *forecast.Forecast) string {
+	t.Helper()
+
+	data, err := f.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(t.TempDir(), forecastFile)
+
+	err = os.WriteFile(path, data, reportMode)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+func fromArgs(path string, extra ...string) []string {
+	return append([]string{
+		cmdForecast, "-from", path, flagRealm, "gno.land/r/x", flagRemote, "http://r",
+		flagChainID, "c", "-key", "k", "-submit", "-dry",
+	}, extra...)
+}
+
+func TestForecastFromSubmitsTheSameCallsAsTheResultItCameFrom(t *testing.T) {
+	t.Parallel()
+
+	sha := func(c string) string { return strings.Repeat(c, 40) }
+	f := sampleForecast(map[string]string{refMaster: sha("b"), refV181: sha("a")})
+
+	calls, err := forecastCalls(f, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errOut bytes.Buffer
+
+	summary := filepath.Join(t.TempDir(), "s.md")
+	if got := run(fromArgs(writeSample(t, f), "-summary", summary), &out, &errOut); got != 0 {
+		t.Fatalf("exit %d, %q", got, errOut.String())
+	}
+
+	for _, call := range calls {
+		if !strings.Contains(out.String(), call.Args[1]) {
+			t.Errorf("no command for %s in %q", call.Args[0], out.String())
+		}
+	}
+
+	if strings.Count(out.String(), "SubmitForecast") != len(calls) {
+		t.Errorf("calls differ: %q", out.String())
+	}
+
+	_, err = os.Stat(summary)
+	if err != nil {
+		t.Errorf("summary not written: %v", err)
+	}
+}
+
+func TestForecastFromWithoutTheBaselineSendsNothing(t *testing.T) {
+	t.Parallel()
+
+	f := sampleForecast(map[string]string{refMaster: strings.Repeat("b", 40)})
+	f.Refs = []string{refMaster}
+
+	var out, errOut bytes.Buffer
+
+	got := run(fromArgs(writeSample(t, f)), &out, &errOut)
+	if got != 2 || !strings.Contains(errOut.String(), mainnetRef) || out.Len() != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", got, out.String(), errOut.String())
+	}
+}
+
+func TestForecastFromRefusesBadFiles(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	notJSON := filepath.Join(dir, "a.json")
+	other := filepath.Join(dir, "b.json")
+
+	err := os.WriteFile(notJSON, []byte("nope"), reportMode)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.WriteFile(other, []byte("{\"tool\":\"doppelgopher\",\"format\":2}"), reportMode)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, path := range map[string]string{
+		"missing":  filepath.Join(dir, "none.json"),
+		"not json": notJSON,
+		"format":   other,
+	} {
+		var out, errOut bytes.Buffer
+
+		got := run([]string{cmdForecast, "-from", path}, &out, &errOut)
+		if got != 2 || errOut.Len() == 0 {
+			t.Errorf("%s: exit %d, stderr %q", name, got, errOut.String())
+		}
 	}
 }
