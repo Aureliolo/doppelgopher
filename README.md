@@ -46,7 +46,7 @@ go build -o doppelgopher ./cmd/doppelgopher
 
 `examples/cur` is a small realm with a local variable named `cur`. From v1.9.0, `cur` is a contextual keyword, so the deploy is refused and the tests are not run. The command exits with code 1 and prints this table. Progress lines go to stderr.
 
-`examples/shadow` is a second example. It declares a variable that shadows another inside a `switch` case with `fallthrough`, a pattern Gno handles differently from Go. Run it the same way: `./doppelgopher releases -pkg examples/shadow -refs v1.8.1,v1.9.0,master`.
+`examples/shadow` is a second example. A `switch` case shadows a variable and then falls through. v1.8.1 uses the shadowing value, so its test fails. v1.9.0 and `master` pass. The first break is v1.8.1, and the realm is fine from v1.9.0. Run it the same way: `./doppelgopher releases -pkg examples/shadow -refs v1.8.1,v1.9.0,master`.
 
 ```
 gnomod.toml gno: 0.9
