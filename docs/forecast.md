@@ -30,7 +30,7 @@ The Markdown summary and the console give, per ref, "checked T, broken B, could 
 
 A realm that cannot be fetched is skipped, with its reason. A realm whose check could not run is `error`, with its reason. Neither is dropped. Each realm that could not be checked is listed with its reason, then each break with its path, ref, kind and reason.
 
-A realm whose tests could not run, for example because a test-only import is not on the chain, counts as checked and ok. Its reason says the tests were not run. Realms are deployed as the creator their `gnomod.toml` names, or the address in their path.
+When a test file needs a test-only import that is not on the chain, only that file is dropped. The other tests run, and the realm is marked "tests partly run". Realms are deployed as the creator their `gnomod.toml` names, or the address in their path.
 
 ## Sending it to the board
 

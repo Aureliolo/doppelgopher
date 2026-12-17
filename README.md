@@ -9,7 +9,9 @@
 
 Doppelgopher checks your Gno realm against each Gno release you name, from v1.7.0 by default, and checks every Gno release against Go. It names the first release where your realm stops deploying or its tests fail. It also finds bugs in Gno itself.
 
-Gno v1.9.0 breaks real code. It refuses four of the 15 public realm repositories we tried, which all deploy on v1.8.1. Each uses a local variable named `cur`. See [the 15 realms](docs/realm-authors.md#running-it-on-15-realms).
+Gno v1.9.0 breaks 156 mainnet realms that pass today, out of 1033. Mainnet runs v1.8.1, where 10 realms are already broken. On v1.9.0 and on `master`, 165 are. The new breaks have three main causes: `cur` declared outside the first parameter of a crossing function, now a contextual keyword (83), a shadowed builtin `address` (37) and a shadowed builtin `cap` (31). Two more are a filetest gas diff, and three are other test failures. See [the forecast](docs/forecast.md).
+
+Most breaks come through an import. The 165 broken realms trace back to 54 packages. Gnoswap, the biggest app on the chain, has 17 of its 39 realms fail on v1.9.0, and 16 of them pass on v1.8.1 today. Three of them shadow `address` themselves and the rest import one. One package, its gns token realm, breaks 19 realms on its own.
 
 ## See it live
 
@@ -24,7 +26,9 @@ The scoreboard realm runs on Gno mainnet. It shows each Gno release, each differ
 
 ## What it found
 
-Three new issues filed on gnolang/gno and one new trigger for an open issue, four Gno bugs in all. Each names the check that found it.
+The forecast is a read-only run of every `gno.land/r/` realm on mainnet on 17 Dec 2026, with Gno `master` at f85cc19. It checked 1033 realms at each ref and skipped none. Seven checks ran with some test files dropped, marked "tests partly run". The older catalogue below comes from a separate run of the release-by-release check on 15 public realm repositories. Four of them are refused on v1.9.0 and all deploy on v1.8.1. Each uses a local variable named `cur`. See [the 15 realms](docs/realm-authors.md#running-it-on-15-realms).
+
+Doppelgopher also found Gno bugs. Three new issues filed on gnolang/gno and one new trigger for an open issue, four Gno bugs in all. Each names the check that found it.
 
 - [gnolang/gno#6612](https://github.com/gnolang/gno/issues/6612): Gno cannot recover a nil pointer dereference through a pointer to an unnamed struct. Found by `lang`.
 - [gnolang/gno#6613](https://github.com/gnolang/gno/issues/6613): `append` grows capacity only to the new length, so `append` loops cost quadratic gas and `io.ReadAll` calls `Read` once per byte. Found by `lang`.
