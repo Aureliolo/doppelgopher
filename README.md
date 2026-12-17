@@ -9,7 +9,7 @@
 
 Doppelgopher checks your Gno realm against each Gno release you name, from v1.7.0 by default, and checks every Gno release against Go. It names the first release where your realm stops deploying or its tests fail. It also finds bugs in Gno itself.
 
-Gno v1.9.0 breaks 156 mainnet realms that pass today, out of 1033. Mainnet runs v1.8.1, where 10 realms are broken. On v1.9.0 and `master` 165 are, the same set. The new breaks have three main causes: `cur` declared outside the first parameter of a crossing function, now a contextual keyword (83), a shadowed builtin `address` (37) and a shadowed builtin `cap` (31). Two more are a filetest gas diff, and three are other test failures. See [the forecast](docs/forecast.md).
+Gno v1.9.0 breaks 156 mainnet realms that pass today, out of 1033. Mainnet runs v1.8.1, where 10 realms are already broken. On v1.9.0 and on `master`, 165 are. The new breaks have three main causes: `cur` declared outside the first parameter of a crossing function, now a contextual keyword (83), a shadowed builtin `address` (37) and a shadowed builtin `cap` (31). Two more are a filetest gas diff, and three are other test failures. See [the forecast](docs/forecast.md).
 
 Most breaks come through an import. The 165 broken realms trace back to 54 packages. Gnoswap, the biggest app on the chain, has 17 of its 39 realms fail on v1.9.0, and 16 of them pass on v1.8.1 today. Three of them shadow `address` themselves and the rest import one. One package, its gns token realm, breaks 19 realms on its own.
 
