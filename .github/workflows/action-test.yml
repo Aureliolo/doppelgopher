@@ -23,8 +23,8 @@ jobs:
             code: "1"
             first: v1.9.0
           - example: shadow
-            code: "1"
-            first: v1.8.1
+            code: "0"
+            first: ""
           - example: tally
             code: "0"
             first: ""

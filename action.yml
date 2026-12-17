@@ -9,7 +9,7 @@ inputs:
     default: .
   refs:
     description: Comma list of Gno refs to check.
-    default: v1.8.1,v1.9.0,master
+    default: v1.9.0,master
   deps:
     description: Comma list of directories of packages the realm imports, in deploy order.
     default: ""
