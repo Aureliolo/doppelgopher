@@ -128,3 +128,31 @@ func TestForecastSubmitsWantTwoHundredMillionGasUnlessTold(t *testing.T) {
 		t.Fatalf("gas %d, %v", c.target.GasWanted, err)
 	}
 }
+
+func TestForecastHelpShowsTheTwoHundredMillionGasDefault(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	fs, _ := forecastChainFlags(&out)
+	fs.PrintDefaults()
+
+	if !strings.Contains(out.String(), "(default 200000000)") {
+		t.Fatalf("help:\n%s", out.String())
+	}
+}
+
+func TestForecastConsoleListsTestsPartlyRunWithTheReason(t *testing.T) {
+	t.Parallel()
+
+	f := sampleForecast(nil)
+	f.Realms[1].Results[0].Partial = "2 test files need gno.land/p/x"
+
+	lines := strings.Join(uncheckedLines(f), "\n")
+	if !strings.Contains(
+		lines,
+		"tests partly run gno.land/r/b at master: 2 test files need gno.land/p/x",
+	) {
+		t.Fatalf("lines %q", lines)
+	}
+}

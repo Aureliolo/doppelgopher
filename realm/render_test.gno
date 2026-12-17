@@ -1229,30 +1229,27 @@ func TestForecastReasonsAreInertInGnoweb(cur realm, t *testing.T) {
 	uassert.Equal(t, "a b", escapeMarkdown("   a b  "))
 }
 
-func TestForecastReasonCutMarkOnlyAtTheRunnersLimit(cur realm, t *testing.T) {
-	short := strings.Repeat("ab ", 60) + "end"
-	uassert.True(t, len(short) < maxBreakReason)
-	uassert.Equal(t, short, reasonText(short))
-	atLimit := strings.Repeat("word ", 39) + strings.Repeat("x", maxBreakReason-195)
-	uassert.Equal(t, maxBreakReason, len(atLimit))
-	uassert.Equal(t, strings.Repeat("word ", 39)+strings.Repeat("x", maxBreakReason-195)+"...", reasonText(atLimit))
-	dashes := strings.Repeat("- ", 100)
-	uassert.Equal(t, maxBreakReason, len(dashes))
-	uassert.True(t, strings.HasSuffix(reasonText(dashes), "..."))
-	uassert.True(t, len(reasonText(dashes)) > 3)
-}
-
-func TestForecastReasonAtTheByteLimitIsMarkedCut(cur realm, t *testing.T) {
+func TestForecastShowsAStoredReasonAsIsWithNoCutMarkOfItsOwn(cur realm, t *testing.T) {
 	seed(cur)
 	testing.SetRealm(testing.NewUserRealm(alice))
-	long := strings.Repeat("word ", 38) + "halfwo"
-	long += strings.Repeat("x", maxBreakReason-len(long))
-	uassert.Equal(t, maxBreakReason, len(long))
-	SubmitForecast(cross(cur), "v1.9.0", commit, 10, 1, "gno.land/r/a/one\tfail\t"+long)
+	full := strings.Repeat("word ", 38) + strings.Repeat("x", maxBreakReason-190)
+	uassert.Equal(t, maxBreakReason, len(full))
+	uassert.Equal(t, full, escapeMarkdown(full))
+	SubmitForecast(cross(cur), "v1.9.0", commit, 10, 1, "gno.land/r/a/one\tfail\t"+full)
+	uassert.True(t, strings.Contains(Render("forecast"), full+"\n"), Render("forecast"))
+	cut := strings.Repeat("word ", 38) + "word..."
+	SubmitForecast(cross(cur), "v1.9.0", commit, 10, 1, "gno.land/r/a/one\tfail\t"+cut)
+	uassert.True(t, strings.Contains(Render("forecast"), "word...\n"), Render("forecast"))
+	uassert.False(t, strings.Contains(Render("forecast"), "......"))
+}
+
+func TestForecastReasonOfOnlySpacesLeavesNoStrayBackslash(cur realm, t *testing.T) {
+	seed(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	SubmitForecast(cross(cur), "v1.9.0", commit, 10, 1, "gno.land/r/a/one\tfail\t   ")
 	page := Render("forecast")
-	uassert.True(t, strings.Contains(page, long+"...\n"), page)
-	SubmitForecast(cross(cur), "v1.9.0", commit, 10, 1, "gno.land/r/a/one\tfail\tshort reason")
-	uassert.True(t, strings.Contains(Render("forecast"), "\n  short reason\n"))
+	uassert.True(t, strings.Contains(page, "**fail**\n"), page)
+	uassert.False(t, strings.Contains(page, "**fail**\\"), page)
 }
 
 func TestForecastRowsUseACodeSpanForThePath(cur realm, t *testing.T) {

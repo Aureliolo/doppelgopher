@@ -24,14 +24,21 @@ const (
 	StatusError = "error"
 )
 
-// MaxReason is the longest reason, in bytes, that the scoreboard takes.
-const MaxReason = 200
+const (
+	// MaxReason is the longest reason, in bytes, that the scoreboard takes.
+	MaxReason = 200
+	// cutMark ends a reason that was cut. minWordCut is how far into the reason a word boundary may cut it.
+	cutMark    = "..."
+	minWordCut = 150
+)
 
 // RefResult is what one ref says about one realm.
 type RefResult struct {
 	Ref    string `json:"ref"`
 	Status string `json:"status"`
 	Reason string `json:"reason,omitempty"`
+	// Partial says why the realm's tests only partly ran at this ref, empty when they all did.
+	Partial string `json:"partial,omitempty"`
 }
 
 // Broken reports whether the realm is refused at the ref or a test fails there.
@@ -194,6 +201,9 @@ func describe(r Realm) string {
 	parts := make([]string, len(r.Results))
 	for i, res := range r.Results {
 		parts[i] = res.Ref + " " + res.Status
+		if res.Partial != "" {
+			parts[i] += " (tests partly run)"
+		}
 	}
 
 	return r.Path + ": " + strings.Join(parts, ", ")
@@ -229,13 +239,20 @@ func checkRealm(cfg *Config, r ready) Realm {
 }
 
 func refResult(ref string, res *releases.Result) RefResult {
-	out := RefResult{Ref: ref, Status: StatusOK, Reason: ""}
+	out := RefResult{Ref: ref, Status: StatusOK, Reason: "", Partial: ""}
+
+	if res.Skipped != "" {
+		out.Partial = reasonLine(res.Skipped)
+	}
 
 	switch {
 	case res.Refused != "":
 		out.Status, out.Reason = StatusRefused, reasonLine(
 			filePosition.ReplaceAllString(
-				depDir.ReplaceAllStringFunc(res.Refused, packagePath),
+				depDir.ReplaceAllStringFunc(
+					localPath.ReplaceAllString(res.Refused, ""),
+					packagePath,
+				),
 				"$1",
 			),
 		)
@@ -254,6 +271,9 @@ func refResult(ref string, res *releases.Result) RefResult {
 
 	return out
 }
+
+// localPath is an absolute Windows path, up to and including its last directory, whatever spaces its names hold.
+var localPath = regexp.MustCompile(`[A-Za-z]:[\\/](?:[^\\/:"<>|]+[\\/])+`)
 
 // filePosition is the file and line of an error, at the start of a reason or after its dep prefix. The text after
 // it says what is wrong, and the board shows the realm and the ref already.
@@ -293,9 +313,11 @@ func errorReason(s string) string {
 	return reasonLine(s)
 }
 
-// reasonLine is the first line of s, printable, at most MaxReason bytes.
+// reasonLine is the first line of s, printable, without local paths, at most MaxReason bytes. A line that is cut ends
+// in cutMark, inside the limit.
 func reasonLine(s string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	line = localPath.ReplaceAllString(line, "")
 
 	line = strings.Map(func(r rune) rune {
 		if r == utf8.RuneError || !unicode.IsPrint(r) {
@@ -310,16 +332,16 @@ func reasonLine(s string) string {
 		return line
 	}
 
-	cut := MaxReason
+	cut := MaxReason - len(cutMark)
 	for !utf8.RuneStart(line[cut]) {
 		cut--
 	}
 
-	if space := strings.LastIndexByte(line[:cut], ' '); space > 0 {
+	if space := strings.LastIndexByte(line[:cut], ' '); space >= minWordCut {
 		cut = space
 	}
 
-	return strings.TrimSpace(line[:cut])
+	return strings.TrimSpace(line[:cut]) + cutMark
 }
 
 // Checked is how many realms were checked at ref, the ones whose check at it ran.
@@ -359,6 +381,21 @@ func (f *Forecast) Breaks(ref string) []Break {
 						Break{Path: r.Path, Ref: refName, Kind: res.Status, Reason: res.Reason},
 					)
 				}
+			}
+		}
+	}
+
+	return out
+}
+
+// PartlyRun lists the checks whose tests only partly ran, by path.
+func (f *Forecast) PartlyRun() []Unchecked {
+	var out []Unchecked
+
+	for _, r := range f.Realms {
+		for _, res := range r.Results {
+			if res.Partial != "" {
+				out = append(out, Unchecked{Path: r.Path, Ref: res.Ref, Reason: res.Partial})
 			}
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Aureliolo/doppelgopher/internal/forecast"
 	"github.com/Aureliolo/doppelgopher/internal/releases"
@@ -26,16 +27,18 @@ const (
 )
 
 const (
-	fileLib   = "lib.gno"
-	fileShop  = "shop.gno"
-	fileA     = "a.gno"
-	realmPath = "gno.land/r/demo/shop"
-	libPath   = "gno.land/p/demo/lib"
-	basePath  = "gno.land/p/demo/base"
-	exPath    = "gno.land/p/nt/ufmt/v0"
-	refMaster = "master"
-	refMain   = "v1.8.1"
-	dirMode   = 0o700
+	fileLib      = "lib.gno"
+	fileShop     = "shop.gno"
+	fileShopTest = "shop_test.gno"
+	fileBase     = "base.gno"
+	fileA        = "a.gno"
+	realmPath    = "gno.land/r/demo/shop"
+	libPath      = "gno.land/p/demo/lib"
+	basePath     = "gno.land/p/demo/base"
+	exPath       = "gno.land/p/nt/ufmt/v0"
+	refMaster    = "master"
+	refMain      = "v1.8.1"
+	dirMode      = 0o700
 )
 
 // chainFiles is a fake chain: package path to file name to text.
@@ -65,22 +68,33 @@ type fakeChain struct {
 	count int
 }
 
-func (c *fakeChain) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+type query struct {
+	body       []byte
+	path, data string
+}
+
+// readQuery is the request's body, its path and its decoded data.
+func readQuery(r *http.Request) query {
 	body, _ := io.ReadAll(r.Body)
 
 	var req queryBody
 
 	_ = json.Unmarshal(body, &req)
-
 	raw, _ := base64.StdEncoding.DecodeString(req.Params.Data)
+
+	return query{body: body, path: req.Params.Path, data: string(raw)}
+}
+
+func (c *fakeChain) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	q := readQuery(r)
 
 	c.mu.Lock()
 	c.count++
 	c.mu.Unlock()
 
-	answer := c.file(string(raw))
-	if strings.HasPrefix(req.Params.Path, "vm/qpaths") {
-		answer = baseAnswer{Error: nil, Data: c.paths(string(raw)), Log: ""}
+	answer := c.file(q.data)
+	if strings.HasPrefix(q.path, "vm/qpaths") {
+		answer = baseAnswer{Error: nil, Data: c.paths(q.data), Log: ""}
 	}
 
 	type response struct {
@@ -250,11 +264,11 @@ func TestResolveFetchesWhatTheExamplesLackAndDepsComeFirst(t *testing.T) {
 
 	client, _ := serve(t, chainFiles{
 		realmPath: {
-			fileShop:        goFile("shop", libPath, exPath, "strings"),
-			"shop_test.gno": goFile("shop_test", realmPath),
+			fileShop:     goFile("shop", libPath, exPath, "strings"),
+			fileShopTest: goFile("shop_test", realmPath),
 		},
 		libPath:  {fileLib: goFile("lib", basePath, exPath)},
-		basePath: {"base.gno": goFile("base")},
+		basePath: {fileBase: goFile("base")},
 	}, 1000)
 
 	f := forecast.NewFetcher(client, t.TempDir(), 2)
@@ -503,6 +517,13 @@ func resolveFiles(t *testing.T, files chainFiles) (releases.Deps, error) {
 	t.Helper()
 
 	client, _ := serve(t, files, 1000)
+
+	return resolveWith(t, client)
+}
+
+func resolveWith(t *testing.T, client *forecast.Client) (releases.Deps, error) {
+	t.Helper()
+
 	f := forecast.NewFetcher(client, t.TempDir(), 2)
 
 	realm, err := f.Package(context.Background(), realmPath)
@@ -523,11 +544,11 @@ func TestResolveKeepsTestOnlyImportsOutOfTheDeploy(t *testing.T) {
 
 	got, err := resolveFiles(t, chainFiles{
 		realmPath: {
-			fileShop:        goFile("shop", libPath),
-			"shop_test.gno": goFile("shop_test", basePath),
+			fileShop:     goFile("shop", libPath),
+			fileShopTest: goFile("shop_test", basePath),
 		},
 		libPath:  {fileLib: goFile("lib")},
-		basePath: {"base.gno": goFile("base")},
+		basePath: {fileBase: goFile("base")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -535,12 +556,12 @@ func TestResolveKeepsTestOnlyImportsOutOfTheDeploy(t *testing.T) {
 
 	if len(got.Deploy) != 1 || !strings.HasSuffix(got.Deploy[0], "gno.land__p__demo__lib") ||
 		len(got.TestOnly) != 1 || !strings.HasSuffix(got.TestOnly[0], "gno.land__p__demo__base") ||
-		got.TestOnlyErr != nil {
+		len(got.TestOnlyMissing) != 0 {
 		t.Fatalf("got %+v", got)
 	}
 }
 
-func TestResolveOfAMissingTestOnlyImportIsNotAnError(t *testing.T) {
+func TestResolveOfAMissingTestOnlyImportListsItAndIsNotAnError(t *testing.T) {
 	t.Parallel()
 
 	got, err := resolveFiles(t, chainFiles{realmPath: {
@@ -551,8 +572,84 @@ func TestResolveOfAMissingTestOnlyImportIsNotAnError(t *testing.T) {
 		t.Fatalf("resolve failed: %v", err)
 	}
 
-	if !errors.Is(got.TestOnlyErr, forecast.ErrFetch) || len(got.Deploy) != 0 {
+	if !slices.Equal(got.TestOnlyMissing, []string{basePath}) || len(got.Deploy) != 0 {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// flaky answers HTTP 400 for the first fails queries about the package that holds bad, then like the fake chain.
+type flaky struct {
+	chain *fakeChain
+	bad   string
+	fails int
+	mu    sync.Mutex
+}
+
+func (f *flaky) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	q := readQuery(r)
+
+	f.mu.Lock()
+	fail := strings.HasPrefix(q.data, f.bad) && f.fails > 0
+
+	if fail {
+		f.fails--
+	}
+
+	f.mu.Unlock()
+
+	if fail {
+		http.Error(w, "busy", http.StatusBadRequest)
+
+		return
+	}
+
+	r.Body = io.NopCloser(strings.NewReader(string(q.body)))
+	f.chain.ServeHTTP(w, r)
+}
+
+func serveFlaky(t *testing.T, files chainFiles, bad string, fails int) *forecast.Client {
+	t.Helper()
+
+	srv := httptest.NewServer(&flaky{
+		chain: &fakeChain{files: files, limit: 1000, mu: sync.Mutex{}, count: 0},
+		bad:   bad, fails: fails, mu: sync.Mutex{},
+	})
+	t.Cleanup(srv.Close)
+
+	c := forecast.NewClient(srv.URL)
+	c.Wait = 0
+
+	return c
+}
+
+func TestResolveOfAFailedTestOnlyFetchIsAnErrorNotTestsNotRun(t *testing.T) {
+	t.Parallel()
+
+	client := serveFlaky(t, chainFiles{
+		realmPath: {fileShop: goFile("shop"), fileShopTest: goFile("shop_test", basePath)},
+		basePath:  {fileBase: goFile("base")},
+	}, basePath, 1000)
+
+	_, err := resolveWith(t, client)
+	if !errors.Is(err, forecast.ErrFetch) || errors.Is(err, forecast.ErrNotAvailable) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAFailedFetchIsTriedAgainOnTheNextAskButAMissingPackageIsNot(t *testing.T) {
+	t.Parallel()
+
+	client := serveFlaky(t, chainFiles{basePath: {fileBase: goFile("base")}}, basePath, 1)
+	f := forecast.NewFetcher(client, t.TempDir(), 1)
+
+	_, err := f.Package(context.Background(), basePath)
+	if err == nil {
+		t.Fatal("the first ask should fail")
+	}
+
+	_, err = f.Package(context.Background(), basePath)
+	if err != nil {
+		t.Fatalf("the second ask should fetch again: %v", err)
 	}
 }
 
@@ -610,12 +707,78 @@ func TestReasonsDropTheFilePositionAndCutAtAWordBoundary(t *testing.T) {
 	got := runRefused(t, long).Realms[0].Results[0].Reason
 
 	if strings.Contains(got, "x.gno") || len(got) > forecast.MaxReason ||
-		!strings.HasSuffix(got, "word") {
+		!strings.HasSuffix(got, "word...") {
 		t.Fatalf("reason %q", got)
 	}
 
 	fromDep := "dep C:\\w\\gno.land__p__demo__lib: gno.land/p/demo/lib/lib.gno:206:2: `cur` is a keyword"
 	if got = runRefused(t, fromDep).Realms[0].Results[0].Reason; got != "dep gno.land/p/demo/lib: `cur` is a keyword" {
 		t.Fatalf("reason %q", got)
+	}
+}
+
+func TestACutReasonKeepsMostOfItsTextAndEndsWithTheCutMark(t *testing.T) {
+	t.Parallel()
+
+	long := "a " + strings.Repeat("x", 300)
+	got := runRefused(t, long).Realms[0].Results[0].Reason
+
+	if len(got) != forecast.MaxReason || !strings.HasSuffix(got, "...") ||
+		!strings.HasPrefix(got, "a xxx") {
+		t.Fatalf("reason %q (%d bytes)", got, len(got))
+	}
+
+	multi := strings.Repeat("é", 150)
+	got = runRefused(t, multi).Realms[0].Results[0].Reason
+
+	if len(got) > forecast.MaxReason || !strings.HasSuffix(got, "é...") || !utf8.ValidString(got) {
+		t.Fatalf("reason %q (%d bytes)", got, len(got))
+	}
+
+	exact := strings.Repeat("y", forecast.MaxReason)
+	if got = runRefused(t, exact).Realms[0].Results[0].Reason; got != exact {
+		t.Fatalf("an exact fit was cut: %q", got)
+	}
+}
+
+func TestLocalPathsWithSpacesNeverReachAReason(t *testing.T) {
+	t.Parallel()
+
+	for _, in := range []string{
+		"dep C:\\Users\\Some One\\out\\src\\gno.land__p__demo__lib: lib.gno:1:1: bad",
+		"C:\\Users\\Some One\\out\\src\\gno.land__r__demo__x\\x.gno:3:1: bad",
+		"open C:\\Users\\Some One\\AppData\\Local\\doppelgopher\\gno\\y.gno: bad",
+	} {
+		got := runRefused(t, in).Realms[0].Results[0].Reason
+		if strings.Contains(got, "Some") || strings.Contains(got, "C:") ||
+			!strings.Contains(got, "bad") {
+			t.Errorf("%q gave %q", in, got)
+		}
+	}
+}
+
+func TestTestsPartlyRunAreCountedAndListedWithTheReason(t *testing.T) {
+	t.Parallel()
+
+	got := runChecker(t, &constant{res: releases.Result{
+		Tests:   releases.TestsPass,
+		Skipped: "2 test files need gno.land/p/x, which is not on the chain",
+	}, err: nil})
+
+	res := got.Realms[0].Results[0]
+	if res.Status != forecast.StatusOK || !strings.Contains(res.Partial, "gno.land/p/x") ||
+		len(got.PartlyRun()) != 1 {
+		t.Fatalf("result %+v", res)
+	}
+
+	md := got.Markdown()
+	for _, want := range []string{"## Tests partly run", "gno.land/p/x, which is not on the chain"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("summary lacks %q:\n%s", want, md)
+		}
+	}
+
+	if !strings.Contains(got.Headline(), "tests partly run 1") {
+		t.Errorf("headline lacks the count:\n%s", got.Headline())
 	}
 }

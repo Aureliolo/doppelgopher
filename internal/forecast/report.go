@@ -47,30 +47,33 @@ func (f *Forecast) Markdown() string {
 		}
 	}
 
-	if unchecked := f.Unchecked(); len(unchecked) > 0 {
-		lines = append(
-			lines,
-			"",
-			"## Could not check",
-			"",
-			"| realm | ref | reason |",
-			"| --- | --- | --- |",
-		)
-
-		for _, u := range unchecked {
-			lines = append(
-				lines,
-				fmt.Sprintf(
-					"| %s | %s | %s |",
-					cell(u.Path),
-					cell(cmp.Or(u.Ref, "all")),
-					cell(u.Reason),
-				),
-			)
-		}
-	}
+	lines = appendTable(lines, "Tests partly run", f.PartlyRun())
+	lines = appendTable(lines, "Could not check", f.Unchecked())
 
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// appendTable adds a section of rows, none when there are none. A row without a ref holds for all of them.
+func appendTable(lines []string, title string, rows []Unchecked) []string {
+	if len(rows) == 0 {
+		return lines
+	}
+
+	lines = append(lines, "", "## "+title, "", "| realm | ref | reason |", "| --- | --- | --- |")
+
+	for _, u := range rows {
+		lines = append(
+			lines,
+			fmt.Sprintf(
+				"| %s | %s | %s |",
+				cell(u.Path),
+				cell(cmp.Or(u.Ref, "all")),
+				cell(u.Reason),
+			),
+		)
+	}
+
+	return lines
 }
 
 // Headline says per ref how many realms were checked, how many of those are broken and how many could not be checked,
@@ -85,6 +88,13 @@ func (f *Forecast) Headline() string {
 				"- %s: checked %d, broken %d, could not check %d",
 				ref, f.Checked(ref), len(f.Breaks(ref)), f.Errors(ref)+f.Skipped(),
 			),
+		)
+	}
+
+	if n := len(f.PartlyRun()); n > 0 {
+		lines = append(
+			lines,
+			fmt.Sprintf("- tests partly run %d (realm, ref) checks, listed below.", n),
 		)
 	}
 

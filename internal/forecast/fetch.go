@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
@@ -67,6 +65,8 @@ func (f *Fetcher) Package(ctx context.Context, path string) (string, error) {
 
 	f.mu.Unlock()
 
+	defer f.forgetFailure(path, entry)
+
 	entry.once.Do(func() {
 		entry.dir = filepath.Join(f.Dir, strings.ReplaceAll(path, "/", pathJoin))
 
@@ -114,20 +114,13 @@ func importsOf(dir string, keep func(name string) bool) ([]string, error) {
 	}
 
 	set := map[string]bool{}
-	fset := token.NewFileSet()
 
 	for _, name := range files {
 		if !keep(name) {
 			continue
 		}
 
-		parsed, err := parser.ParseFile(fset, name, nil, parser.ImportsOnly)
-		if err != nil {
-			continue
-		}
-
-		for _, spec := range parsed.Imports {
-			imp, _ := strconv.Unquote(spec.Path.Value)
+		for _, imp := range releases.ImportsOf(name) {
 			if strings.HasPrefix(imp, gnoLand) {
 				set[imp] = true
 			}
@@ -186,8 +179,9 @@ func (r *resolver) visit(imports []string, order *[]string) error {
 }
 
 // Resolve lists the package directories that pkg needs and the ref's examples lack, each after the ones it imports.
-// Deploy holds what the non-test files need. TestOnly holds what only the tests need, and a failure to fetch one of
-// those is TestOnlyErr, not an error. It is the Resolve of a releases.Builder.
+// Deploy holds what the non-test files need. TestOnly holds what only the tests need. A test import that the chain does
+// not hold is listed in TestOnlyMissing, so only the test files that need it are left out. Any other failure to fetch
+// is an error. It is the Resolve of a releases.Builder.
 func (f *Fetcher) Resolve(ctx context.Context, pkg, examples string) (releases.Deps, error) {
 	mod, err := gnomod.ParseDir(pkg)
 	if err != nil {
@@ -213,12 +207,34 @@ func (f *Fetcher) Resolve(ctx context.Context, pkg, examples string) (releases.D
 		return releases.Deps{}, err
 	}
 
-	out.TestOnlyErr = r.visit(testImports, &out.TestOnly)
-	if out.TestOnlyErr != nil {
-		out.TestOnly = nil
+	for _, imp := range testImports {
+		err = r.visit([]string{imp}, &out.TestOnly)
+
+		switch {
+		case errors.Is(err, ErrNotAvailable):
+			out.TestOnlyMissing = append(out.TestOnlyMissing, imp)
+		case err != nil:
+			return releases.Deps{}, err
+		default:
+		}
 	}
 
 	return out, nil
+}
+
+// forgetFailure drops a failed fetch so the next ask tries again. Only a package the chain does not hold stays a miss,
+// since a busy node or a timeout says nothing about the package.
+func (f *Fetcher) forgetFailure(path string, entry *fetched) {
+	if entry.err == nil || errors.Is(entry.err, ErrNotAvailable) {
+		return
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.done[path] == entry {
+		delete(f.done, path)
+	}
 }
 
 // download writes the package into dir, which appears only when it is complete.

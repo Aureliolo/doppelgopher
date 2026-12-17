@@ -92,8 +92,7 @@ func newForecastFlags(fs *flag.FlagSet) *forecastFlags {
 
 // forecastChainFlags are the chain flags with the gas limit a forecast submit needs, which -gas-wanted still sets.
 func forecastChainFlags(stderr io.Writer) (*flag.FlagSet, *chainFlags) {
-	fs, c := newChainFlags("forecast", stderr)
-	c.target.GasWanted = forecastGas
+	fs, c := newChainFlagsWithGas("forecast", stderr, forecastGas)
 
 	return fs, c
 }
@@ -133,9 +132,26 @@ func forecastCmd(args []string, stdout, stderr io.Writer) int {
 
 	say(stdout, result.Headline())
 
-	for _, u := range result.Unchecked() {
-		say(
-			stdout,
+	for _, line := range uncheckedLines(result) {
+		say(stdout, line)
+	}
+
+	if !o.submit {
+		return 0
+	}
+
+	return submitForecastResult(c, result, stdout, stderr)
+}
+
+// uncheckedLines are the console lines for the realms that were not fully checked: first the ones that could not be
+// checked, then the ones whose tests only partly ran.
+func uncheckedLines(result *forecast.Forecast) []string {
+	unchecked, partly := result.Unchecked(), result.PartlyRun()
+	lines := make([]string, 0, len(unchecked)+len(partly))
+
+	for _, u := range unchecked {
+		lines = append(
+			lines,
 			fmt.Sprintf(
 				"could not check %s at %s: %s",
 				u.Path,
@@ -145,11 +161,11 @@ func forecastCmd(args []string, stdout, stderr io.Writer) int {
 		)
 	}
 
-	if !o.submit {
-		return 0
+	for _, u := range partly {
+		lines = append(lines, fmt.Sprintf("tests partly run %s at %s: %s", u.Path, u.Ref, u.Reason))
 	}
 
-	return submitForecastResult(c, result, stdout, stderr)
+	return lines
 }
 
 func submitForecastResult(c *chainFlags, result *forecast.Forecast, stdout, stderr io.Writer) int {

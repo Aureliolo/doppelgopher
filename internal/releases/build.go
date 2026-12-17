@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -11,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -59,10 +62,10 @@ type Builder struct {
 }
 
 // Deps are the packages a package needs. Deploy ones go on the chain before it, in order. TestOnly ones are only
-// copied into the test workspace. TestOnlyErr says why they could not be had, which leaves the tests not run.
+// copied into the test workspace. TestOnlyMissing are the test imports that are not on the chain: the test files that
+// import one of them are left out of the run.
 type Deps struct {
-	Deploy, TestOnly []string
-	TestOnlyErr      error
+	Deploy, TestOnly, TestOnlyMissing []string
 }
 
 // build is the outcome of building one ref, made once however many packages are checked at it.
@@ -101,6 +104,7 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 	}
 
 	if res.Refused != "" {
+		res.Refused = string(scrub([]byte(res.Refused), "", t.gnoRoot, userCache()))
 		res.Tests = TestsNotRun
 		res.Notes = depHint(res.Refused, t.gnoRoot, ref.Name)
 
@@ -388,12 +392,6 @@ func (b *Builder) test(t tools, pkg string, deps Deps, res *Result) error {
 		return err
 	}
 
-	if deps.TestOnlyErr != nil {
-		res.Tests, res.Notes = TestsNotRun, deps.TestOnlyErr.Error()
-
-		return nil
-	}
-
 	ws, err := os.MkdirTemp(b.Work, "ws-")
 	if err != nil {
 		return fmt.Errorf("make workspace: %w", err)
@@ -406,12 +404,23 @@ func (b *Builder) test(t tools, pkg string, deps Deps, res *Result) error {
 		return err
 	}
 
+	allGone, err := dropMissing(dir, deps.TestOnlyMissing, res)
+	if err != nil || allGone {
+		return err
+	}
+
 	cmd := exec.Command(t.gno, "test", "-v", ".") //nolint:gosec,noctx // a binary built above
 	cmd.Dir = dir
 
 	cmd.Env = append(os.Environ(), "GNOROOT="+t.gnoRoot, "GNOHOME="+filepath.Join(ws, "home"))
 
 	out, err := cmd.CombinedOutput()
+
+	return outcome(t, ws, out, err, res)
+}
+
+// outcome records what gno test's output and exit say about the package.
+func outcome(t tools, ws string, out []byte, err error, res *Result) error {
 	if err == nil {
 		res.Tests = TestsPass
 
@@ -423,7 +432,7 @@ func (b *Builder) test(t tools, pkg string, deps Deps, res *Result) error {
 		return fmt.Errorf("gno test: %w", err)
 	}
 
-	out = scrub(out, ws)
+	out = scrub(out, ws, t.gnoRoot, userCache())
 
 	if toolFault.Match(out) {
 		return fmt.Errorf("gno test: %w\n%s", err, out)
@@ -440,12 +449,126 @@ func (b *Builder) test(t tools, pkg string, deps Deps, res *Result) error {
 	return nil
 }
 
-// scrub removes the workspace's own path from gno's output, so a reason names the package and not this machine.
-func scrub(out []byte, ws string) []byte {
-	root := filepath.Join(ws, "src") + string(filepath.Separator)
-	out = bytes.ReplaceAll(out, []byte(root), nil)
+// dropMissing leaves out the test files that need a missing package and records it in res. It reports whether that left
+// no test to run, which makes the outcome TestsNotRun.
+func dropMissing(dir string, missing []string, res *Result) (bool, error) {
+	if len(missing) == 0 {
+		return false, nil
+	}
 
-	return bytes.ReplaceAll(out, []byte(ws), []byte("."))
+	note, err := dropTestsNeeding(dir, missing)
+	if err != nil {
+		return false, err
+	}
+
+	res.Skipped = note
+
+	left, err := hasTests(dir)
+	if err != nil || left {
+		return false, err
+	}
+
+	res.Tests, res.Notes = TestsNotRun, note
+
+	return true, nil
+}
+
+// scrub removes the workspace's own path and every given root from gno's output, so a reason names the package and not
+// this machine. A root is matched with either kind of slash.
+func scrub(out []byte, ws string, roots ...string) []byte {
+	if ws != "" {
+		root := filepath.Join(ws, "src") + string(filepath.Separator)
+		out = bytes.ReplaceAll(out, []byte(root), nil)
+		out = bytes.ReplaceAll(out, []byte(ws), []byte("."))
+	}
+
+	for _, r := range roots {
+		if r == "" {
+			continue
+		}
+
+		for _, form := range []string{r, filepath.ToSlash(r)} {
+			out = bytes.ReplaceAll(out, []byte(form+"/"), nil)
+			out = bytes.ReplaceAll(out, []byte(form+string(filepath.Separator)), nil)
+			out = bytes.ReplaceAll(out, []byte(form), nil)
+		}
+	}
+
+	return out
+}
+
+// userCache is the user's cache directory, empty when there is none.
+func userCache() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+
+	return dir
+}
+
+// ImportsOf are the import paths of the .gno file, none when it does not parse.
+func ImportsOf(name string) []string {
+	parsed, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
+	if err != nil {
+		return nil
+	}
+
+	out := make([]string, 0, len(parsed.Imports))
+
+	for _, spec := range parsed.Imports {
+		imp, _ := strconv.Unquote(spec.Path.Value)
+		out = append(out, imp)
+	}
+
+	return out
+}
+
+// dropTestsNeeding deletes the test files in dir that import one of the missing packages and says which and why.
+// A file that does not parse stays: gno reports it.
+func dropTestsNeeding(dir string, missing []string) (string, error) {
+	var (
+		dropped []string
+		needed  []string
+	)
+
+	for _, pattern := range []string{"*_test.gno", "*_filetest.gno"} {
+		files, err := filepath.Glob(filepath.Join(dir, pattern))
+		if err != nil {
+			return "", fmt.Errorf("find tests: %w", err)
+		}
+
+		for _, name := range files {
+			for _, imp := range ImportsOf(name) {
+				if !slices.Contains(missing, imp) {
+					continue
+				}
+
+				err = os.Remove(name)
+				if err != nil {
+					return "", fmt.Errorf("remove %s: %w", filepath.Base(name), err)
+				}
+
+				dropped = append(dropped, filepath.Base(name))
+				if !slices.Contains(needed, imp) {
+					needed = append(needed, imp)
+				}
+
+				break
+			}
+		}
+	}
+
+	if len(dropped) == 0 {
+		return "", nil
+	}
+
+	slices.Sort(needed)
+
+	return fmt.Sprintf(
+		"%d test files need %s, which is not on the chain",
+		len(dropped), strings.Join(needed, ", "),
+	), nil
 }
 
 // depHint says to pass -dep when the refusal is an import that is neither standard library nor in the ref's examples.
