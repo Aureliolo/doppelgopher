@@ -27,7 +27,7 @@ eval "$(bash scripts/gno.sh)"
 ./doppelgopher validate persist.json
 ```
 
-`scripts/gno.sh` clones Gno v1.8.1 into `.cache` in the repo, checks its commit and builds the `gno` binary. It prints one line of `export` commands that the `eval` runs, which sets three variables. A git warning that the tag "is not a commit" is harmless.
+`scripts/gno.sh` clones Gno v1.9.0 into `.cache` in the repo, checks its commit and builds the `gno` binary. It prints one line of `export` commands that the `eval` runs, which sets three variables. A git warning that the tag "is not a commit" is harmless.
 
 `lang` prints `wrote lang.json`. `persist` prints nothing. `validate` prints `ok` for each report. With these seeds you get 9 buckets from `lang.json` and 1 from `persist.json`. A different Go release can change the `lang` buckets.
 
@@ -74,4 +74,4 @@ The lists are embedded in the binary, so rebuild after a change. Both `lang` and
 
 ## Checks before a change
 
-`bash gate.sh` is the one check before a change. It runs gofmt, `go vet`, golangci-lint, the Go tests, a copy check and the realm tests. The copy check is jscpd through `npx`, so it needs Node. Last, it starts a throwaway local `gnoland` node, deploys the realm there and submits a report. It builds Gno v1.8.1 on the first run. Nothing is sent to a public chain.
+`bash gate.sh` is the one check before a change. It runs gofmt, `go vet`, golangci-lint, the Go tests, a copy check and the realm tests. The copy check is jscpd through `npx`, so it needs Node. Last, it starts a throwaway local `gnoland` node, deploys the realm there and submits a report. It builds Gno v1.9.0 on the first run. Nothing is sent to a public chain.
