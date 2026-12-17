@@ -152,6 +152,10 @@ The tools below are close to parts of Doppelgopher.
 - [docs/deploy-realm.md](docs/deploy-realm.md): deploying your own copy of the board
 - [docs/report-format.md](docs/report-format.md): the run report
 
+## Contributing
+
+Every commit subject follows [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(optional scope)!: description`, at most 72 characters. The types are feat, fix, docs, style, refactor, perf, test, build, ci, chore and revert. `bash gate.sh` and CI check it with `scripts/check-commits.sh`.
+
 ## Licence and credits
 
 MIT. See [LICENSE](LICENSE).
