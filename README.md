@@ -17,7 +17,7 @@ Most breaks come through an import. The 165 broken realms trace back to 54 packa
 
 The scoreboard realm runs on Gno mainnet. It shows each Gno release, each difference found and the forecast for mainnet realms.
 
-- [Doppelgopher on gno.land](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/doppelgopher)
+- [Doppelgopher on gno.land](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/v2/doppelgopher)
 - To see the tool run without installing it, open [this GitHub Actions run](https://github.com/Aureliolo/doppelgopher/actions/runs/49794900722) on the two example realms, `examples/cur` and `examples/shadow`.
 
 ![The scoreboard home page: what Doppelgopher is, the forecast headline and the Gno bugs found](docs/assets/readme-home.png)
@@ -99,7 +99,7 @@ The step fails when a ref breaks the realm. The table appears in the job summary
 ./doppelgopher forecast -out forecast-out -summary forecast.md
 ```
 
-The [forecast reference](docs/forecast.md) has the flags, the counts and how to send the result to the board. The headline counts for each ref are on the [board](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/doppelgopher).
+The [forecast reference](docs/forecast.md) has the flags, the counts and how to send the result to the board. The headline counts for each ref are on the [board](https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/v2/doppelgopher).
 
 ## How it works
 
