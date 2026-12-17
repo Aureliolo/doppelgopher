@@ -17,7 +17,7 @@ Live scoreboard on mainnet: https://gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgq
 
 Testnet scoreboard on Onyx: https://onyx.testnets.gno.land/r/g1kdhy7jlnxp7fu5smkp82aytm78w0kgqdwr8k3y/board5/doppelgopher
 
-The mainnet board holds runs submitted by hand, and the nightly job fills the Onyx testnet board.
+The mainnet board holds runs submitted by hand.
 
 `realm/gnomod.toml` names `gno.land/r/doppelgopher/doppelgopher`, which is the local name. The deployed paths are the mainnet and Onyx ones above.
 

@@ -1,9 +1,9 @@
-name: action
+name: action-test
 on:
   push:
     branches: [main, action]
   pull_request:
-    paths: [action.yml, .github/workflows/action.yml]
+    paths: [action.yml, .github/workflows/action-test.yml]
   workflow_dispatch:
 permissions:
   contents: read
