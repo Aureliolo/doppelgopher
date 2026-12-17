@@ -29,11 +29,11 @@ writes the key to a temporary folder and passes the password to gnokey on its in
 A report holds the Gno ref and commit, the Go version, the seed, case counts and, for each bucket,
 a title and one minimal example program with its two outputs. It holds no key, address or
 environment variable. The scoreboard realm is public chain data, so anything sent to it is public.
-A forecast reads realms already public on the chain and sends nothing.
+A forecast reads realms already public on the chain, and sends its result to the board only with `-submit`.
 
 ### What the Action can do
 
-The Action runs with the workflow's token. Its own steps do not use the token. The examples and
+The Action runs with the workflow's token. Its setup-go step uses the token, read only, to download Go. The examples and
 this repository's workflows ask only for `contents: read`. It builds Doppelgopher from the
 Action's own source and clones Gno from github.com/gnolang/gno at the refs you name. It sends
 nothing to a chain.

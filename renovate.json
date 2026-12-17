@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:best-practices",
-    ":semanticCommitsDisabled"
+    ":semanticCommits"
   ],
   "timezone": "Europe/Zurich",
   "schedule": [
@@ -15,9 +15,6 @@
     ]
   },
   "separateMajorMinor": false,
-  "commitMessageAction": "Raise",
-  "commitMessageTopic": "{{depName}}",
-  "commitMessageExtra": "to {{newVersion}}",
   "vulnerabilityAlerts": {
     "enabled": false
   },
