@@ -36,9 +36,14 @@ func TestReleasesOutsideTheCloneSaysToPassSrc(t *testing.T) {
 	pkg := t.TempDir()
 	writePkg(t, pkg, "gno.land/r/demo/probe", "probe", curRealm)
 
-	var out, errOut bytes.Buffer
+	wantSrcHint(t, []string{cmdReleases, flagPkg, pkg, flagRefs, refV181, flagSrc, t.TempDir()})
+}
 
-	args := []string{cmdReleases, flagPkg, pkg, flagRefs, refV181, flagSrc, t.TempDir()}
+// wantSrcHint runs the command and wants exit 2 with the hint to pass -src.
+func wantSrcHint(t *testing.T, args []string) {
+	t.Helper()
+
+	var out, errOut bytes.Buffer
 	if got := run(args, &out, &errOut); got != 2 || !strings.Contains(errOut.String(), "-src DIR") {
 		t.Fatalf("exit %d, stderr %q", got, errOut.String())
 	}

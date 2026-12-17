@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -46,7 +47,7 @@ type Builder struct {
 	Deps []string
 	// Resolve, when set, replaces Deps with the deps of one package, given the ref's examples directory.
 	// Its error is returned by Check as it is.
-	Resolve func(pkg, examples string) ([]string, error)
+	Resolve func(pkg, examples string) (Deps, error)
 	// CacheDir holds the finished builds of refs, keyed by commit, for later runs. Empty means no cache.
 	CacheDir string
 
@@ -55,6 +56,13 @@ type Builder struct {
 
 	mu     sync.Mutex
 	builds map[string]*build
+}
+
+// Deps are the packages a package needs. Deploy ones go on the chain before it, in order. TestOnly ones are only
+// copied into the test workspace. TestOnlyErr says why they could not be had, which leaves the tests not run.
+type Deps struct {
+	Deploy, TestOnly []string
+	TestOnlyErr      error
 }
 
 // build is the outcome of building one ref, made once however many packages are checked at it.
@@ -76,7 +84,7 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 		return Result{}, err
 	}
 
-	deps := b.Deps
+	deps := Deps{Deploy: b.Deps}
 
 	if b.Resolve != nil {
 		deps, err = b.Resolve(pkg, filepath.Join(t.gnoRoot, "examples"))
@@ -87,7 +95,7 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 
 	res := Result{Ref: ref.Name}
 
-	res.Refused, err = deploy(t, pkg, deps)
+	res.Refused, err = deploy(t, pkg, deps.Deploy)
 	if err != nil {
 		return Result{}, err
 	}
@@ -350,8 +358,7 @@ func workspace(t tools, pkg string, deps []string, ws string) (string, error) {
 		os.MkdirAll(root, dirMode),
 		os.WriteFile(filepath.Join(root, "gnowork.toml"), nil, fileMode),
 		copyTree(examples, filepath.Join(root, "gno.land")),
-		// A package that is also in the examples replaces them, never mixes with them.
-		os.RemoveAll(dir),
+		removeFiles(dir),
 		copyTree(pkg, dir),
 	)
 
@@ -362,7 +369,7 @@ func workspace(t tools, pkg string, deps []string, ws string) (string, error) {
 		}
 
 		depDir := filepath.Join(root, filepath.FromSlash(depMod.Module))
-		err = errors.Join(err, os.RemoveAll(depDir), copyTree(dep, depDir))
+		err = errors.Join(err, removeFiles(depDir), copyTree(dep, depDir))
 	}
 
 	if err != nil {
@@ -373,12 +380,18 @@ func workspace(t tools, pkg string, deps []string, ws string) (string, error) {
 }
 
 // test runs the package's tests and filetests with the ref's gno and records the outcome and the first failure in res.
-func (b *Builder) test(t tools, pkg string, deps []string, res *Result) error {
+func (b *Builder) test(t tools, pkg string, deps Deps, res *Result) error {
 	res.Tests = TestsNone
 
 	found, err := hasTests(pkg)
 	if err != nil || !found {
 		return err
+	}
+
+	if deps.TestOnlyErr != nil {
+		res.Tests, res.Notes = TestsNotRun, deps.TestOnlyErr.Error()
+
+		return nil
 	}
 
 	ws, err := os.MkdirTemp(b.Work, "ws-")
@@ -388,7 +401,7 @@ func (b *Builder) test(t tools, pkg string, deps []string, res *Result) error {
 
 	defer func() { _ = os.RemoveAll(ws) }()
 
-	dir, err := workspace(t, pkg, deps, ws)
+	dir, err := workspace(t, pkg, slices.Concat(deps.Deploy, deps.TestOnly), ws)
 	if err != nil {
 		return err
 	}
@@ -487,8 +500,8 @@ func detailStart(line, test string) func(string) bool {
 
 // isDiffHeader is a line that frames a filetest's diff or fail line and says nothing about what differed.
 func isDiffHeader(line string) bool {
-	return strings.HasPrefix(line, "--- FAIL: ") || strings.HasPrefix(line, "@@") ||
-		line == "--- Expected" || line == "+++ Actual"
+	return slices.Contains([]string{"Output diff:", "--- Expected", "+++ Actual"}, line) ||
+		strings.HasPrefix(line, "--- FAIL: ") || strings.HasPrefix(line, "@@")
 }
 
 func endsTest(line string) bool {
@@ -510,6 +523,32 @@ func firstReason(out string) string {
 	}
 
 	return "no output"
+}
+
+// removeFiles deletes the files directly in dir, so a package that is also in the examples replaces theirs. Packages
+// below dir are other packages and stay.
+func removeFiles(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("list %s: %w", dir, err)
+	}
+
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+
+		err = os.Remove(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return fmt.Errorf("remove %s: %w", e.Name(), err)
+		}
+	}
+
+	return nil
 }
 
 func copyTree(from, to string) error {

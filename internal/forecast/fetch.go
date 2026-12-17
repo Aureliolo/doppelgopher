@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Aureliolo/doppelgopher/internal/releases"
 	"github.com/gnolang/gno/gnovm/pkg/gnomod"
 )
 
@@ -92,9 +93,21 @@ func (f *Fetcher) Package(ctx context.Context, path string) (string, error) {
 	return entry.dir, entry.err
 }
 
-// Imports are the gno.land packages that the .gno files in dir import, tests included, sorted.
+// isTestFile reports whether a .gno file is a test or a filetest.
+func isTestFile(name string) bool {
+	return strings.HasSuffix(name, "_test.gno") || strings.HasSuffix(name, "_filetest.gno")
+}
+
+// Imports are the gno.land packages that the non-test .gno files in dir import, sorted.
 // A file that does not parse adds nothing: the deploy reports it.
 func Imports(dir string) ([]string, error) {
+	return importsOf(dir, func(name string) bool { return !isTestFile(name) })
+}
+
+// TestImports are the gno.land packages that only the tests and filetests in dir import, sorted.
+func TestImports(dir string) ([]string, error) { return importsOf(dir, isTestFile) }
+
+func importsOf(dir string, keep func(name string) bool) ([]string, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.gno"))
 	if err != nil {
 		return nil, fmt.Errorf("find files: %w", err)
@@ -104,6 +117,10 @@ func Imports(dir string) ([]string, error) {
 	fset := token.NewFileSet()
 
 	for _, name := range files {
+		if !keep(name) {
+			continue
+		}
+
 		parsed, err := parser.ParseFile(fset, name, nil, parser.ImportsOnly)
 		if err != nil {
 			continue
@@ -126,58 +143,82 @@ func Imports(dir string) ([]string, error) {
 	}), nil
 }
 
-// Resolve lists the package directories that pkg needs and the ref's examples lack, each after the ones it imports.
-// It is the Resolve of a releases.Builder.
-func (f *Fetcher) Resolve(ctx context.Context, pkg, examples string) ([]string, error) {
-	var order []string
+// resolver walks the imports of one package. seen holds every path already handled.
+type resolver struct {
+	f        *Fetcher
+	ctx      context.Context //nolint:containedctx // lives for one Resolve call
+	examples string
+	seen     map[string]bool
+}
 
+// visit appends to order the packages of imports that the examples lack, each after the ones it imports.
+func (r *resolver) visit(imports []string, order *[]string) error {
+	for _, imp := range imports {
+		if r.seen[imp] {
+			continue
+		}
+
+		r.seen[imp] = true
+
+		_, err := os.Stat(filepath.Join(r.examples, filepath.FromSlash(imp)))
+		if err == nil {
+			continue
+		}
+
+		depDir, err := r.f.Package(r.ctx, imp)
+		if err != nil {
+			return err
+		}
+
+		deeper, err := Imports(depDir)
+		if err == nil {
+			err = r.visit(deeper, order)
+		}
+
+		if err != nil {
+			return err
+		}
+
+		*order = append(*order, depDir)
+	}
+
+	return nil
+}
+
+// Resolve lists the package directories that pkg needs and the ref's examples lack, each after the ones it imports.
+// Deploy holds what the non-test files need. TestOnly holds what only the tests need, and a failure to fetch one of
+// those is TestOnlyErr, not an error. It is the Resolve of a releases.Builder.
+func (f *Fetcher) Resolve(ctx context.Context, pkg, examples string) (releases.Deps, error) {
 	mod, err := gnomod.ParseDir(pkg)
 	if err != nil {
-		return nil, fmt.Errorf("read gnomod.toml: %w", err)
+		return releases.Deps{}, fmt.Errorf("read gnomod.toml: %w", err)
 	}
 
 	// A test of the package may import the package itself.
-	seen := map[string]bool{mod.Module: true}
+	r := &resolver{f: f, ctx: ctx, examples: examples, seen: map[string]bool{mod.Module: true}}
 
-	var visit func(dir string) error
+	var out releases.Deps
 
-	visit = func(dir string) error {
-		imports, importErr := Imports(dir)
-		if importErr != nil {
-			return importErr
-		}
-
-		for _, imp := range imports {
-			if seen[imp] {
-				continue
-			}
-
-			seen[imp] = true
-
-			_, err = os.Stat(filepath.Join(examples, filepath.FromSlash(imp)))
-			if err == nil {
-				continue
-			}
-
-			depDir, pkgErr := f.Package(ctx, imp)
-			if pkgErr != nil {
-				return pkgErr
-			}
-
-			err = visit(depDir)
-			if err != nil {
-				return err
-			}
-
-			order = append(order, depDir)
-		}
-
-		return nil
+	imports, err := Imports(pkg)
+	if err == nil {
+		err = r.visit(imports, &out.Deploy)
 	}
 
-	err = visit(pkg)
+	if err != nil {
+		return releases.Deps{}, err
+	}
 
-	return order, err
+	testImports, err := TestImports(pkg)
+	if err != nil {
+		return releases.Deps{}, err
+	}
+
+	out.TestOnlyErr = r.visit(testImports, &out.TestOnly)
+	if out.TestOnlyErr != nil {
+		out.TestOnly = nil
+	}
+
+	return out, nil
 }
 
 // download writes the package into dir, which appears only when it is complete.

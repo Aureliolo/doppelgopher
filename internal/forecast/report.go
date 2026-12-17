@@ -1,10 +1,9 @@
 package forecast
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -48,43 +47,53 @@ func (f *Forecast) Markdown() string {
 		}
 	}
 
-	if reasons := f.skippedReasons(); len(reasons) > 0 {
-		lines = append(lines, "", "## Skipped", "", "| realms | reason |", "| --- | --- |")
+	if unchecked := f.Unchecked(); len(unchecked) > 0 {
+		lines = append(
+			lines,
+			"",
+			"## Could not check",
+			"",
+			"| realm | ref | reason |",
+			"| --- | --- | --- |",
+		)
 
-		for _, reason := range slices.Sorted(maps.Keys(reasons)) {
-			lines = append(lines, fmt.Sprintf("| %d | %s |", reasons[reason], cell(reason)))
+		for _, u := range unchecked {
+			lines = append(
+				lines,
+				fmt.Sprintf(
+					"| %s | %s | %s |",
+					cell(u.Path),
+					cell(cmp.Or(u.Ref, "all")),
+					cell(u.Reason),
+				),
+			)
 		}
 	}
 
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// Headline is the count of breaks for each ref, one line each, and the number of realms skipped.
+// Headline says per ref how many realms were checked, how many of those are broken and how many could not be checked,
+// then what the board's total means.
 func (f *Forecast) Headline() string {
 	lines := make([]string, 0, len(f.Refs)+1)
 
 	for _, ref := range f.Refs {
 		lines = append(
 			lines,
-			fmt.Sprintf("- %s breaks %d of %d realms", ref, len(f.Breaks(ref)), f.Checked(ref)),
+			fmt.Sprintf(
+				"- %s: checked %d, broken %d, could not check %d",
+				ref, f.Checked(ref), len(f.Breaks(ref)), f.Errors(ref)+f.Skipped(),
+			),
 		)
 	}
 
-	lines = append(lines, fmt.Sprintf("- %d realms skipped", f.Skipped()))
+	lines = append(
+		lines,
+		"- The board's total is the realms checked (ok plus broken) at that ref, never the ones that could not be checked.",
+	)
 
 	return strings.Join(lines, "\n")
-}
-
-func (f *Forecast) skippedReasons() map[string]int {
-	reasons := map[string]int{}
-
-	for _, r := range f.Realms {
-		if r.Skipped != "" {
-			reasons[r.Skipped]++
-		}
-	}
-
-	return reasons
 }
 
 // BreakLines are the breaks at ref as the scoreboard's SubmitForecast takes them: one "path<TAB>kind<TAB>reason"

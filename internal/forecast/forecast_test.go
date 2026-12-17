@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,9 @@ const (
 )
 
 const (
+	fileLib   = "lib.gno"
+	fileShop  = "shop.gno"
+	fileA     = "a.gno"
 	realmPath = "gno.land/r/demo/shop"
 	libPath   = "gno.land/p/demo/lib"
 	basePath  = "gno.land/p/demo/base"
@@ -178,7 +182,7 @@ func readFile(t *testing.T, parts ...string) string {
 func TestFetchWritesThePackageWithAModuleFileAndKeepsIt(t *testing.T) {
 	t.Parallel()
 
-	client, chain := serve(t, chainFiles{libPath: {"lib.gno": goFile("lib")}}, 1000)
+	client, chain := serve(t, chainFiles{libPath: {fileLib: goFile("lib")}}, 1000)
 	dir := t.TempDir()
 
 	got, err := forecast.NewFetcher(client, dir, 2).Package(context.Background(), libPath)
@@ -246,10 +250,10 @@ func TestResolveFetchesWhatTheExamplesLackAndDepsComeFirst(t *testing.T) {
 
 	client, _ := serve(t, chainFiles{
 		realmPath: {
-			"shop.gno":      goFile("shop", libPath, exPath, "strings"),
+			fileShop:        goFile("shop", libPath, exPath, "strings"),
 			"shop_test.gno": goFile("shop_test", realmPath),
 		},
-		libPath:  {"lib.gno": goFile("lib", basePath, exPath)},
+		libPath:  {fileLib: goFile("lib", basePath, exPath)},
 		basePath: {"base.gno": goFile("base")},
 	}, 1000)
 
@@ -266,13 +270,13 @@ func TestResolveFetchesWhatTheExamplesLackAndDepsComeFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	deps, err := f.Resolve(context.Background(), realm, examples)
+	resolved, err := f.Resolve(context.Background(), realm, examples)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	names := make([]string, len(deps))
-	for i, d := range deps {
+	names := make([]string, len(resolved.Deploy))
+	for i, d := range resolved.Deploy {
 		names[i] = filepath.Base(d)
 	}
 
@@ -286,15 +290,7 @@ func TestResolveFetchesWhatTheExamplesLackAndDepsComeFirst(t *testing.T) {
 func TestResolveOfADepNotOnTheChainWrapsErrFetch(t *testing.T) {
 	t.Parallel()
 
-	client, _ := serve(t, chainFiles{realmPath: {"shop.gno": goFile("shop", libPath)}}, 1000)
-	f := forecast.NewFetcher(client, t.TempDir(), 2)
-
-	realm, err := f.Package(context.Background(), realmPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = f.Resolve(context.Background(), realm, t.TempDir())
+	_, err := resolveFiles(t, chainFiles{realmPath: {fileShop: goFile("shop", libPath)}})
 	if !errors.Is(err, forecast.ErrFetch) || !strings.Contains(err.Error(), libPath) {
 		t.Fatalf("got %v", err)
 	}
@@ -427,7 +423,8 @@ func TestOutputsCarryTheBreaksAndTheErrors(t *testing.T) {
 
 	md := got.Markdown()
 	for _, text := range []string{
-		"master breaks 2 of 3 realms", "| gno.land/r/demo/refused | master | refused | cur is a keyword |", "## Skipped",
+		"master: checked 3, broken 2, could not check 3", "gno.land/r/demo/tool", "tool fault", "gno.land/r/demo/gone",
+		"| gno.land/r/demo/refused | master | refused | cur is a keyword |", "## Could not check",
 	} {
 		if !strings.Contains(md, text) {
 			t.Errorf("summary lacks %q:\n%s", text, md)
@@ -440,19 +437,28 @@ func TestOutputsCarryTheBreaksAndTheErrors(t *testing.T) {
 	}
 }
 
-type constant struct{ res releases.Result }
+type constant struct {
+	res releases.Result
+	err error
+}
 
-func (c *constant) Check(string, releases.Ref) (releases.Result, error) { return c.res, nil }
+func (c *constant) Check(string, releases.Ref) (releases.Result, error) { return c.res, c.err }
 
 func runRefused(t *testing.T, refused string) *forecast.Forecast {
 	t.Helper()
 
-	client, _ := serve(t, chainFiles{pathA: {"a.gno": goFile("a")}}, 1000)
+	return runChecker(t, &constant{res: releases.Result{Refused: refused}, err: nil})
+}
+
+func runChecker(t *testing.T, checker releases.Checker) *forecast.Forecast {
+	t.Helper()
+
+	client, _ := serve(t, chainFiles{pathA: {fileA: goFile("a")}}, 1000)
 
 	got, err := forecast.Run(context.Background(), &forecast.Config{
 		RPC:          rpcName,
 		Paths:        []string{pathA},
-		Checker:      &constant{releases.Result{Refused: refused}},
+		Checker:      checker,
 		Source:       forecast.NewFetcher(client, t.TempDir(), 1),
 		Workers:      1,
 		FetchWorkers: 1,
@@ -473,7 +479,7 @@ func TestADepRefusalNamesThePackageNotTheLocalDirectory(t *testing.T) {
 
 	got := runRefused(t, refused)
 
-	if reason := got.Realms[0].Results[0].Reason; reason != "dep gno.land/p/demo/lib: lib.gno:1:1: bad" {
+	if reason := got.Realms[0].Results[0].Reason; reason != "dep gno.land/p/demo/lib: bad" {
 		t.Fatalf("reason %q", reason)
 	}
 }
@@ -489,5 +495,127 @@ func TestReasonsStayOnePrintableLineWithinTheBoardsLimit(t *testing.T) {
 	if len(one) > forecast.MaxReason || strings.ContainsAny(one, "\n\t\x00") ||
 		!strings.Contains(one, "tab here") {
 		t.Fatalf("reason %q (%d bytes)", one, len(one))
+	}
+}
+
+// resolveFiles puts the files on a fake chain and resolves the realm's imports against empty examples.
+func resolveFiles(t *testing.T, files chainFiles) (releases.Deps, error) {
+	t.Helper()
+
+	client, _ := serve(t, files, 1000)
+	f := forecast.NewFetcher(client, t.TempDir(), 2)
+
+	realm, err := f.Package(context.Background(), realmPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deps, err := f.Resolve(context.Background(), realm, t.TempDir())
+	if err != nil {
+		return deps, fmt.Errorf("resolve: %w", err)
+	}
+
+	return deps, nil
+}
+
+func TestResolveKeepsTestOnlyImportsOutOfTheDeploy(t *testing.T) {
+	t.Parallel()
+
+	got, err := resolveFiles(t, chainFiles{
+		realmPath: {
+			fileShop:        goFile("shop", libPath),
+			"shop_test.gno": goFile("shop_test", basePath),
+		},
+		libPath:  {fileLib: goFile("lib")},
+		basePath: {"base.gno": goFile("base")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.Deploy) != 1 || !strings.HasSuffix(got.Deploy[0], "gno.land__p__demo__lib") ||
+		len(got.TestOnly) != 1 || !strings.HasSuffix(got.TestOnly[0], "gno.land__p__demo__base") ||
+		got.TestOnlyErr != nil {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestResolveOfAMissingTestOnlyImportIsNotAnError(t *testing.T) {
+	t.Parallel()
+
+	got, err := resolveFiles(t, chainFiles{realmPath: {
+		fileShop:                goFile("shop"),
+		"z_broken_filetest.gno": goFile("main", basePath),
+	}})
+	if err != nil {
+		t.Fatalf("resolve failed: %v", err)
+	}
+
+	if !errors.Is(got.TestOnlyErr, forecast.ErrFetch) || len(got.Deploy) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestTestsThatCouldNotRunAreReportedWithTheReason(t *testing.T) {
+	t.Parallel()
+
+	got := runChecker(t, &constant{res: releases.Result{
+		Tests: releases.TestsNotRun,
+		Notes: "test import gno.land/p/x is not on the chain",
+	}, err: nil})
+
+	res := got.Realms[0].Results[0]
+	if res.Status != forecast.StatusOK ||
+		!strings.Contains(res.Reason, "tests not run: test import gno.land/p/x") {
+		t.Fatalf("result %+v", res)
+	}
+}
+
+var errBare = errors.New("gno test: exit status 1\ngno: downloading x\nrealm.gno:3:1: undefined: y")
+
+func TestABareExitReasonCarriesTheFirstUsefulOutputLine(t *testing.T) {
+	t.Parallel()
+
+	res := runChecker(t, &constant{res: releases.Result{}, err: errBare}).Realms[0].Results[0]
+	if res.Status != forecast.StatusError || res.Reason != "gno test: realm.gno:3:1: undefined: y" {
+		t.Fatalf("result %+v", res)
+	}
+}
+
+func TestHeadlineCountsCheckedBrokenAndUncheckedPerRef(t *testing.T) {
+	t.Parallel()
+
+	got := runScripted(t)
+	head := got.Headline()
+
+	for _, want := range []string{
+		"v1.8.1: checked 4, broken 0, could not check 2",
+		"master: checked 3, broken 2, could not check 3",
+		"total",
+	} {
+		if !strings.Contains(head, want) {
+			t.Errorf("headline lacks %q:\n%s", want, head)
+		}
+	}
+
+	if len(got.Unchecked()) != 3 || got.Total(refMaster) != "3" {
+		t.Fatalf("unchecked %+v", got.Unchecked())
+	}
+}
+
+func TestReasonsDropTheFilePositionAndCutAtAWordBoundary(t *testing.T) {
+	t.Parallel()
+
+	long := "gno.land/r/demo/x/x.gno:9:7: " + strings.Repeat("word ", 60)
+	got := runRefused(t, long).Realms[0].Results[0].Reason
+
+	if strings.Contains(got, "x.gno") || len(got) > forecast.MaxReason ||
+		!strings.HasSuffix(got, "word") {
+		t.Fatalf("reason %q", got)
+	}
+
+	fromDep := "dep C:\\w\\gno.land__p__demo__lib: gno.land/p/demo/lib/lib.gno:206:2: `cur` is a keyword"
+	if got = runRefused(t, fromDep).Realms[0].Results[0].Reason; got != "dep gno.land/p/demo/lib: `cur` is a keyword" {
+		t.Fatalf("reason %q", got)
 	}
 }

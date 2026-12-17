@@ -8,11 +8,13 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/gnolang/gno/gnovm/pkg/gnolang"
 	"github.com/gnolang/gno/gnovm/pkg/gnomod"
+	"github.com/gnolang/gno/tm2/pkg/crypto"
 	"github.com/gnolang/gno/tm2/pkg/std"
 )
 
@@ -72,6 +74,46 @@ func (c *chain) deployDeps(examples string, deps []string, deployed map[string]b
 	return nil
 }
 
+// ownerPath is a realm path whose first element is an address, which only that address may deploy.
+var ownerPath = regexp.MustCompile(`^gno\.land/r/(g1[0-9a-z]+)(?:/|$)`)
+
+// creatorOf is who deployed the package on the chain: the creator its gnomod.toml names, else the address in a
+// gno.land/r/g1... path, else the harness's own caller. An address that does not parse is an error, not a refusal.
+func (c *chain) creatorOf(path string, files []*std.MemFile) (crypto.Address, error) {
+	named := ""
+
+	for _, f := range files {
+		if f.Name != modFile {
+			continue
+		}
+
+		mod, err := gnomod.ParseBytes(f.Name, []byte(f.Body))
+		if err == nil {
+			named = mod.AddPkg.Creator
+		}
+	}
+
+	if m := ownerPath.FindStringSubmatch(path); named == "" && m != nil {
+		named = m[1]
+	}
+
+	if named == "" {
+		return c.caller, nil
+	}
+
+	creator, err := crypto.AddressFromBech32(named)
+	if err != nil {
+		return crypto.Address{}, fmt.Errorf(
+			"creator %q of %s is not an address: %w",
+			named,
+			path,
+			err,
+		)
+	}
+
+	return creator, nil
+}
+
 // reason is the refusal's most specific line. The keeper puts the detail, such as the type error, on a message trace.
 func reason(err error) string {
 	_, traces, ok := strings.Cut(fmt.Sprintf("%+v", err), "Msg Traces:\n")
@@ -101,7 +143,12 @@ func (c *chain) deployTree(examples, path, dir string, deployed map[string]bool)
 		return err
 	}
 
-	err = c.deploy(path, mpkg.Files)
+	creator, err := c.creatorOf(path, mpkg.Files)
+	if err != nil {
+		return err
+	}
+
+	err = c.deployAs(creator, path, mpkg.Files)
 	if err != nil {
 		return fmt.Errorf("%w: %s", ErrRefused, reason(err))
 	}

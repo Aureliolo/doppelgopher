@@ -218,7 +218,7 @@ func checkRealm(cfg *Config, r ready) Realm {
 		case err != nil:
 			realm.Results = append(
 				realm.Results,
-				RefResult{Ref: ref.Name, Status: StatusError, Reason: reasonLine(err.Error())},
+				RefResult{Ref: ref.Name, Status: StatusError, Reason: errorReason(err.Error())},
 			)
 		default:
 			realm.Results = append(realm.Results, refResult(ref.Name, &res))
@@ -234,8 +234,13 @@ func refResult(ref string, res *releases.Result) RefResult {
 	switch {
 	case res.Refused != "":
 		out.Status, out.Reason = StatusRefused, reasonLine(
-			depDir.ReplaceAllStringFunc(res.Refused, packagePath),
+			filePosition.ReplaceAllString(
+				depDir.ReplaceAllStringFunc(res.Refused, packagePath),
+				"$1",
+			),
 		)
+	case res.Tests == releases.TestsNotRun:
+		out.Reason = reasonLine("tests not run: " + res.Notes)
 	case res.Tests == releases.TestsFail:
 		out.Status, out.Reason = StatusFail, reasonLine(res.FirstFailure)
 
@@ -250,6 +255,10 @@ func refResult(ref string, res *releases.Result) RefResult {
 	return out
 }
 
+// filePosition is the file and line of an error, at the start of a reason or after its dep prefix. The text after
+// it says what is wrong, and the board shows the realm and the ref already.
+var filePosition = regexp.MustCompile(`(^|dep \S+: )\S+\.gno:\d+(?::\d+)?: `)
+
 // depDir is how the deploy names a dependency: by the directory it was fetched into.
 var depDir = regexp.MustCompile(`dep (?:\S*[\\/])?gno\.land__\S+?:\s`)
 
@@ -259,6 +268,29 @@ func packagePath(m string) string {
 	name = "gno.land__" + strings.TrimSuffix(strings.TrimSpace(name), ":")
 
 	return "dep " + strings.ReplaceAll(name, pathJoin, "/") + ": "
+}
+
+// bareExit is a first line that only says a tool exited.
+var bareExit = regexp.MustCompile(`^(.*?):? exit status \d+$`)
+
+// errorReason is reasonLine of a tool's error, with the first useful line of the tool's output in place of a bare
+// "exit status N".
+func errorReason(s string) string {
+	first, rest, _ := strings.Cut(strings.TrimSpace(s), "\n")
+
+	m := bareExit.FindStringSubmatch(strings.TrimSpace(first))
+	if m == nil {
+		return reasonLine(s)
+	}
+
+	for line := range strings.Lines(rest) {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "gno: downloading") {
+			return reasonLine(m[1] + ": " + line)
+		}
+	}
+
+	return reasonLine(s)
 }
 
 // reasonLine is the first line of s, printable, at most MaxReason bytes.
@@ -281,6 +313,10 @@ func reasonLine(s string) string {
 	cut := MaxReason
 	for !utf8.RuneStart(line[cut]) {
 		cut--
+	}
+
+	if space := strings.LastIndexByte(line[:cut], ' '); space > 0 {
+		cut = space
 	}
 
 	return strings.TrimSpace(line[:cut])
@@ -328,6 +364,45 @@ func (f *Forecast) Breaks(ref string) []Break {
 	}
 
 	return out
+}
+
+// Unchecked is a realm that could not be checked, at one ref or, when Ref is empty, at all of them.
+type Unchecked struct {
+	Path, Ref, Reason string
+}
+
+// Unchecked lists the realms that were skipped and the checks that ended in an error, by path.
+func (f *Forecast) Unchecked() []Unchecked {
+	var out []Unchecked
+
+	for _, r := range f.Realms {
+		if r.Skipped != "" {
+			out = append(out, Unchecked{Path: r.Path, Ref: "", Reason: r.Skipped})
+		}
+
+		for _, res := range r.Results {
+			if res.Status == StatusError {
+				out = append(out, Unchecked{Path: r.Path, Ref: res.Ref, Reason: res.Reason})
+			}
+		}
+	}
+
+	return out
+}
+
+// Errors is how many checks at ref ended in an error.
+func (f *Forecast) Errors(ref string) int {
+	n := 0
+
+	for _, r := range f.Realms {
+		for _, res := range r.Results {
+			if res.Ref == ref && res.Status == StatusError {
+				n++
+			}
+		}
+	}
+
+	return n
 }
 
 // Skipped is how many realms could not be checked.

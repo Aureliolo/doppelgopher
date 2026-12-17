@@ -141,7 +141,7 @@ func TestFailureDetailOfAFiletestFollowsItsFailLine(t *testing.T) {
 		"--- Expected\n+++ Actual\n@@ -1 +1 @@\n-4\n+3\n\n./z_total_filetest.gno failed\nFAIL\t.\t0.02s\n"
 
 	got := failureDetail(out, "./z_total_filetest.gno")
-	if got != "    Output diff:\n    -4\n    +3" {
+	if got != "    -4\n    +3" {
 		t.Fatalf("detail %q", got)
 	}
 }
@@ -153,7 +153,7 @@ func TestFiletestDetailKeepsADiffLineThatSaysFailed(t *testing.T) {
 		"--- Expected\n+++ Actual\n@@ -1 +1 @@\n-transfer ok\n+transfer failed\n\n./z_a_filetest.gno failed\n"
 
 	got := failureDetail(out, "./z_a_filetest.gno")
-	if got != "    Output diff:\n    -transfer ok\n    +transfer failed" {
+	if got != "    -transfer ok\n    +transfer failed" {
 		t.Fatalf("detail %q", got)
 	}
 }
@@ -186,5 +186,70 @@ func TestDepHintOnlyForAnImportTheRefLacks(t *testing.T) {
 		if got := depHint(refused, root, "v1.8.1"); got != "" {
 			t.Errorf("hint %q for %q", got, refused)
 		}
+	}
+}
+
+func writeFiles(t *testing.T, files map[string]string) {
+	t.Helper()
+
+	for path, body := range files {
+		err := errors.Join(
+			os.MkdirAll(filepath.Dir(path), dirMode),
+			os.WriteFile(path, []byte(body), fileMode),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestWorkspaceKeepsAPackageWhoseDepIsItsParent(t *testing.T) {
+	t.Parallel()
+
+	root, pkg, dep, ws := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	writeFiles(t, map[string]string{
+		filepath.Join(root, "examples", "gno.land", "k"): "",
+		filepath.Join(pkg, "relay.gno"):                  "package relay",
+		filepath.Join(pkg, "gnomod.toml"):                "module = \"gno.land/r/a/v9/relay\"\ngno = \"0.9\"\n",
+		filepath.Join(dep, "v9.gno"):                     "package v9",
+		filepath.Join(dep, "gnomod.toml"):                "module = \"gno.land/r/a/v9\"\ngno = \"0.9\"\n",
+	})
+
+	dir, err := workspace(tools{gnoRoot: root}, pkg, []string{dep}, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Stat(filepath.Join(dir, "relay.gno"))
+	if err != nil {
+		t.Fatalf("the package was removed from its own workspace: %v", err)
+	}
+}
+
+func TestWorkspaceKeepsExamplePackagesBelowTheReplacedOne(t *testing.T) {
+	t.Parallel()
+
+	root, pkg, ws := t.TempDir(), t.TempDir(), t.TempDir()
+	vm := filepath.Join(root, "examples", "gno.land", "r", "tests", "vm")
+	writeFiles(t, map[string]string{
+		filepath.Join(vm, "old.gno"):           "package old",
+		filepath.Join(vm, "subtests", "s.gno"): "package subtests",
+		filepath.Join(pkg, "tests.gno"):        "package tests",
+		filepath.Join(pkg, "gnomod.toml"):      "module = \"gno.land/r/tests/vm\"\ngno = \"0.9\"\n",
+	})
+
+	dir, err := workspace(tools{gnoRoot: root}, pkg, nil, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Stat(filepath.Join(dir, "subtests", "s.gno"))
+	if err != nil {
+		t.Fatalf("a nested example package was removed: %v", err)
+	}
+
+	_, err = os.Stat(filepath.Join(dir, "old.gno"))
+	if err == nil {
+		t.Fatal("a file of the replaced example package is still there")
 	}
 }

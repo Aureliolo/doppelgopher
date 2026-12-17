@@ -192,12 +192,12 @@ func TestResolveReplacesDepsAndItsErrorEndsTheCheck(t *testing.T) {
 		Src:  newFakeSrc(t),
 		Work: t.TempDir(),
 		run:  f.run,
-		Resolve: func(_, examples string) ([]string, error) {
+		Resolve: func(_, examples string) (Deps, error) {
 			if examples != filepath.Join(root, "examples") {
 				t.Errorf("examples %q", examples)
 			}
 
-			return nil, errResolve
+			return Deps{}, errResolve
 		},
 	}
 	ref := Ref{Name: movingRef, Version: movingRef}

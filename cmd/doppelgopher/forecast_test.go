@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -111,10 +112,19 @@ func TestForecastSubmitNeedsTheChainFlags(t *testing.T) {
 func TestForecastOutsideTheCloneSaysToPassSrc(t *testing.T) {
 	t.Parallel()
 
-	var out, errOut bytes.Buffer
+	wantSrcHint(t, []string{"forecast", "-src", t.TempDir(), flagOut, t.TempDir()})
+}
 
-	args := []string{"forecast", "-src", t.TempDir(), flagOut, t.TempDir()}
-	if got := run(args, &out, &errOut); got != 2 || !strings.Contains(errOut.String(), "-src DIR") {
-		t.Fatalf("exit %d, stderr %q", got, errOut.String())
+func TestForecastSubmitsWantTwoHundredMillionGasUnlessTold(t *testing.T) {
+	t.Parallel()
+
+	fs, c := forecastChainFlags(io.Discard)
+	if c.target.GasWanted != 200_000_000 {
+		t.Fatalf("default gas %d", c.target.GasWanted)
+	}
+
+	err := fs.Parse([]string{"-gas-wanted", "5"})
+	if err != nil || c.target.GasWanted != 5 {
+		t.Fatalf("gas %d, %v", c.target.GasWanted, err)
 	}
 }

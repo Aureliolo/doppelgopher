@@ -29,6 +29,7 @@ const (
 	submitForecast  = "SubmitForecast"
 	forecastFile    = "forecast.json"
 	maxForecastRows = 5000
+	forecastGas     = 200_000_000
 	dirMode         = 0o700
 )
 
@@ -89,9 +90,17 @@ func newForecastFlags(fs *flag.FlagSet) *forecastFlags {
 	return &o
 }
 
+// forecastChainFlags are the chain flags with the gas limit a forecast submit needs, which -gas-wanted still sets.
+func forecastChainFlags(stderr io.Writer) (*flag.FlagSet, *chainFlags) {
+	fs, c := newChainFlags("forecast", stderr)
+	c.target.GasWanted = forecastGas
+
+	return fs, c
+}
+
 // forecastCmd checks the realms deployed on a chain against Gno refs and says which ones break. Exit 0 when it ran.
 func forecastCmd(args []string, stdout, stderr io.Writer) int {
-	fs, c := newChainFlags("forecast", stderr)
+	fs, c := forecastChainFlags(stderr)
 	o := newForecastFlags(fs)
 
 	if code, done := parseFlags(fs, args); done {
@@ -123,6 +132,18 @@ func forecastCmd(args []string, stdout, stderr io.Writer) int {
 	}
 
 	say(stdout, result.Headline())
+
+	for _, u := range result.Unchecked() {
+		say(
+			stdout,
+			fmt.Sprintf(
+				"could not check %s at %s: %s",
+				u.Path,
+				cmp.Or(u.Ref, "all refs"),
+				u.Reason,
+			),
+		)
+	}
 
 	if !o.submit {
 		return 0
@@ -192,7 +213,7 @@ func runForecast(
 		Src:      src,
 		Work:     work,
 		CacheDir: cache,
-		Resolve: func(pkg, examples string) ([]string, error) {
+		Resolve: func(pkg, examples string) (releases.Deps, error) {
 			return fetcher.Resolve(ctx, pkg, examples)
 		},
 	}

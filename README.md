@@ -154,9 +154,9 @@ doppelgopher forecast -paths realms.txt -j 4 -fetch-j 6
 
 The default refs are v1.8.1, v1.9.0 and `master`. The default prefix is every `gno.land/r/` path. `-rpc` names the node. `-paths FILE` lists realm paths, one per line, instead of a prefix.
 
-`forecast.json` holds every realm and its result per ref: `ok`, `refused`, `fail` or `error`, with the first line of the reason. A realm that cannot be fetched is counted as skipped with its reason, never dropped. The Markdown summary gives the count per ref, then each break with its path, ref, kind and reason. The exit code is 0 whatever the result. Fetched sources are kept in `-out/src`, so a second run fetches nothing again.
+`forecast.json` holds every realm and its result per ref: `ok`, `refused`, `fail` or `error`, with the first line of the reason. A realm that cannot be fetched is skipped, with its reason. A realm whose check could not run is `error`, with its reason. Neither is dropped. The Markdown summary and the console give, per ref, "checked T, broken B, could not check E". T is the realms whose check ran, ok or broken. B is the realms refused or failing a test. E is the skipped realms plus the errors at that ref. Each realm that could not be checked is listed with its reason. A realm whose tests could not run, for example because a test-only import is not on the chain, counts as checked and ok, and its reason says the tests were not run. Realms are deployed as the creator their gnomod.toml names, or the address in their path. Then comes each break with its path, ref, kind and reason. The exit code is 0 whatever the result. Fetched sources are kept in `-out/src`, so a second run fetches nothing again.
 
-`-submit` sends the counts, the full number of breaking realms and the first 300 breaks to the nightly board with the same signing as `submit`. It always includes v1.8.1 as the baseline.
+`-submit` sends the counts (the total is T, the realms checked at that ref, never the ones that could not be checked), the full number of breaking realms and the first 300 breaks to the nightly board with the same signing as `submit`. It always includes v1.8.1 as the baseline.
 
 ## Running it on 15 realms
 
