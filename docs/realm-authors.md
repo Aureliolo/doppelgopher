@@ -24,7 +24,7 @@ For each ref it builds that Gno ref, deploys the realm through that ref's VM kee
 
 The exit code of `releases` is 0 when no ref breaks the realm, 1 when a ref breaks it, and 2 when the tool itself fails. Exit 0 with no tests means the realm deploys at every ref, and its behaviour was not checked. The tests column says `pass` or `fail` with the first failing test. It says `none` when the realm has no tests, and `not run` after a refused deploy.
 
-`./doppelgopher deploy -pkg DIR [-dep DIR]` deploys one package on the Gno version in `go.mod`, without running its tests. It checks against v1.9.0, the release mainnet runs, and so does `shapes`. It exits 0 when the deploy is accepted. `deploy -pkg examples/cur` exits 1 and prints "`cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function", the first line of the reason. It exits 1 in that case, when the deploy is refused. It exits 2 on any other error. `-dep` may repeat.
+`./doppelgopher deploy -pkg DIR [-dep DIR]` deploys one package on the Gno version in `go.mod`, without running its tests. It checks against v1.9.0, the release mainnet runs, and so does `shapes`. It exits 0 when the deploy is accepted. `deploy -pkg examples/cur` exits 1 and prints "`cur` is a contextual keyword: it may only be declared as the first parameter of a crossing function", the first line of the reason. It exits 2 on any other error. `-dep` may repeat.
 
 ## Your calls as separate transactions or one: `shapes`
 

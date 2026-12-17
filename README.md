@@ -18,7 +18,7 @@
 
 Doppelgopher checks your Gno realm against each Gno release you name, from v1.7.0 by default, and checks every Gno release against Go. It names the first release where your realm stops deploying or its tests fail. It also finds bugs in Gno itself.
 
-Gno v1.9.0 is the release mainnet runs since 15 December. We checked every realm on mainnet, 1111 in all. On master, the next release, 30 of the 1108 we could check break: 22 refuse to deploy and 8 fail a test. None of the 30 is new: each fails on v1.9.0 too. A package that is already on the chain is not checked again when another realm imports it, so the forecast loads each dependency the way the chain holds it. A realm that v1.9.0 refuses because of a language rule counts as a break, with the rule as the reason. A realm our sandbox cannot start counts as could not check, with why. 3 realms could not be checked. See [the forecast](docs/forecast.md).
+Gno v1.9.0 is the release mainnet has run since 15 December. We checked every realm on mainnet, 1111 in all. On master, the next release, 30 of the 1108 we could check break: 22 refuse to deploy and 8 fail a test. None of the 30 is new: each fails on v1.9.0 too. A package that is already on the chain is not checked again when another realm imports it, so the forecast loads each dependency the way the chain holds it. A realm that v1.9.0 refuses because of a language rule counts as a break, with the rule as the reason. A realm our sandbox cannot start counts as could not check, with why. 3 realms could not be checked. See [the forecast](docs/forecast.md).
 
 The 22 refusals come from two language rules of v1.9.0. 13 realms use `cur` as a name, which v1.9.0 made a contextual keyword. 9 shadow the builtin `address`. All 22 were deployed before the upgrade. The chain keeps running them, but it would refuse the same code if it were deployed again.
 
@@ -35,7 +35,7 @@ The scoreboard realm runs on Gno mainnet. It shows each Gno release, each differ
 
 ## What it found
 
-The forecast is a read-only run of every `gno.land/r/` realm on mainnet on 17 Dec 2026, on v1.9.0 and master. It checked 1108 realms, and 3 could not be checked. Some checks ran with test files dropped, marked "tests partly run". The older catalogue below comes from a separate run of the release-by-release check on 15 public realm repositories. Four of them are refused on v1.9.0 and all deployed on v1.8.1. Each uses a local variable named `cur`. See [the 15 realms](docs/realm-authors.md#running-it-on-15-realms).
+The forecast is a read-only run of every `gno.land/r/` realm on mainnet on 17 December 2026, on v1.9.0 and master. It checked 1108 realms, and 3 could not be checked. Some checks ran with test files dropped, marked "tests partly run". The older catalogue below comes from a separate run of the release-by-release check on 15 public realm repositories. Their 17 packages all deployed on v1.8.1. v1.9.0 refuses five of them, in four repositories. Each uses a local variable named `cur`. See [the 15 realms](docs/realm-authors.md#running-it-on-15-realms).
 
 Doppelgopher also found Gno bugs. Three new issues filed on gnolang/gno and one new trigger for an open issue. The board counts the three filed. Each names the check that found it.
 
@@ -154,7 +154,7 @@ The tools below are close to parts of Doppelgopher.
 
 ## Contributing
 
-Every commit subject follows [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(optional scope)!: description`, at most 72 characters. The types are feat, fix, docs, style, refactor, perf, test, build, ci, chore and revert. `bash gate.sh` and CI check it with `scripts/check-commits.sh`.
+From v1.0.0 on, every commit subject follows [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(optional scope)!: description`, at most 72 characters. The types are feat, fix, docs, style, refactor, perf, test, build, ci, chore and revert. `bash gate.sh` and CI check it with `scripts/check-commits.sh`.
 
 ## Licence and credits
 
