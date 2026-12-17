@@ -852,6 +852,54 @@ func TestARealmTheBaselineRefusesIsNotCheckedAtAnyRefAndNeverCounted(t *testing.
 	}
 }
 
+func TestABaselineRefusalNamesALaterBreakForAnotherReason(t *testing.T) {
+	t.Parallel()
+
+	got := runTwoRefs(t, byRef{
+		refMain: {
+			Refused: "VM panic: implementation is not initialized", Tests: releases.TestsNotRun,
+		},
+		refMaster: {
+			Refused: "builtin identifiers cannot be shadowed: address", Tests: releases.TestsNotRun,
+		},
+	})
+
+	unchecked := got.Unchecked()
+	if len(got.Breaks("")) != 0 || len(unchecked) != 1 ||
+		!strings.Contains(unchecked[0].Reason, "builtin identifiers cannot be shadowed: address") ||
+		!strings.Contains(unchecked[0].Reason, refMaster) {
+		t.Fatalf("breaks %v, unchecked %+v", got.Breaks(""), unchecked)
+	}
+}
+
+func TestLatestBlockRetriesATooManyRequestsAnswer(t *testing.T) {
+	t.Parallel()
+
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		if calls == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+
+			return
+		}
+
+		_, _ = io.WriteString(
+			w,
+			`{"result":{"sync_info":{"latest_block_height":"5","latest_block_time":"2026-12-01T10:20:30Z"}}}`,
+		)
+	}))
+	t.Cleanup(srv.Close)
+
+	client := forecast.NewClient(srv.URL)
+	client.Wait = time.Millisecond
+
+	height, _, err := client.LatestBlock(context.Background())
+	if err != nil || height != 5 {
+		t.Fatalf("height %d, error %v after %d calls", height, err, calls)
+	}
+}
+
 func TestARefusalOnlyAfterTheBaselineStillCountsAsABreak(t *testing.T) {
 	t.Parallel()
 

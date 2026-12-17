@@ -357,6 +357,38 @@ func TestFirstReasonNeverIsABareRunLine(t *testing.T) {
 	}
 }
 
+func TestFirstReasonSkipsPassLines(t *testing.T) {
+	t.Parallel()
+
+	got := firstReason(
+		"=== RUN   TestA\n--- PASS: TestA (0.00s)\n--- GAS:  1\n=== RUN   TestB\npanic: boom\n",
+	)
+	if got != "panic: boom" {
+		t.Fatalf("reason %q", got)
+	}
+
+	got = firstReason("=== RUN   TestA\n--- PASS: TestA (0.00s)\nsomething broke\n")
+	if got != "something broke" {
+		t.Fatalf("reason %q", got)
+	}
+}
+
+func TestOnlyGasDiffsRefusesAnEscapedPanic(t *testing.T) {
+	t.Parallel()
+
+	out := "=== RUN   TestA\n--- PASS: TestA (0.00s)\n--- GAS:  1\n=== RUN   TestB\n=== RUN   ./z_a_filetest.gno\n" +
+		"--- FAIL: ./z_a_filetest.gno (elapsed: 0s, gas: 2)\nGas diff:\n-1\n+2\n\npanic: boom\n" +
+		"go stacktrace:\n...; ./z_a_filetest.gno failed\nFAIL    . \t0.1s\n"
+	if onlyGasDiffs(out) {
+		t.Fatal("a panic hid behind a gas diff")
+	}
+
+	noRun := "--- FAIL: ./z_a_filetest.gno (elapsed: 0s)\nGas diff:\n-1\n+2\n\npanic: boom\n"
+	if onlyGasDiffs(noRun) {
+		t.Fatal("a panic line hid behind a gas diff")
+	}
+}
+
 func TestOnlyGasDiffsNeedsEveryFailureToBeAGasDiffOfAFiletest(t *testing.T) {
 	t.Parallel()
 
@@ -384,8 +416,10 @@ func TestBlockArgsNameTheBlockOnlyWhenSet(t *testing.T) {
 		t.Fatalf("args %v for no block", got)
 	}
 
-	b := &Builder{BlockHeight: 9, BlockTime: time.Date(2026, time.May, 1, 2, 3, 4, 0, time.UTC)}
-	if got := strings.Join(b.blockArgs(), " "); got != "-height 9 -time 2026-05-01T02:03:04Z" {
+	at := time.Date(2026, time.May, 1, 2, 3, 4, 500000000, time.UTC)
+
+	b := &Builder{BlockHeight: 9, BlockTime: at}
+	if got := strings.Join(b.blockArgs(), " "); got != "-height 9 -time 2026-05-01T02:03:04.5Z" {
 		t.Fatalf("args %q", got)
 	}
 }

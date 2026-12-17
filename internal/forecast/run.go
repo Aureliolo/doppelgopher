@@ -244,16 +244,26 @@ func checkRealm(cfg *Config, r ready) Realm {
 	for _, res := range realm.Results {
 		if cfg.Baseline != "" && res.Ref == cfg.Baseline && res.Status == StatusRefused {
 			return Realm{
-				Path: r.path,
-				Skipped: reasonLine(
-					"refused at " + res.Ref + ", which the chain runs: " + res.Reason,
-				),
+				Path:    r.path,
+				Skipped: reasonLine(baselineRefusal(res, realm.Results)),
 				Results: nil,
 			}
 		}
 	}
 
 	return realm
+}
+
+func baselineRefusal(base RefResult, results []RefResult) string {
+	parts := []string{"refused at " + base.Ref + ", which the chain runs: " + base.Reason}
+
+	for _, res := range results {
+		if res.Ref != base.Ref && res.Broken() && res.Reason != base.Reason {
+			parts = append(parts, "broken at "+res.Ref+" for another reason: "+res.Reason)
+		}
+	}
+
+	return strings.Join(parts, "; ")
 }
 
 func refResult(ref string, res *releases.Result) RefResult {
