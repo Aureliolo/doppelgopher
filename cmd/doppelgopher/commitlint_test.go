@@ -13,7 +13,7 @@ type lintRun struct {
 	out  string
 }
 
-func commitSubjects(t *testing.T, subjects ...string) lintRun {
+func commitRepo(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -23,16 +23,16 @@ func commitSubjects(t *testing.T, subjects ...string) lintRun {
 	git(t, dir, "config", "commit.gpgsign", "false")
 	git(t, dir, "commit", "-q", "--allow-empty", "-m", "chore: root")
 
-	for _, s := range subjects {
-		git(t, dir, "commit", "-q", "--allow-empty", "-m", s)
-	}
+	return dir
+}
+
+func checkRange(t *testing.T, dir, rng string) lintRun {
+	t.Helper()
 
 	script, err := filepath.Abs("../../scripts/check-commits.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	rng := "HEAD~" + strconv.Itoa(len(subjects)) + "..HEAD"
 
 	//nolint:gosec // a fixed program with a script path the test made
 	cmd := exec.CommandContext(t.Context(), "bash", script, rng)
@@ -40,6 +40,17 @@ func commitSubjects(t *testing.T, subjects ...string) lintRun {
 	raw, _ := cmd.CombinedOutput()
 
 	return lintRun{code: cmd.ProcessState.ExitCode(), out: string(raw)}
+}
+
+func commitSubjects(t *testing.T, subjects ...string) lintRun {
+	t.Helper()
+
+	dir := commitRepo(t)
+	for _, s := range subjects {
+		git(t, dir, "commit", "-q", "--allow-empty", "-m", s)
+	}
+
+	return checkRange(t, dir, "HEAD~"+strconv.Itoa(len(subjects))+"..HEAD")
 }
 
 func TestCheckCommitsTitle(t *testing.T) {
@@ -77,30 +88,16 @@ func TestCheckCommitsAcceptsConventionalSubjects(t *testing.T) {
 func TestCheckCommitsSkipsMergeCommits(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	git(t, dir, "init", "-q", "-b", "main")
-	git(t, dir, "config", "user.name", "t")
-	git(t, dir, "config", "user.email", "t@example.com")
-	git(t, dir, "config", "commit.gpgsign", "false")
-	git(t, dir, "commit", "-q", "--allow-empty", "-m", "chore: root")
+	dir := commitRepo(t)
 	git(t, dir, "checkout", "-q", "-b", "side")
 	git(t, dir, "commit", "-q", "--allow-empty", "-m", "feat: side")
-	git(t, dir, "checkout", "-q", "main")
+	git(t, dir, "checkout", "-q", "-")
 	git(t, dir, "commit", "-q", "--allow-empty", "-m", "fix: main")
 	git(t, dir, "merge", "-q", "--no-ff", "-m", "Merge side into main", "side")
 
-	script, err := filepath.Abs("../../scripts/check-commits.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	//nolint:gosec // a fixed program with a script path the test made
-	cmd := exec.CommandContext(t.Context(), "bash", script, "HEAD~2..HEAD")
-	cmd.Dir = dir
-
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("merge commit was checked: %v, output %q", err, out)
+	run := checkRange(t, dir, "HEAD~2..HEAD")
+	if run.code != 0 {
+		t.Fatalf("merge commit was checked: exit %d, output %q", run.code, run.out)
 	}
 }
 
