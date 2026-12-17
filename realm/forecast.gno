@@ -442,6 +442,13 @@ func forecastTop(fc *Forecast, first *Forecast) string {
 		"## " + fc.Ref + "\n\n" + releaseLink(fc.Ref) + ": " + forecastFacts(fc) + "\n\n"
 }
 
+func causeVerb(n int) string {
+	if n == 1 {
+		return " causes"
+	}
+	return " cause"
+}
+
 func forecastRoots(fc *Forecast) string {
 	roots := fc.roots()
 	if len(roots) == 0 {
@@ -456,18 +463,14 @@ func forecastRoots(fc *Forecast) string {
 	}
 	var b strings.Builder
 	b.WriteString("Find your realm: open " + inlineCode(":forecast/"+fc.Ref+"/owner/<namespace>") + " with your user name or address as the namespace." + example + "\n\n")
-	b.WriteString("## Root causes\n\n" + plural(len(roots), "package") + " cause these breaks. A root links to every break under its owner.\n\n")
+	b.WriteString("## Root causes\n\n" + plural(len(roots), "package") + causeVerb(len(roots)) + " these breaks.\n\n")
 	b.WriteString("| Root package | Reason | Realms broken |\n| --- | --- | ---: |\n")
 	for i, r := range roots {
 		if i == maxRootRows {
 			b.WriteString("\nAnd " + plural(len(roots)-maxRootRows, "more root") + ".\n")
 			break
 		}
-		cell := inlineCode(r.path)
-		if ns := r.namespace(); ns != "" {
-			cell = "[" + cell + "](" + ownerURL(fc.Ref, ns) + ")"
-		}
-		b.WriteString("| " + cell + " | " + escapeMarkdown(r.reason) + " | " + strconv.Itoa(r.count) + " |\n")
+		b.WriteString("| " + inlineCode(r.path) + " | " + escapeMarkdown(r.reason) + " | " + strconv.Itoa(r.count) + " |\n")
 	}
 	return b.String() + "\n"
 }

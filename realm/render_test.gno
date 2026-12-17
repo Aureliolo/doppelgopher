@@ -1307,10 +1307,10 @@ func TestForecastGroupsBreaksByRootPackage(cur realm, t *testing.T) {
 	seedRoots(cur, t)
 	page := Render("forecast")
 	rows := []string{
-		"| [` gno.land/p/core/base `](" + baseURL + ":forecast/v1.9.0/owner/core) | builtin identifiers cannot be shadowed: address | 3 |",
-		"| [` gno.land/r/b/solo `](" + baseURL + ":forecast/v1.9.0/owner/b) | boom | 1 |",
-		"| [` gno.land/r/c/aaa `](" + baseURL + ":forecast/v1.9.0/owner/c) | x | 1 |",
-		"| [` gno.land/r/d/odd `](" + baseURL + ":forecast/v1.9.0/owner/d) | dep bad\\|pkg: y | 1 |",
+		"| ` gno.land/p/core/base ` | builtin identifiers cannot be shadowed: address | 3 |",
+		"| ` gno.land/r/b/solo ` | boom | 1 |",
+		"| ` gno.land/r/c/aaa ` | x | 1 |",
+		"| ` gno.land/r/d/odd ` | dep bad\\|pkg: y | 1 |",
 	}
 	last := -1
 	for _, row := range rows {
@@ -1323,6 +1323,22 @@ func TestForecastGroupsBreaksByRootPackage(cur realm, t *testing.T) {
 	uassert.True(t, strings.Contains(page, "4 packages cause these breaks"), page)
 }
 
+func TestForecastRootRowsCarryNoLink(cur realm, t *testing.T) {
+	seedRoots(cur, t)
+	page := Render("forecast")
+	uassert.False(t, strings.Contains(page, "A root links"), page)
+	uassert.False(t, strings.Contains(page, "| [` gno.land/p/core/base `]"), page)
+}
+
+func TestForecastRootCountVerbAgreesWithTheCount(cur realm, t *testing.T) {
+	seed(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	SubmitForecast(cross(cur), "v1.9.0", commit, 200, 1, "gno.land/r/p/one\tfail\tx")
+	uassert.True(t, strings.Contains(Render("forecast"), "1 package causes these breaks"))
+	SubmitForecast(cross(cur), "v1.9.0", commit, 200, 2, "gno.land/r/p/one\tfail\tx\ngno.land/r/p/two\tfail\ty")
+	uassert.True(t, strings.Contains(Render("forecast"), "2 packages cause these breaks"))
+}
+
 func TestForecastRootTableIsCapped(cur realm, t *testing.T) {
 	seed(cur)
 	testing.SetRealm(testing.NewUserRealm(alice))
@@ -1332,7 +1348,7 @@ func TestForecastRootTableIsCapped(cur realm, t *testing.T) {
 	}
 	SubmitForecast(cross(cur), "v1.9.0", commit, 200, 120, strings.Join(lines, "\n"))
 	page := Render("forecast")
-	uassert.Equal(t, maxRootRows, strings.Count(page, "\n| [`"))
+	uassert.Equal(t, maxRootRows, strings.Count(page, "\n| ` gno.land/r/p/"))
 	uassert.True(t, strings.Contains(page, "And 20 more roots."), page)
 }
 
