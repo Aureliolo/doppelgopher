@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Aureliolo/doppelgopher/internal/persist"
 	"github.com/Aureliolo/doppelgopher/internal/testrealm"
@@ -158,5 +159,28 @@ func TestDeployWithAnUnusableCreatorIsAnErrorNotARefusal(t *testing.T) {
 	if err == nil || errors.Is(err, persist.ErrRefused) ||
 		!strings.Contains(err.Error(), "creator") {
 		t.Fatalf("error %v, want a plain error naming the creator", err)
+	}
+}
+
+const oldClockRealm = "package probe\n\nimport \"time\"\n\n" +
+	"func init() {\n\tif time.Now().Year() < 2020 {\n\t\tpanic(\"clock is in the past\")\n\t}\n}\n"
+
+func TestDeployAtGivesTheRealmTheBlockTime(t *testing.T) {
+	t.Parallel()
+
+	block := persist.Block{Height: 123, Time: time.Date(2026, time.March, 5, 10, 0, 0, 0, time.UTC)}
+
+	err := persist.DeployAt(block, realm(t, oldClockRealm))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeployWithoutABlockStillHasARealTime(t *testing.T) {
+	t.Parallel()
+
+	err := persist.Deploy(realm(t, oldClockRealm))
+	if err != nil {
+		t.Fatal(err)
 	}
 }

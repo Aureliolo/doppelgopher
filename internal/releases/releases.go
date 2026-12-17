@@ -42,6 +42,8 @@ type Result struct {
 	// Skipped says which test files were left out because a package they import is not on the chain, empty when
 	// every test ran.
 	Skipped string
+	// GasOnly is set with TestsFail when every failure is a filetest whose only difference is its Gas golden.
+	GasOnly bool
 }
 
 // Broken reports whether the package does not deploy or its tests fail.

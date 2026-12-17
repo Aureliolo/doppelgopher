@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gnolang/gno/gnovm/pkg/gnomod"
 )
@@ -32,10 +33,15 @@ const (
 
 var (
 	unknownImport = regexp.MustCompile(`could not import (\S+) \(unknown import path`)
+	runLine       = regexp.MustCompile(`(?m)^\s*=== RUN\s+(\S+)`)
 	failedTest    = regexp.MustCompile(`(?m)^\s*--- FAIL: (\S+)`)
 	// toolFault marks gno output that only the tool can cause: a package fetched from the network. A realm's own
 	// tests can panic or fail to load, so those stay test failures.
-	toolFault = regexp.MustCompile(`get rpc url|\[test system panic\]`)
+	// diffHeader is a line that opens a filetest diff, such as "Gas diff:". diffHeaderIn finds it in the output,
+	// where several diffs of one test are joined by "; ".
+	diffHeader   = regexp.MustCompile(`^\w+ diff:$`)
+	diffHeaderIn = regexp.MustCompile(`(?m)(?:^|; )(\w+) diff:$`)
+	toolFault    = regexp.MustCompile(`get rpc url|\[test system panic\]`)
 )
 
 // Builder checks a package at each ref. For a ref it builds this repository's own binary against that Gno release,
@@ -53,6 +59,9 @@ type Builder struct {
 	Resolve func(pkg, examples string) (Deps, error)
 	// CacheDir holds the finished builds of refs, keyed by commit, for later runs. Empty means no cache.
 	CacheDir string
+	// BlockHeight and BlockTime are the block the deploy runs at, the keeper's defaults when zero.
+	BlockHeight int64
+	BlockTime   time.Time
 
 	// run replaces the go command in tests.
 	run func(args ...string) (string, error)
@@ -98,7 +107,7 @@ func (b *Builder) Check(pkg string, ref Ref) (Result, error) {
 
 	res := Result{Ref: ref.Name}
 
-	res.Refused, err = deploy(t, pkg, deps.Deploy)
+	res.Refused, err = deploy(t, pkg, deps.Deploy, b.blockArgs())
 	if err != nil {
 		return Result{}, err
 	}
@@ -302,9 +311,8 @@ func exe() string {
 }
 
 // deploy returns the refusal's reason, empty when the package deployed.
-func deploy(t tools, pkg string, deps []string) (string, error) {
-	//nolint:prealloc // two or three entries
-	args := []string{"deploy", "-pkg", pkg}
+func deploy(t tools, pkg string, deps, block []string) (string, error) {
+	args := append([]string{"deploy", "-pkg", pkg}, block...)
 
 	for _, dep := range deps {
 		args = append(args, "-dep", dep)
@@ -328,6 +336,21 @@ func deploy(t tools, pkg string, deps []string) (string, error) {
 	}
 
 	return "", fmt.Errorf("deploy: %w\n%s", err, stderr.String())
+}
+
+// blockArgs are the deploy flags for the builder's block.
+func (b *Builder) blockArgs() []string {
+	var args []string
+
+	if b.BlockHeight != 0 {
+		args = append(args, "-height", strconv.FormatInt(b.BlockHeight, 10))
+	}
+
+	if !b.BlockTime.IsZero() {
+		args = append(args, "-time", b.BlockTime.UTC().Format(time.RFC3339Nano))
+	}
+
+	return args
 }
 
 // hasTests reports whether the package has tests or filetests.
@@ -440,6 +463,7 @@ func outcome(t tools, ws string, out []byte, err error, res *Result) error {
 
 	res.Tests = TestsFail
 	res.FirstFailure = firstReason(string(out))
+	res.GasOnly = onlyGasDiffs(string(out))
 
 	if m := failedTest.FindSubmatch(out); m != nil {
 		res.FirstFailure = string(m[1])
@@ -606,7 +630,15 @@ func failureDetail(out, test string) string {
 		}
 
 		if ends(line) {
-			break
+			if len(lines) > 0 || !strings.HasPrefix(line, "--- FAIL: ") ||
+				strings.HasSuffix(test, "_filetest.gno") {
+				break
+			}
+
+			// A test that printed nothing before its FAIL line has its message after it.
+			ends = endsAfterFail
+
+			continue
 		}
 
 		if line != "" && !isDiffHeader(line) && len(lines) < maxDetailLines {
@@ -633,8 +665,59 @@ func detailStart(line, test string) func(string) bool {
 
 // isDiffHeader is a line that frames a filetest's diff or fail line and says nothing about what differed.
 func isDiffHeader(line string) bool {
-	return slices.Contains([]string{"Output diff:", "--- Expected", "+++ Actual"}, line) ||
+	return diffHeader.MatchString(line) || line == "--- Expected" || line == "+++ Actual" ||
 		strings.HasPrefix(line, "--- FAIL: ") || strings.HasPrefix(line, "@@")
+}
+
+// onlyGasDiffs reports whether the output's failures are all filetests with a Gas diff and no other diff.
+func onlyGasDiffs(out string) bool {
+	failed := failedTest.FindAllStringSubmatch(out, -1)
+	gas := 0
+
+	if hasPanicLine(out) || hasUnfinishedRun(out) {
+		return false
+	}
+
+	for _, f := range failed {
+		if !strings.HasSuffix(f[1], "_filetest.gno") {
+			return false
+		}
+	}
+
+	for _, m := range diffHeaderIn.FindAllStringSubmatch(out, -1) {
+		if m[1] != "Gas" {
+			return false
+		}
+
+		gas++
+	}
+
+	return gas > 0 && gas == len(failed)
+}
+
+func hasPanicLine(out string) bool {
+	for line := range strings.Lines(out) {
+		if strings.HasPrefix(strings.TrimSpace(line), "panic:") {
+			return true
+		}
+	}
+
+	return false
+}
+
+func hasUnfinishedRun(out string) bool {
+	for _, run := range runLine.FindAllStringSubmatch(out, -1) {
+		pattern := `(?m)^\s*--- (?:PASS|FAIL|SKIP): ` + regexp.QuoteMeta(run[1]) + `(?:\s|$)`
+		if !regexp.MustCompile(pattern).MatchString(out) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func endsAfterFail(line string) bool {
+	return endsTest(line) || strings.HasPrefix(line, "FAIL") || strings.HasPrefix(line, "ok ")
 }
 
 func endsTest(line string) bool {
@@ -646,11 +729,19 @@ func endsFiletest(line string) bool {
 		strings.HasSuffix(line, "_filetest.gno failed")
 }
 
-// firstReason is the first line of gno's output that is not a note about copying a package.
+// firstReason is the first panic line of gno's output, else its first line that is not a note about copying a
+// package or a test's framing.
 func firstReason(out string) string {
 	for line := range strings.Lines(out) {
+		if line = strings.TrimSpace(line); strings.HasPrefix(line, "panic:") {
+			return line
+		}
+	}
+
+	for line := range strings.Lines(out) {
 		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "gno: downloading") {
+		if line != "" && !strings.HasPrefix(line, "gno: downloading") &&
+			!strings.HasPrefix(line, "=== ") && !strings.HasPrefix(line, "--- ") {
 			return line
 		}
 	}

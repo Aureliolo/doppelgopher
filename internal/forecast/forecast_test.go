@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Aureliolo/doppelgopher/internal/forecast"
@@ -467,6 +468,29 @@ func runRefused(t *testing.T, refused string) *forecast.Forecast {
 func runChecker(t *testing.T, checker releases.Checker) *forecast.Forecast {
 	t.Helper()
 
+	return runRefs(t, checker, "", releases.Ref{Name: refMaster, Version: refMaster})
+}
+
+func runTwoRefs(t *testing.T, checker releases.Checker) *forecast.Forecast {
+	t.Helper()
+
+	return runRefs(
+		t,
+		checker,
+		refMain,
+		releases.Ref{Name: refMain, Version: refMain},
+		releases.Ref{Name: refMaster, Version: refMaster},
+	)
+}
+
+func runRefs(
+	t *testing.T,
+	checker releases.Checker,
+	baseline string,
+	refs ...releases.Ref,
+) *forecast.Forecast {
+	t.Helper()
+
 	client, _ := serve(t, chainFiles{pathA: {fileA: goFile("a")}}, 1000)
 
 	got, err := forecast.Run(context.Background(), &forecast.Config{
@@ -477,7 +501,8 @@ func runChecker(t *testing.T, checker releases.Checker) *forecast.Forecast {
 		Workers:      1,
 		FetchWorkers: 1,
 		Log:          io.Discard,
-		Refs:         []releases.Ref{{Name: refMaster, Version: refMaster}},
+		Baseline:     baseline,
+		Refs:         refs,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -791,5 +816,171 @@ func TestTestsPartlyRunAreCountedAndListedWithTheReason(t *testing.T) {
 
 	if !strings.Contains(got.Headline(), "tests partly run 1") {
 		t.Errorf("headline lacks the count:\n%s", got.Headline())
+	}
+}
+
+// byRef answers with the result for the ref's name.
+type byRef map[string]releases.Result
+
+func (b byRef) Check(
+	_ string,
+	ref releases.Ref,
+) (releases.Result, error) {
+	return b[ref.Name], nil
+}
+
+func TestARealmTheBaselineRefusesIsNotCheckedAtAnyRefAndNeverCounted(t *testing.T) {
+	t.Parallel()
+
+	refused := releases.Result{
+		Refused: "VM panic: implementation is not initialized",
+		Tests:   releases.TestsNotRun,
+	}
+	got := runTwoRefs(t, byRef{refMain: refused, refMaster: refused})
+
+	if got.Skipped() != 1 || got.Checked(refMain) != 0 || got.Checked(refMaster) != 0 ||
+		len(got.Breaks("")) != 0 {
+		t.Fatalf("skipped %d, checked %d and %d, breaks %v",
+			got.Skipped(), got.Checked(refMain), got.Checked(refMaster), got.Breaks(""))
+	}
+
+	unchecked := got.Unchecked()
+	if len(unchecked) != 1 || unchecked[0].Ref != "" ||
+		!strings.Contains(unchecked[0].Reason, "implementation is not initialized") ||
+		!strings.Contains(unchecked[0].Reason, refMain) {
+		t.Fatalf("unchecked %+v", unchecked)
+	}
+}
+
+func TestABaselineRefusalNamesALaterBreakForAnotherReason(t *testing.T) {
+	t.Parallel()
+
+	got := runTwoRefs(t, byRef{
+		refMain: {
+			Refused: "VM panic: implementation is not initialized", Tests: releases.TestsNotRun,
+		},
+		refMaster: {
+			Refused: "builtin identifiers cannot be shadowed: address", Tests: releases.TestsNotRun,
+		},
+	})
+
+	unchecked := got.Unchecked()
+	if len(got.Breaks("")) != 0 || len(unchecked) != 1 ||
+		!strings.Contains(unchecked[0].Reason, "builtin identifiers cannot be shadowed: address") ||
+		!strings.Contains(unchecked[0].Reason, refMaster) {
+		t.Fatalf("breaks %v, unchecked %+v", got.Breaks(""), unchecked)
+	}
+}
+
+func TestLatestBlockRetriesATooManyRequestsAnswer(t *testing.T) {
+	t.Parallel()
+
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		if calls == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+
+			return
+		}
+
+		_, _ = io.WriteString(
+			w,
+			`{"result":{"sync_info":{"latest_block_height":"5","latest_block_time":"2026-12-01T10:20:30Z"}}}`,
+		)
+	}))
+	t.Cleanup(srv.Close)
+
+	client := forecast.NewClient(srv.URL)
+	client.Wait = time.Millisecond
+
+	height, _, err := client.LatestBlock(context.Background())
+	if err != nil || height != 5 {
+		t.Fatalf("height %d, error %v after %d calls", height, err, calls)
+	}
+}
+
+func TestARefusalOnlyAfterTheBaselineStillCountsAsABreak(t *testing.T) {
+	t.Parallel()
+
+	got := runTwoRefs(t, byRef{
+		refMain:   {Tests: releases.TestsPass},
+		refMaster: {Refused: "cur is a keyword", Tests: releases.TestsNotRun},
+	})
+
+	if got.Skipped() != 0 || len(got.Breaks(refMaster)) != 1 || got.Checked(refMaster) != 1 {
+		t.Fatalf("skipped %d, breaks %v", got.Skipped(), got.Breaks(refMaster))
+	}
+}
+
+func TestATestFailureAtTheBaselineIsStillABreak(t *testing.T) {
+	t.Parallel()
+
+	fail := releases.Result{Tests: releases.TestsFail, FirstFailure: "TestBuy"}
+	got := runTwoRefs(t, byRef{refMain: fail, refMaster: fail})
+
+	if got.Skipped() != 0 || len(got.Breaks(refMain)) != 1 {
+		t.Fatalf("skipped %d, breaks %v", got.Skipped(), got.Breaks(refMain))
+	}
+}
+
+func TestAGasOnlyFiletestDiffPassesAndIsNotedInTheSummary(t *testing.T) {
+	t.Parallel()
+
+	gas := releases.Result{
+		Tests:        releases.TestsFail,
+		FirstFailure: "./z_a_filetest.gno",
+		GasOnly:      true,
+	}
+	got := runTwoRefs(t, byRef{refMain: {Tests: releases.TestsPass}, refMaster: gas})
+
+	res := got.Realms[0].Results[1]
+	if res.Status != forecast.StatusOK || res.Broken() || got.Checked(refMaster) != 1 ||
+		len(got.Breaks("")) != 0 || len(got.GasOnly()) != 1 {
+		t.Fatalf("result %+v", res)
+	}
+
+	md := got.Markdown()
+	for _, text := range []string{"gas golden differs only, counted as passing: 1", "z_a_filetest.gno"} {
+		if !strings.Contains(md, text) {
+			t.Errorf("summary lacks %q:\n%s", text, md)
+		}
+	}
+}
+
+func statusClient(t *testing.T, status string) *forecast.Client {
+	t.Helper()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, status)
+	}))
+	t.Cleanup(srv.Close)
+
+	return forecast.NewClient(srv.URL)
+}
+
+func TestLatestBlockReadsHeightAndTimeFromStatus(t *testing.T) {
+	t.Parallel()
+
+	client := statusClient(
+		t,
+		`{"result":{"sync_info":{"latest_block_height":"987","latest_block_time":"2026-12-01T10:20:30.5Z"}}}`,
+	)
+
+	height, at, err := client.LatestBlock(context.Background())
+	if err != nil || height != 987 ||
+		!at.Equal(time.Date(2026, time.December, 1, 10, 20, 30, 500000000, time.UTC)) {
+		t.Fatalf("height %d, time %v, error %v", height, at, err)
+	}
+}
+
+func TestLatestBlockRefusesAStatusWithoutABlock(t *testing.T) {
+	t.Parallel()
+
+	client := statusClient(t, `{"result":{"sync_info":{"latest_block_height":"0"}}}`)
+
+	_, _, err := client.LatestBlock(context.Background())
+	if err == nil {
+		t.Fatal("accepted a status with no block")
 	}
 }
