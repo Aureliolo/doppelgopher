@@ -42,7 +42,7 @@ func TestMain(m *testing.M) {
 }
 
 func realmFlags(realm, remote, key string) []string {
-	return []string{"-realm", realm, "-remote", remote, flagChainID, "dev", "-key", key}
+	return []string{flagRealm, realm, flagRemote, remote, flagChainID, "dev", flagKey, key}
 }
 
 func dryFlags() []string {

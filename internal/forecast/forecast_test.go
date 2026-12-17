@@ -757,6 +757,17 @@ func TestLocalPathsWithSpacesNeverReachAReason(t *testing.T) {
 	}
 }
 
+func TestAPackagePathWithBackslashesIsWrittenWithSlashes(t *testing.T) {
+	t.Parallel()
+
+	in := "gno.land\\r\\g1abc\\cribb:0: runtime error: x\\y"
+	got := runRefused(t, in).Realms[0].Results[0].Reason
+
+	if want := "gno.land/r/g1abc/cribb:0: runtime error: x\\y"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestTestsPartlyRunAreCountedAndListedWithTheReason(t *testing.T) {
 	t.Parallel()
 

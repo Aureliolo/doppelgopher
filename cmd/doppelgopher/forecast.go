@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -31,6 +32,7 @@ const (
 	maxForecastRows = 5000
 	forecastGas     = 200_000_000
 	dirMode         = 0o700
+	forecastFormat  = 1
 )
 
 var (
@@ -43,6 +45,7 @@ type forecastFlags struct {
 	forecastSetup
 
 	summary string
+	from    string
 	submit  bool
 }
 
@@ -75,6 +78,12 @@ func newForecastFlags(fs *flag.FlagSet) *forecastFlags {
 		"directory for forecast.json and the fetched sources",
 	)
 	fs.StringVar(&o.summary, "summary", "", "also write the summary as Markdown to this file")
+	fs.StringVar(
+		&o.from,
+		"from",
+		"",
+		"use the forecast.json of an earlier run instead of running (only -summary, -submit and the chain flags apply)",
+	)
 	fs.StringVar(
 		&o.src,
 		"src",
@@ -130,15 +139,7 @@ func forecastCmd(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	if o.submit && !slices.Contains(strings.Split(o.refs, ","), mainnetRef) {
-		o.refs = mainnetRef + "," + o.refs
-	}
-
-	result, err := runForecast(ctx, &o.forecastSetup, stderr)
-	if err == nil {
-		err = writeForecast(result, o.out, o.summary)
-	}
-
+	result, err := obtainForecast(ctx, o, stderr)
 	if err != nil {
 		say(stderr, err.Error())
 
@@ -156,6 +157,78 @@ func forecastCmd(args []string, stdout, stderr io.Writer) int {
 	}
 
 	return submitForecastResult(c, result, stdout, stderr)
+}
+
+// obtainForecast loads the file named by -from, else runs the forecast and writes its files.
+func obtainForecast(
+	ctx context.Context,
+	o *forecastFlags,
+	stderr io.Writer,
+) (*forecast.Forecast, error) {
+	if o.from != "" {
+		return useForecastFile(o)
+	}
+
+	if o.submit && !slices.Contains(strings.Split(o.refs, ","), mainnetRef) {
+		o.refs = mainnetRef + "," + o.refs
+	}
+
+	result, err := runForecast(ctx, &o.forecastSetup, stderr)
+	if err != nil {
+		return nil, err
+	}
+
+	return result, writeForecast(result, o.out, o.summary)
+}
+
+// useForecastFile loads the -from file and writes the summary from it when asked.
+func useForecastFile(o *forecastFlags) (*forecast.Forecast, error) {
+	result, err := loadForecast(o.from)
+	if err != nil {
+		return nil, err
+	}
+
+	if o.submit && !slices.Contains(result.Refs, mainnetRef) {
+		return nil, fmt.Errorf(
+			"%w: %s has no %s result, which -submit needs",
+			errForecastInput, o.from, mainnetRef,
+		)
+	}
+
+	if o.summary == "" {
+		return result, nil
+	}
+
+	err = os.WriteFile(o.summary, []byte(result.Markdown()), reportMode)
+	if err != nil {
+		return nil, fmt.Errorf("write summary: %w", err)
+	}
+
+	return result, nil
+}
+
+// loadForecast reads a forecast.json that writeForecast wrote.
+func loadForecast(path string) (*forecast.Forecast, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // the operator's own flag
+	if err != nil {
+		return nil, fmt.Errorf("%w: read -from: %w", errForecastInput, err)
+	}
+
+	var f forecast.Forecast
+
+	err = json.Unmarshal(data, &f)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s is not a forecast file: %w", errForecastInput, path, err)
+	}
+
+	if f.Tool != "doppelgopher" || f.Format != forecastFormat {
+		return nil, fmt.Errorf(
+			"%w: %s is tool %q format %d, want doppelgopher format %d",
+			errForecastInput, path, f.Tool, f.Format, forecastFormat,
+		)
+	}
+
+	return &f, nil
 }
 
 // uncheckedLines are the console lines for the realms that were not fully checked: first the ones that could not be

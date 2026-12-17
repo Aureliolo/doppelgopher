@@ -17,6 +17,7 @@
 - `-out`: where `forecast.json` and the fetched sources go. Sources are kept in `-out/src`, so a second run fetches nothing again.
 - `-summary`: also write the summary as Markdown.
 - `-j` and `-fetch-j`: realms checked at once, and chain queries at once.
+- `-from FILE`: use the `forecast.json` of an earlier run instead of running. The run flags are not used, and nothing is written except `-summary`.
 
 ## Result
 
@@ -36,4 +37,4 @@ When a test file needs a test-only import that is not on the chain, only that fi
 
 `-submit` sends the result to the scoreboard realm named by `-realm`, on the chain named by `-remote` and `-chainid`, signed with `-key` as `submit` is. Here `-remote` is the chain the board is on, and `-rpc` is the chain whose realms are checked. These flags are needed only with `-submit`.
 
-It sends the counts (the total is T, never the realms that could not be checked), the full number of breaking realms and the first 300 breaks. It always includes v1.8.1 as the baseline. The mainnet board is linked from the [README](../README.md#see-it-live). The [scoreboard](scoreboard.md) doc says how the board shows the forecast.
+It sends the counts (the total is T, never the realms that could not be checked), the full number of breaking realms and the first 300 breaks. It always includes v1.8.1 as the baseline. To check the result before sending it, run once with `-out forecast-out`, read it, then send that same result with `-from forecast-out/forecast.json -submit`. The mainnet board is linked from the [README](../README.md#see-it-live). The [scoreboard](scoreboard.md) doc says how the board shows the forecast.
