@@ -9,7 +9,7 @@
 
 Doppelgopher checks your Gno realm against each Gno release you name, from v1.7.0 by default, and checks every Gno release against Go. It names the first release where your realm stops deploying or its tests fail. It also finds bugs in Gno itself.
 
-Gno v1.9.0 is the release mainnet runs. On it, TBD of the TBD mainnet realms we checked break: TBD refuse to deploy and TBD fail a test. On master, the next release, TBD realms break, TBD of them new since v1.9.0. A package that is already on the chain is not checked again when another realm imports it, so the forecast loads each dependency the way the chain holds it. A realm is refused only for its own source, or for a dependency the chain does not have. TBD realms could not be checked. See [the forecast](docs/forecast.md).
+Gno v1.9.0 is the release mainnet runs. On it, TBD of the TBD mainnet realms we checked break: TBD refuse to deploy and TBD fail a test. On master, the next release, TBD realms break, TBD of them new since v1.9.0. A package that is already on the chain is not checked again when another realm imports it, so the forecast loads each dependency the way the chain holds it. A realm is refused only for its own source, or for a dependency the chain does not have. A realm that v1.9.0 refuses because of a language rule counts as a break, with the rule as the reason. A realm our sandbox cannot start counts as could not check, with why. TBD realms could not be checked. See [the forecast](docs/forecast.md).
 
 Most breaks come through an import. 50 root packages cause them, and the board lists each one with the realms it breaks. Gnoswap, the biggest app on the chain, has 16 of its 39 realms fail on v1.9.0, and all 16 pass on v1.8.1 today. Its gns token realm breaks 18 realms on its own.
 

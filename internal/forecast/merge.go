@@ -10,7 +10,7 @@ import (
 
 var errMerge = errors.New("cannot merge forecasts")
 
-// Merge joins forecasts of the same refs and commits that checked different realms. A realm in two parts is an error.
+// Merge joins forecasts of the same refs and commits. A realm in two parts takes the result of the later part.
 func Merge(parts []*Forecast) (*Forecast, error) {
 	if len(parts) == 0 {
 		return nil, fmt.Errorf("%w: no parts", errMerge)
@@ -25,7 +25,7 @@ func Merge(parts []*Forecast) (*Forecast, error) {
 		Commits: first.Commits,
 		Realms:  nil,
 	}
-	seen := map[string]bool{}
+	index := map[string]int{}
 
 	for i, part := range parts {
 		if part.Tool != first.Tool || part.Format != first.Format || part.RPC != first.RPC ||
@@ -38,11 +38,13 @@ func Merge(parts []*Forecast) (*Forecast, error) {
 		}
 
 		for _, realm := range part.Realms {
-			if seen[realm.Path] {
-				return nil, fmt.Errorf("%w: %s is in more than one part", errMerge, realm.Path)
+			if at, ok := index[realm.Path]; ok {
+				out.Realms[at] = realm
+
+				continue
 			}
 
-			seen[realm.Path] = true
+			index[realm.Path] = len(out.Realms)
 			out.Realms = append(out.Realms, realm)
 		}
 	}

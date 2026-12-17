@@ -82,8 +82,9 @@ type Config struct {
 	Refs    []releases.Ref
 	Checker releases.Checker
 	Source  Source
-	// Baseline is the ref the chain runs. A realm it refuses was accepted by the chain, so the sandbox lacks state
-	// and the realm is left out at every ref. Empty means no baseline.
+	// Baseline is the ref the chain runs. A realm it refuses for a VM panic or a refused dependency was accepted by
+	// the chain, so the sandbox lacks state and the realm is left out at every ref. A refusal by a language rule of the
+	// realm's own source is a break like any other. Empty means no baseline.
 	Baseline string
 	// Workers is how many realms are checked at once, FetchWorkers how many are fetched at once.
 	Workers      int
@@ -241,17 +242,33 @@ func checkRealm(cfg *Config, r ready) Realm {
 		}
 	}
 
-	for _, res := range realm.Results {
-		if cfg.Baseline != "" && res.Ref == cfg.Baseline && res.Status == StatusRefused {
+	if cfg.Baseline != "" {
+		if base, ok := refusedBy(realm.Results, cfg.Baseline); ok && sandboxLimit(base.Reason) {
 			return Realm{
 				Path:    r.path,
-				Skipped: reasonLine(baselineRefusal(res, realm.Results)),
+				Skipped: reasonLine(baselineRefusal(base, realm.Results)),
 				Results: nil,
 			}
 		}
 	}
 
 	return realm
+}
+
+func refusedBy(results []RefResult, ref string) (RefResult, bool) {
+	for _, res := range results {
+		if res.Ref == ref && res.Status == StatusRefused {
+			return res, true
+		}
+	}
+
+	return RefResult{}, false
+}
+
+// sandboxLimit reports whether a refusal at the baseline comes from the sandbox lacking chain state, a VM panic or a
+// refused dependency, and not from a language rule in the realm's own source.
+func sandboxLimit(reason string) bool {
+	return strings.HasPrefix(reason, "VM panic") || strings.HasPrefix(reason, "dep ")
 }
 
 func baselineRefusal(base RefResult, results []RefResult) string {

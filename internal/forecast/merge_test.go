@@ -37,17 +37,28 @@ func TestMergeJoinsPartsInPathOrder(t *testing.T) {
 	}
 }
 
-func TestMergeRefusesMismatchedOrOverlappingParts(t *testing.T) {
+func TestMergeRefusesMismatchedParts(t *testing.T) {
 	t.Parallel()
 
 	for name, parts := range map[string][]*forecast.Forecast{
-		"none":    nil,
-		"commit":  {part("a", "x"), part("b", "y")},
-		"overlap": {part("a", "x"), part("a", "x")},
+		"none":   nil,
+		"commit": {part("a", "x"), part("b", "y")},
 	} {
 		_, err := forecast.Merge(parts)
 		if err == nil {
 			t.Errorf("%s: want an error", name)
 		}
+	}
+}
+
+func TestMergeTakesTheLaterPartForARealmInTwo(t *testing.T) {
+	t.Parallel()
+
+	later := part("a", "x")
+	later.Realms[0].Skipped = "later"
+
+	got, err := forecast.Merge([]*forecast.Forecast{part("a", "x", "y"), later})
+	if err != nil || len(got.Realms) != 2 || got.Realms[0].Skipped != "later" {
+		t.Fatalf("realms %v, error %v", got, err)
 	}
 }
