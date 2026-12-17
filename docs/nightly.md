@@ -14,7 +14,7 @@ Onyx requires the package name to equal the last element of the path, so the rea
 cp -r realm "$TMPDIR/realm"
 sed -i 's|^module = .*|module = "gno.land/r/<address>/doppelgopher"|' "$TMPDIR/realm/gnomod.toml"
 gnokey maketx addpkg -pkgpath gno.land/r/<address>/doppelgopher -pkgdir "$TMPDIR/realm" \
-  -gas-fee 1000000ugnot -gas-wanted 200000000 -broadcast -chainid onyx-1 \
+  -gas-fee 1000000ugnot -gas-wanted 300000000 -broadcast -chainid onyx-1 \
   -remote https://rpc.onyx.testnets.gno.land:443 <key name>
 gnokey maketx call -pkgpath gno.land/r/<address>/doppelgopher -func SetOfficial -args <runner address> \
   -gas-fee 1000000ugnot -gas-wanted 10000000 -broadcast -chainid onyx-1 \
@@ -22,7 +22,7 @@ gnokey maketx call -pkgpath gno.land/r/<address>/doppelgopher -func SetOfficial 
 doppelgopher catalogue -realm gno.land/r/<address>/doppelgopher -remote https://rpc.onyx.testnets.gno.land:443 -chainid onyx-1 -key <key name>
 ```
 
-The `addpkg` at `-gas-wanted 200000000` was accepted on Onyx and used 155,070,008 gas.
+The `addpkg` needs a little over 200,000,000 gas on a local chain, so it asks for 300000000.
 
 `SetOfficial` names the one official runner, once, and only the deployer may call it. Then `catalogue` fills the bucket titles. For the nightly submit job, set the secrets `GNO_KEY_ARMOR` and `GNO_KEY_PASSWORD` and the variable `GNO_REALM` (the realm path you deployed to, such as `gno.land/r/<address>/doppelgopher`).
 

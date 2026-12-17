@@ -27,7 +27,7 @@ var baseURL string
 
 var modes = []string{ModeLang, ModePersist}
 
-// Render serves gnoweb. Views: "" or overview/<mode>, forecast[/page], releases[/page], differences[/page], about.
+// Render serves gnoweb. Views: "" or overview/<mode>, forecast[/page] or forecast/<ref>[/page], releases[/page], differences[/page], about.
 // Details: release/<ref>[/page], bucket/<id>[/example|/program|/chart|/releases[/page]], runner/<address>[/page].
 func Render(path string) string {
 	kind, arg, _ := strings.Cut(path, "/")
@@ -42,7 +42,11 @@ func Render(path string) string {
 		return renderAbout()
 	case kind == "forecast":
 		if page, ok := pageNumber(arg); ok {
-			return renderForecast(page)
+			return renderForecast("", page)
+		}
+		ref, rest, _ := strings.Cut(arg, "/")
+		if page, ok := pageNumber(rest); ok && validForecastRef(ref) {
+			return renderForecast(ref, page)
 		}
 	case kind == "releases":
 		if page, ok := pageNumber(arg); ok {
@@ -234,14 +238,33 @@ func orderedRefs() []string {
 	return out
 }
 
-// earlierRun is the newest official run of a check among refs, or nil.
-func earlierRun(mode string, refs []string) *Run {
+// earlierRun is the newest official run of a check among refs and its ref, or nil.
+func earlierRun(mode string, refs []string) (string, *Run) {
 	for i := len(refs) - 1; i >= 0; i-- {
 		if run := officialRun(mode, refs[i]); run != nil {
-			return run
+			return refs[i], run
 		}
 	}
-	return nil
+	return "", nil
+}
+
+// sinceEarlier says in words how a run differs from the earlier run of the same check.
+func sinceEarlier(run *Run, prevRef string, prev *Run) string {
+	if prev == nil {
+		return "first release checked"
+	}
+	fresh, gone := missingFrom(run, prev), missingFrom(prev, run)
+	if fresh == 0 && gone == 0 {
+		return "no change since " + prevRef
+	}
+	var parts []string
+	if fresh > 0 {
+		parts = append(parts, strconv.Itoa(fresh)+" new")
+	}
+	if gone > 0 {
+		parts = append(parts, strconv.Itoa(gone)+" gone")
+	}
+	return strings.Join(parts, ", ") + " since " + prevRef
 }
 
 // missingFrom counts the buckets of a that b lacks.
@@ -533,7 +556,7 @@ const about = "Doppelgopher tells you which Gno release breaks your realm, and w
 	"- **persist** runs random realms three ways: as one transaction, as one transaction per operation, and as one crossing call, which is one call into another realm. Any difference counts.\n\n" +
 	"## Verdicts\n\n" +
 	"A **difference** (the tool calls it a bucket) groups differing cases by one cause.\n\n" +
-	"- **unreported**: on no list, so nobody has filed it.\n" +
+	"- **unreported**: on no list, so nobody has filed it. A list shows this word only while such a difference exists.\n" +
 	"- **found**: Doppelgopher found it and the issue was filed from its findings.\n" +
 	"- **known**: someone else filed the issue.\n" +
 	"- **intended**: Gno documents the difference, so it is not a bug.\n" +
@@ -546,11 +569,10 @@ func renderAbout() string {
 	var b strings.Builder
 	b.WriteString(nav("about") + "\n\n# About\n\n" + about)
 	if official != "" {
-		b.WriteString("\n## Who submits\n\nThe official runner is [" + official.String() + "](" + baseURL + ":runner/" + official.String() + ").")
+		b.WriteString("\n## Who submits\n\nThe official runner is this address:\n\n[`" + official.String() + "`](" + baseURL + ":runner/" + official.String() + ")\n\n")
 		if last := latestRunTime(orderedRefs()); last > 0 {
-			b.WriteString(" Its latest run on this board is from " + when(last) + ".")
+			b.WriteString("Its latest run on this board is from " + when(last) + ".\n")
 		}
-		b.WriteString("\n")
 	}
 	b.WriteString("\n## Credits\n\n" + logoCredit + "\n")
 	return b.String()
@@ -605,8 +627,8 @@ func headline(mode string, refs []string) string {
 
 var cellText = [...]string{"-", "no", "yes"}
 
-// overviewTable has one row per bucket seen in the shown columns, columns oldest first, so it stays at four columns
-// or fewer. Rows whose state changes between columns come first, then the rest, newest column first.
+// overviewTable has one list line per bucket seen in the shown columns, columns oldest first, since a table
+// does not fit a phone. Lines whose state changes between columns come first, then the rest, newest column first.
 // total is how many buckets the columns hold.
 func overviewTable(mode string, cols []string) (table string, total int) {
 	var ids []string
@@ -638,20 +660,13 @@ func overviewTable(mode string, cols []string) (table string, total int) {
 		}
 	}
 	var b strings.Builder
-	b.WriteString("| Difference |")
-	rule := "| --- |"
-	for _, ref := range cols {
-		b.WriteString(" " + ref + " |")
-		rule += " --- |"
-	}
-	b.WriteString("\n" + rule + "\n")
 	for shown, n := range append(moving, steady...) {
 		if shown == listPerPage {
 			break
 		}
-		b.WriteString("| [" + listTitle(ids[n], catalogueEntry(ids[n]), listTitleMax) + "](" + baseURL + ":bucket/" + ids[n] + ") |")
+		b.WriteString("- [" + listTitle(ids[n], catalogueEntry(ids[n]), listTitleMax) + "](" + baseURL + ":bucket/" + ids[n] + "): ")
 		prev := cellNotRun
-		for _, st := range rows[n] {
+		for c, st := range rows[n] {
 			text := cellText[st]
 			if st != cellNotRun && prev != cellNotRun && st != prev {
 				text = "**" + text + "**"
@@ -659,7 +674,10 @@ func overviewTable(mode string, cols []string) (table string, total int) {
 			if st != cellNotRun {
 				prev = st
 			}
-			b.WriteString(" " + text + " |")
+			if c > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(cols[c] + " " + text)
 		}
 		b.WriteString("\n")
 	}
@@ -750,11 +768,8 @@ func renderReleases(page int) string {
 		var parts []string
 		for _, mode := range modes {
 			if run := officialRun(mode, refs[i]); run != nil {
-				part := mode + " " + plural(run.Buckets.Size(), "difference")
-				if prev := earlierRun(mode, refs[:i]); prev != nil {
-					part += " (+" + strconv.Itoa(missingFrom(run, prev)) + ", -" + strconv.Itoa(missingFrom(prev, run)) + ")"
-				}
-				parts = append(parts, part)
+				prevRef, prev := earlierRun(mode, refs[:i])
+				parts = append(parts, mode+" "+plural(run.Buckets.Size(), "difference")+" ("+sinceEarlier(run, prevRef, prev)+")")
 			}
 		}
 		if fc := forecastOf(refs[i]); fc != nil {
@@ -762,7 +777,7 @@ func renderReleases(page int) string {
 		}
 		b.WriteString("- " + releaseLink(refs[i]) + ": " + strings.Join(parts, ", ") + "\n")
 	}
-	b.WriteString("\n## How to read the counts\n\n+n appeared and -n went away since the ref before. +0, -0 means none appeared or went away.\n\n" + pager("releases", page, pages, "Newer", "Older"))
+	b.WriteString("\n## How to read the counts\n\nThe brackets compare a check with its run on the ref before. New means the difference appeared there. Gone means it is no longer shown.\n\n" + pager("releases", page, pages, "Newer", "Older"))
 	return b.String()
 }
 
@@ -795,7 +810,7 @@ func renderDifferences(page int) string {
 	if end > len(lines) {
 		end = len(lines)
 	}
-	b.WriteString("## Found\n\n" + strings.Join(lines[(page-1)*listPerPage:end], "\n") + "\n\n## Verdicts\n\n" + verdictNote() + "\n\n" + pager("differences", page, pages, "Previous", "Next"))
+	b.WriteString("## Found\n\n" + strings.Join(lines[(page-1)*listPerPage:end], "\n") + "\n\n" + verdictNote() + "\n\n" + pager("differences", page, pages, "Previous", "Next"))
 	return b.String()
 }
 
@@ -867,12 +882,28 @@ func sides(mode string) (left, right string) {
 func legend(mode string) string {
 	switch mode {
 	case ModeLang:
-		return "Go is what Go printed. Gno is what Gno printed. Lines starting with @ are the checked results."
+		return "Go is what Go printed. Gno is what Gno printed."
 	case ModePersist:
 		return "Both sides run the same operations. Left is the whole list as one transaction or one crossing call. Right is one transaction per operation. " +
 			"If an operation fails on its own, Left says it was not run and Right holds the error."
 	}
 	return "The two sides are the two results being compared: Go and Gno for lang, one transaction and one per operation for persist."
+}
+
+// atNote explains the marker lines of a lang example.
+const atNote = "A line such as `@name:` marks one check in the program and names it. The lines under it are what that side printed for it."
+
+// programText splits off the leading comment that says what the stored program leaves out, so a page can say it in a sentence.
+func programText(p string) (code, note string) {
+	lines := splitLines(p)
+	if !strings.HasPrefix(lines[0], "// Imports") {
+		return p, ""
+	}
+	rest := lines[1:]
+	if len(rest) > 0 && strings.TrimSpace(rest[0]) == "" {
+		rest = rest[1:]
+	}
+	return strings.Join(rest, "\n"), escapeMarkdown(strings.TrimPrefix(lines[0], "// "))
 }
 
 func verdictMeaning(info *BucketInfo) string {
@@ -913,7 +944,11 @@ func renderBucket(id, tab string, page int) string {
 		}
 	case "program":
 		if info != nil && info.Program != "" && page == 1 {
-			return head + "**Program**\n\n" + codeBlock(numbered(info.Program, programWrap))
+			code, note := programText(info.Program)
+			if note != "" {
+				note += "\n\n"
+			}
+			return head + "## Program\n\n" + note + codeBlock(numbered(code, programWrap))
 		}
 	case "chart":
 		if page == 1 {
@@ -927,7 +962,7 @@ func renderBucket(id, tab string, page int) string {
 			if len(ranLabels) > chartMax {
 				ranLabels, ranCounts = ranLabels[len(ranLabels)-chartMax:], ranCounts[len(ranCounts)-chartMax:]
 			}
-			return head + chartImage(id, ranLabels, ranCounts) + "\n\nA filled dot means the difference is present on that release, a ring means it is absent. Releases that did not run the check are left out.\n"
+			return head + "## Chart\n\n" + chartImage(id, ranLabels, ranCounts) + "\n\nA filled dot means the difference is present on that release, a ring means it is absent. Releases that did not run the check are left out.\n"
 		}
 	case "releases":
 		return renderBucketReleases(id, head, labels, counts, cases, page)
@@ -937,6 +972,7 @@ func renderBucket(id, tab string, page int) string {
 
 func bucketSummary(id string, info *BucketInfo, labels []string, counts, cases []int) string {
 	var b strings.Builder
+	b.WriteString("## Summary\n\n")
 	if info == nil {
 		b.WriteString("**" + id + "** has no catalogue entry yet.\n\n")
 	} else {
@@ -1022,7 +1058,11 @@ func renderExample(id string, info *BucketInfo, head string) string {
 		label += ": the two sides first differ at line " + strconv.Itoa(line) + "."
 	}
 	side := func(name, text string) string { return "**" + name + "**\n\n" + codeBlock(numbered(text, exampleWrap)) }
-	return head + label + "\n\n" + legend(mode) + "\n\n<gno-columns>\n" + side(l, info.Left) + "<gno-columns-sep />\n" + side(r, info.Right) + "</gno-columns>\n"
+	note := ""
+	if mode == ModeLang && (strings.HasPrefix(info.Left, "@") || strings.HasPrefix(info.Right, "@") || strings.Contains(info.Left+info.Right, "\n@")) {
+		note = " " + atNote
+	}
+	return head + "## Example\n\n" + label + "\n\n" + legend(mode) + note + "\n\n<gno-columns>\n" + side(l, info.Left) + "<gno-columns-sep />\n" + side(r, info.Right) + "</gno-columns>\n"
 }
 
 func renderBucketReleases(id, head string, labels []string, counts, cases []int, page int) string {
@@ -1036,7 +1076,7 @@ func renderBucketReleases(id, head string, labels []string, counts, cases []int,
 		start = 0
 	}
 	var b strings.Builder
-	b.WriteString(head)
+	b.WriteString(head + "## Releases\n\n")
 	for i := end - 1; i >= start; i-- {
 		state := strconv.Itoa(counts[i]) + " of " + plural(cases[i], "case")
 		switch {

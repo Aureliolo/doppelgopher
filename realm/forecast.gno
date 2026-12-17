@@ -195,26 +195,6 @@ func (f *Forecast) breaksPath(path string) bool {
 	return false
 }
 
-type forecastItem struct {
-	fc *Forecast
-	b  *Break
-}
-
-// forecastItems flattens the forecasts into rows, newest ref first. A ref with no break gets one row without a break.
-func forecastItems(refs []string) []forecastItem {
-	var items []forecastItem
-	for i := len(refs) - 1; i >= 0; i-- {
-		fc := forecastOf(refs[i])
-		if len(fc.Breaks) == 0 {
-			items = append(items, forecastItem{fc: fc})
-		}
-		for j := range fc.Breaks {
-			items = append(items, forecastItem{fc: fc, b: &fc.Breaks[j]})
-		}
-	}
-	return items
-}
-
 // inlineCode wraps s in a code span whose fence is longer than any backtick run inside it.
 func inlineCode(s string) string {
 	longest, run := 0, 0
@@ -256,11 +236,46 @@ func forecastFacts(fc *Forecast) string {
 	return out
 }
 
-func forecastRow(it forecastItem) string {
-	b := it.b
+// escapeMarkdown makes s plain text: every character that is active in markdown gets a backslash, and line breaks become spaces.
+// A first character that would open a list, rule or heading is escaped too. gnoweb links @names, $math and bare g1 addresses,
+// so those are escaped as well: an address keeps no plain space before it, since only a real space lets gnoweb link it.
+func escapeMarkdown(s string) string {
+	s = strings.TrimSpace(strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(s))
+	var b strings.Builder
+	digits := true
+	if strings.HasPrefix(s, "g1") {
+		b.WriteString("&#32;")
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == ' ' && strings.HasPrefix(s[i:], " g1"):
+			b.WriteString("&#32;")
+		case strings.IndexByte("\\[]()|*_`<>#&~!@$", c) >= 0,
+			i == 0 && (c == '-' || c == '+' || c == '='),
+			digits && i > 0 && c == '.':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		default:
+			b.WriteByte(c)
+		}
+		digits = digits && c >= '0' && c <= '9'
+	}
+	return b.String()
+}
+
+// reasonText is a stored reason as plain text. The runner cuts a reason at the byte limit, so one that fills it is marked cut.
+func reasonText(r string) string {
+	if len(r) < maxBreakReason {
+		return escapeMarkdown(r)
+	}
+	return escapeMarkdown(r) + "..."
+}
+
+func forecastRow(fc *Forecast, b *Break) string {
 	link := "[" + inlineCode(b.Path) + "](" + strings.TrimPrefix(b.Path, "gno.land") + ")"
 	line := "- " + link + " **" + b.Kind + "**"
-	if base := forecastOf(mainnetRef); base != nil && it.fc.Ref != mainnetRef {
+	if base := forecastOf(mainnetRef); base != nil && fc.Ref != mainnetRef {
 		if base.breaksPath(b.Path) {
 			line += ", already breaks on " + mainnetRef
 		} else {
@@ -268,7 +283,7 @@ func forecastRow(it forecastItem) string {
 		}
 	}
 	if b.Reason != "" {
-		line += "\\\n  " + inlineCode(b.Reason)
+		line += "\\\n  " + reasonText(b.Reason)
 	}
 	return line
 }
@@ -276,53 +291,78 @@ func forecastRow(it forecastItem) string {
 const forecastExplainer = "A realm breaks on a ref when its deploy is refused or one of its tests fails there. " +
 	mainnetRef + " is the release mainnet runs, so a break there is live today and a break only on a later ref is new."
 
-func renderForecast(page int) string {
+// defaultForecast is the forecast the page opens on: the headline one, else the newest ref.
+func defaultForecast() *Forecast {
+	if fc := headlineForecast(); fc != nil {
+		return fc
+	}
+	refs := forecastRefs()
+	if len(refs) == 0 {
+		return nil
+	}
+	return forecastOf(refs[len(refs)-1])
+}
+
+// refSwitch lists every ref with a forecast, the default first, then master, then the rest newest first. The shown one is plain text.
+func refSwitch(shown, first string) string {
+	refs := forecastRefs()
+	order := []string{first}
+	if first != "master" && forecastOf("master") != nil {
+		order = append(order, "master")
+	}
+	for i := len(refs) - 1; i >= 0; i-- {
+		if refs[i] != first && refs[i] != "master" {
+			order = append(order, refs[i])
+		}
+	}
+	parts := make([]string, 0, len(order))
+	for _, ref := range order {
+		if ref == shown {
+			parts = append(parts, "**"+ref+"**")
+		} else {
+			parts = append(parts, "["+ref+"]("+baseURL+":forecast/"+ref+")")
+		}
+	}
+	return "Ref: " + strings.Join(parts, " | ")
+}
+
+func renderForecast(ref string, page int) string {
 	if official == "" {
 		return noOfficial("forecast")
 	}
-	refs := forecastRefs()
 	head := nav("forecast") + "\n\n# Forecast\n\n"
-	if len(refs) == 0 {
-		if page > 1 {
+	first := defaultForecast()
+	if first == nil {
+		if page > 1 || ref != "" {
 			return notFound()
 		}
 		return head + "No forecast has been submitted yet.\n\n" + forecastExplainer + "\n"
 	}
-	items := forecastItems(refs)
-	pages := pageCount(len(items), forecastPerPage)
+	fc := first
+	if ref != "" {
+		if fc = forecastOf(ref); fc == nil {
+			return notFound()
+		}
+	}
+	pages := pageCount(len(fc.Breaks), forecastPerPage)
 	if page > pages {
 		return notFound()
 	}
 	var b strings.Builder
 	b.WriteString(head)
 	if page == 1 {
-		if hf := headlineForecast(); hf != nil {
-			b.WriteString("**" + hf.headline() + ".**\n\n")
-		}
-		b.WriteString(forecastExplainer + "\n\n")
+		b.WriteString("**" + fc.headline() + ".**\n\n" + forecastExplainer + "\n\n")
 	}
-	end := page * forecastPerPage
-	if end > len(items) {
-		end = len(items)
+	b.WriteString(refSwitch(fc.Ref, first.Ref) + "\n\n")
+	if page == 1 {
+		b.WriteString("## " + fc.Ref + "\n\n" + releaseLink(fc.Ref) + ": " + forecastFacts(fc) + "\n\n")
+	} else {
+		b.WriteString("## " + fc.Ref + " (continued)\n\n")
 	}
-	prev := ""
-	for n, it := range items[(page-1)*forecastPerPage : end] {
-		if it.fc.Ref != prev {
-			if prev != "" {
-				b.WriteString("\n")
-			}
-			title := "## " + it.fc.Ref
-			if n == 0 && page > 1 && items[(page-1)*forecastPerPage-1].fc.Ref == it.fc.Ref {
-				b.WriteString(title + " (continued)\n\n")
-			} else {
-				b.WriteString(title + "\n\n" + releaseLink(it.fc.Ref) + ": " + forecastFacts(it.fc) + "\n\n")
-			}
-			prev = it.fc.Ref
-		}
-		if it.b != nil {
-			b.WriteString(forecastRow(it) + "\n")
-		}
+	end := minInt(page*forecastPerPage, len(fc.Breaks))
+	for i := (page - 1) * forecastPerPage; i < end; i++ {
+		b.WriteString(forecastRow(fc, &fc.Breaks[i]) + "\n")
 	}
-	b.WriteString("\n" + pager("forecast", page, pages, "Previous", "Next"))
+	b.WriteString("\n" + pager("forecast/"+fc.Ref, page, pages, "Previous", "Next"))
 	return b.String()
 }
