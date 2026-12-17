@@ -12,7 +12,7 @@ reports_dir="${REPORTS_DIR:-$root/reports}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-GOBIN="$work/bin" go install github.com/gnolang/gno/gno.land/cmd/gnokey@v1.8.1
+GOBIN="$work/bin" go install github.com/gnolang/gno/gno.land/cmd/gnokey@v1.9.0
 (cd "$root" && go build -o "$work/bin/doppelgopher" ./cmd/doppelgopher)
 
 printf '%s\n' "$GNO_KEY_ARMOR" >"$work/armor.asc"
