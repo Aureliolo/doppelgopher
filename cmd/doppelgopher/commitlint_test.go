@@ -74,6 +74,35 @@ func TestCheckCommitsAcceptsConventionalSubjects(t *testing.T) {
 	}
 }
 
+func TestCheckCommitsSkipsMergeCommits(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	git(t, dir, "config", "user.name", "t")
+	git(t, dir, "config", "user.email", "t@example.com")
+	git(t, dir, "config", "commit.gpgsign", "false")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", "chore: root")
+	git(t, dir, "checkout", "-q", "-b", "side")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", "feat: side")
+	git(t, dir, "checkout", "-q", "main")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", "fix: main")
+	git(t, dir, "merge", "-q", "--no-ff", "-m", "Merge side into main", "side")
+
+	script, err := filepath.Abs("../../scripts/check-commits.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	//nolint:gosec // a fixed program with a script path the test made
+	cmd := exec.CommandContext(t.Context(), "bash", script, "HEAD~2..HEAD")
+	cmd.Dir = dir
+
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("merge commit was checked: %v, output %q", err, out)
+	}
+}
+
 func TestCheckCommitsRejectsBadSubjects(t *testing.T) {
 	t.Parallel()
 

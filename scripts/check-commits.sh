@@ -6,7 +6,7 @@ set -euo pipefail
 if [ "$#" -eq 2 ] && [ "$1" = "--title" ]; then
 	subjects="$2"
 elif [ "$#" -eq 1 ]; then
-	subjects="$(git log --format=%s "$1")"
+	subjects="$(git log --no-merges --format=%s "$1")"
 else
 	echo "usage: check-commits.sh <git-range> | --title <text>" >&2
 	exit 2
