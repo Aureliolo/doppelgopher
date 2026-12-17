@@ -48,13 +48,27 @@ func commitURLOf(c string) string { return "https://github.com/gnolang/gno/commi
 func TestReleasesShowsLatestOfficialRunPerModeAndRelease(cur realm, t *testing.T) {
 	seed(cur)
 	page := Render("releases")
-	hasLine(t, page, "- [v1.8.1]("+baseURL+":release/v1.8.1): lang 5 differences (+3, -0), persist 0 differences")
-	hasLine(t, page, "- [v1.7.1]("+baseURL+":release/v1.7.1): lang 2 differences")
+	hasLine(t, page, "- [v1.8.1]("+baseURL+":release/v1.8.1): lang 5 differences (3 new since v1.7.1), persist 0 differences (first release checked)")
+	hasLine(t, page, "- [v1.7.1]("+baseURL+":release/v1.7.1): lang 2 differences (first release checked)")
 	uassert.True(t, strings.Index(page, "[v1.8.1]") < strings.Index(page, "[v1.7.1]"), "newest first")
-	uassert.True(t, strings.Contains(page, "+n appeared and -n went away since the ref before."))
-	uassert.True(t, strings.Contains(page, "+0, -0 means none appeared or went away."))
+	uassert.False(t, strings.Contains(page, "+0"))
+	uassert.True(t, strings.Contains(page, "New means the difference appeared there. Gone means it is no longer shown."))
 	uassert.False(t, strings.Contains(page, "bucket"))
 	uassert.False(t, strings.Contains(page, "v1.9.0"), "a release with only other runners must not appear")
+}
+
+func TestReleasesSayInWordsWhatChangedSincethePreviousRun(cur realm, t *testing.T) {
+	reset()
+	official = alice
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1.1.0", commit, "go1", 1, 10, "a:1;b:1")
+	Submit(cross(cur), "lang", "v1.2.0", commit, "go1", 1, 10, "a:1;b:1")
+	Submit(cross(cur), "lang", "v1.3.0", commit, "go1", 1, 10, "a:1;c:1;d:1")
+	page := Render("releases")
+	hasLine(t, page, "- [v1.3.0]("+baseURL+":release/v1.3.0): lang 3 differences (2 new, 1 gone since v1.2.0)")
+	hasLine(t, page, "- [v1.2.0]("+baseURL+":release/v1.2.0): lang 2 differences (no change since v1.1.0)")
+	hasLine(t, page, "- [v1.1.0]("+baseURL+":release/v1.1.0): lang 2 differences (first release checked)")
+	uassert.False(t, strings.Contains(page, "(+"))
 }
 
 func TestHomeOpensOnTheLangCheck(cur realm, t *testing.T) {
@@ -523,9 +537,10 @@ func TestHomeLogoIsSmallAndPhoneCodeBoxesFit(cur realm, t *testing.T) {
 
 func TestReleasesAndDifferencesHaveHeadingsForTheContentsBox(cur realm, t *testing.T) {
 	seed(cur)
-	for _, p := range []string{"releases", "differences"} {
-		uassert.True(t, strings.Count(Render(p), "\n## ") >= 2, p)
+	for _, p := range []string{"releases", "differences", "bucket/slice-cap", "bucket/slice-cap/example", "bucket/slice-cap/program", "bucket/slice-cap/chart", "bucket/slice-cap/releases"} {
+		uassert.True(t, strings.Count(Render(p), "\n## ") >= 1, p)
 	}
+	uassert.True(t, strings.Count(Render("releases"), "\n## ") >= 2)
 }
 
 func TestHomeLeadsWithTheForecastWhenThereIsOne(cur realm, t *testing.T) {
@@ -544,14 +559,14 @@ func TestHomeLeadsWithTheForecastWhenThereIsOne(cur realm, t *testing.T) {
 func TestOverviewTableShowsWhereEachDifferenceAppears(cur realm, t *testing.T) {
 	seed(cur)
 	page := Render("overview/lang")
-	hasLine(t, page, "| Difference | v1.7.1 | v1.8.1 |")
-	hasLine(t, page, "| [Fresh bug]("+baseURL+":bucket/fresh-bug) | no | **yes** |")
-	uassert.Equal(t, 5, strings.Count(page, "\n| ["), "every row is shown")
+	hasLine(t, page, "- [Fresh bug]("+baseURL+":bucket/fresh-bug): v1.7.1 no, v1.8.1 **yes**")
+	uassert.Equal(t, 5, strings.Count(page, "): v1.7.1 "), "every row is shown")
+	uassert.False(t, strings.Contains(page, "| ---"), "a list fits a phone, a table does not")
 	uassert.True(t, strings.Contains(page, "**lang** | [persist]("+baseURL+":overview/persist)"))
 	persist := Render("overview/persist")
 	uassert.True(t, strings.Contains(persist, "[lang]("+baseURL+":overview/lang) | **persist**"))
 	uassert.True(t, strings.Contains(persist, "No differences found."))
-	uassert.False(t, strings.Contains(persist, "| Difference |"))
+	uassert.False(t, strings.Contains(persist, "- [y]"))
 	uassert.False(t, strings.Contains(page, "v1.9.0"), "other runners must not appear")
 }
 
@@ -568,10 +583,10 @@ func TestOverviewMarksAnUnrunCheckAndKeepsTheNewestColumns(cur realm, t *testing
 	}
 	lang := Render("overview/lang")
 	uassert.False(t, strings.Contains(lang, "v1.1.0"), "only the newest columns")
-	hasLine(t, lang, "| Difference | v1.2.0 | v1.3.0 |")
-	hasLine(t, Render("overview/persist"), "| [y]("+baseURL+":bucket/y) | yes | yes |")
+	hasLine(t, lang, "- [x]("+baseURL+":bucket/x): v1.2.0 yes, v1.3.0 yes")
+	hasLine(t, Render("overview/persist"), "- [y]("+baseURL+":bucket/y): v1.2.0 yes, v1.3.0 yes")
 	Submit(cross(cur), "lang", "v9.0.0", commit, "go1", 1, 10, "")
-	hasLine(t, Render("overview/persist"), "| [y]("+baseURL+":bucket/y) | yes | - |")
+	hasLine(t, Render("overview/persist"), "- [y]("+baseURL+":bucket/y): v1.3.0 yes, v9.0.0 -")
 }
 
 func TestOverviewPutsChangesBeforeWhatIsSteady(cur realm, t *testing.T) {
@@ -581,15 +596,15 @@ func TestOverviewPutsChangesBeforeWhatIsSteady(cur realm, t *testing.T) {
 	Submit(cross(cur), "lang", "v1.9.0", commit, "go1", 1, 10, "a-steady:1;b-steady:1;only-release:1")
 	Submit(cross(cur), "lang", "master", commit, "go1", 1, 10, "a-steady:1;b-steady:1")
 	page := Render("overview/lang")
-	hasLine(t, page, "| [only-release]("+baseURL+":bucket/only-release) | yes | **no** |")
+	hasLine(t, page, "- [only-release]("+baseURL+":bucket/only-release): v1.9.0 yes, master **no**")
 	uassert.True(t, strings.Index(page, "only-release") < strings.Index(page, "a-steady"), "changes first")
-	uassert.Equal(t, 3, strings.Count(page, "\n| ["))
+	uassert.Equal(t, 3, strings.Count(page, "): v1.9.0 "))
 }
 
 func TestOverviewTableShowsOnePageOfRowsAndLinksTheRest(cur realm, t *testing.T) {
 	seedMany(cur, 40)
 	page := Render("overview/lang")
-	uassert.Equal(t, listPerPage, strings.Count(page, "\n| [bucket-"))
+	uassert.Equal(t, listPerPage, strings.Count(page, "\n- [bucket-"))
 	uassert.True(t, strings.Contains(page, "Showing 25 of 40, changes first. [All differences]("+baseURL+":differences)"))
 }
 
@@ -618,7 +633,7 @@ func TestOverviewBoldsWhereARowChanges(cur realm, t *testing.T) {
 	Submit(cross(cur), "lang", "v1.2.0", commit, "go1", 1, 10, "x:1")
 	Submit(cross(cur), "lang", "v1.3.0", commit, "go1", 1, 10, "")
 	Submit(cross(cur), "lang", "master", commit, "go1", 1, 10, "x:1")
-	hasLine(t, Render("overview/lang"), "| [x]("+baseURL+":bucket/x) | no | **yes** |")
+	hasLine(t, Render("overview/lang"), "- [x]("+baseURL+":bucket/x): v1.3.0 no, master **yes**")
 }
 
 func TestOverviewGridShowsAFortyCharacterTitleWhole(cur realm, t *testing.T) {
@@ -627,7 +642,7 @@ func TestOverviewGridShowsAFortyCharacterTitleWhole(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(carol))
 	SetBucket(cross(cur), "fresh-bug", whole, "new", 0, false, "", "", "", "")
 	testing.SetRealm(testing.NewUserRealm(alice))
-	hasLine(t, Render("overview/lang"), "| ["+whole+"]("+baseURL+":bucket/fresh-bug) | no | **yes** |")
+	hasLine(t, Render("overview/lang"), "- ["+whole+"]("+baseURL+":bucket/fresh-bug): v1.7.1 no, v1.8.1 **yes**")
 }
 
 func TestNoTableHasMoreThanFourColumns(cur realm, t *testing.T) {
@@ -652,10 +667,10 @@ func TestAboutExplainsTheBoardWithoutClaimingANightlyRun(cur realm, t *testing.T
 		"- **forecast** deploys every realm it is given",
 		"- **lang** runs random programs",
 		"- **persist** runs random realms three ways: as one transaction, as one transaction per operation, and as one crossing call, which is one call into another realm.",
-		"\n## Verdicts\n",
+		"\n## Verdicts\n", "A list shows this word only while such a difference exists.",
 		"A **difference** (the tool calls it a bucket) groups differing cases by one cause.",
 		"- **unreported**: on no list", "- **found**: ", "- **known**: ", "- **intended**: ", "- **uncatalogued**: ",
-		"The official runner is [" + alice.String() + "](" + baseURL + ":runner/" + alice.String() + ").",
+		"The official runner is this address:\n\n[`" + alice.String() + "`](" + baseURL + ":runner/" + alice.String() + ")\n\n",
 		"Its latest run on this board is from " + stamp() + ".",
 		"Releases checked with different Go versions are not strictly comparable.",
 	} {
@@ -673,6 +688,7 @@ func TestDifferencesListsTheNewestRelease(cur realm, t *testing.T) {
 	hasLine(t, page, "- [Fresh bug]("+baseURL+":bucket/fresh-bug) (lang): 2 of 100 cases, unreported.")
 	hasLine(t, page, "- [zero-day]("+baseURL+":bucket/zero-day) (lang): 1 of 100 cases, uncatalogued.")
 	hasLine(t, page, "Verdicts: [what the words mean]("+baseURL+":about#verdicts).")
+	uassert.False(t, strings.Contains(page, "## Verdicts"), "a heading holding only a link is dropped")
 	uassert.False(t, strings.Contains(page, "Page "), "five rows need one page")
 }
 
@@ -752,7 +768,8 @@ func TestBucketSummaryHasTitleVerdictFactsAndTabs(cur realm, t *testing.T) {
 	uassert.True(t, strings.Contains(page, "**Verdict:** known, [#4242](https://github.com/gnolang/gno/issues/4242). Someone else filed the issue."))
 	hasLine(t, page, "- Seen on 2 of 2 releases, first on [v1.7.1]("+baseURL+":release/v1.7.1).")
 	hasLine(t, page, "- Newest sighting: [v1.8.1]("+baseURL+":release/v1.8.1), 3 of 100 cases.")
-	uassert.True(t, strings.Contains(page, "- Check: lang. Go is what Go printed. Gno is what Gno printed. Lines starting with @ are the checked results.\n"))
+	uassert.True(t, strings.Contains(page, "- Check: lang. Go is what Go printed. Gno is what Gno printed.\n"))
+	uassert.True(t, strings.Contains(Render("bucket/slice-cap"), "\n## Summary\n"))
 	hasLine(t, page, "- Id: `slice-cap`")
 	uassert.False(t, strings.Contains(page, "cap=4"), "the example is on its own view")
 	uassert.False(t, strings.Contains(page, "data:image"), "the chart is on its own view")
@@ -774,6 +791,22 @@ func bucketTabLinks(id, current string) string {
 		}
 	}
 	return strings.Join(parts, " | ")
+}
+
+func TestProgramPageSaysWhatIsLeftOutInASentenceAboveTheCode(cur realm, t *testing.T) {
+	reset()
+	deployer = carol
+	testing.SetRealm(testing.NewUserRealm(carol))
+	SetBucket(cross(cur), "p", "P", "new", 0, false, "// Imports and the helpers that print each result (pI, try, ...) are left out.\n\nfunc main() {}", "@p:\n1", "@p:\n2", "")
+	official = alice
+	testing.SetRealm(testing.NewUserRealm(alice))
+	Submit(cross(cur), "lang", "v1", commit, "go1", 1, 10, "p:1")
+	page := Render("bucket/p/program")
+	uassert.True(t, strings.Contains(page, "## Program\n\nImports and the helpers that print each result \\(pI, try, ...\\) are left out.\n\n```\n 1 | func main() {}\n```\n"), page)
+	uassert.False(t, strings.Contains(page, "//"))
+	ex := Render("bucket/p/example")
+	uassert.True(t, strings.Contains(ex, "A line such as `@name:` marks one check in the program and names it."), ex)
+	uassert.False(t, strings.Contains(Render("bucket/slice-cap/example"), "@name"))
 }
 
 func TestBucketPageOmitsIssueLineWithoutIssue(cur realm, t *testing.T) {
@@ -1143,8 +1176,61 @@ func TestForecastPageShowsHeadlineAndMarksNewBreaks(cur realm, t *testing.T) {
 	uassert.True(t, strings.Contains(page, "[` gno.land/r/b/two `]("), page)
 	uassert.True(t, strings.Contains(page, "**refused**, new"), page)
 	uassert.True(t, strings.Contains(page, "**fail**, already breaks on v1.8.1"), page)
-	uassert.True(t, strings.Index(page, "## v1.9.0") < strings.Index(page, "## v1.8.1"), "newest ref first")
-	uassert.True(t, strings.Contains(page, "`` new `tick` break ``"), "reason with a backtick is fenced longer")
+	uassert.True(t, strings.Contains(page, "\n## v1.9.0\n"), "the page opens on the headline ref")
+	uassert.False(t, strings.Contains(page, "v1.8.1\n\n[v1.8.1]"), "one ref at a time")
+	uassert.False(t, strings.Contains(page, "a/one`](/r/a/one) **fail**\\\n  old break"), "the other ref's rows are not here")
+	uassert.True(t, strings.Contains(page, "\\\n  new \\`tick\\` break"), "the reason is plain text with its backtick escaped")
+}
+
+func TestForecastShowsOneRefAtATimeWithLinksToSwitch(cur realm, t *testing.T) {
+	seedForecast(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	SubmitForecast(cross(cur), "master", commit2, 309, 1, "gno.land/r/m/main\tfail\tmaster only")
+	page := Render("forecast")
+	hasLine(t, page, "Ref: **v1.9.0** | [master]("+baseURL+":forecast/master) | [v1.8.1]("+baseURL+":forecast/v1.8.1)")
+	hasLine(t, page, "**v1.9.0 breaks 3 of 309 mainnet realms.**")
+	hasLine(t, page, "## v1.9.0")
+	uassert.False(t, strings.Contains(page, "m/main"))
+	m := Render("forecast/master")
+	hasLine(t, m, "Ref: [v1.9.0]("+baseURL+":forecast/v1.9.0) | **master** | [v1.8.1]("+baseURL+":forecast/v1.8.1)")
+	hasLine(t, m, "**master breaks 1 of 309 mainnet realms.**")
+	hasLine(t, m, "## master")
+	uassert.True(t, strings.Contains(m, "m/main"))
+	uassert.False(t, strings.Contains(m, "b/two"))
+	uassert.True(t, strings.Contains(Render("forecast/v1.8.1"), "\n## v1.8.1\n"))
+	uassert.True(t, strings.Contains(Render("forecast/v7.7.7"), "# Not found"))
+	uassert.True(t, strings.Contains(Render("forecast/master/2"), "# Not found"))
+}
+
+func TestForecastReasonIsPlainTextWithEveryActiveCharacterEscaped(cur realm, t *testing.T) {
+	seed(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	SubmitForecast(cross(cur), "v1.9.0", commit, 10, 1, "gno.land/r/a/one\tfail\t[x](http://e.example) | *b* _c_ `d` <i> # \\ & -")
+	page := Render("forecast")
+	want := "\\\n  \\[x\\]\\(http://e.example\\) \\| \\*b\\* \\_c\\_ \\`d\\` \\<i\\> \\# \\\\ \\& -\n"
+	uassert.True(t, strings.Contains(page, want), page)
+	uassert.Equal(t, "\\- x", escapeMarkdown("- x"))
+	uassert.Equal(t, "1\\. x", escapeMarkdown("1. x"))
+	uassert.Equal(t, "a b c", escapeMarkdown("a\nb\tc"))
+}
+
+func TestForecastReasonCutAtTheByteLimitEndsOnAWholeWord(cur realm, t *testing.T) {
+	seed(cur)
+	testing.SetRealm(testing.NewUserRealm(alice))
+	long := strings.Repeat("word ", 38) + "halfwo"
+	long += strings.Repeat("x", maxBreakReason-len(long))
+	uassert.Equal(t, maxBreakReason, len(long))
+	SubmitForecast(cross(cur), "v1.9.0", commit, 10, 1, "gno.land/r/a/one\tfail\t"+long)
+	page := Render("forecast")
+	uassert.True(t, strings.Contains(page, "word...\n"), page)
+	uassert.False(t, strings.Contains(page, "halfwo"))
+	SubmitForecast(cross(cur), "v1.9.0", commit, 10, 1, "gno.land/r/a/one\tfail\tshort reason")
+	uassert.True(t, strings.Contains(Render("forecast"), "\n  short reason\n"))
+}
+
+func TestForecastRowsUseACodeSpanForThePath(cur realm, t *testing.T) {
+	seedForecast(cur)
+	uassert.True(t, strings.Contains(Render("forecast"), "- [` gno.land/r/c/three `](/r/c/three) **fail**, new"))
 }
 
 func TestForecastPagesHoldTwentyFiveRows(cur realm, t *testing.T) {
@@ -1163,7 +1249,9 @@ func TestForecastPagesHoldTwentyFiveRows(cur realm, t *testing.T) {
 	for p, want := range []int{25, 25, 10} {
 		uassert.Equal(t, want, strings.Count(Render("forecast/"+strconv.Itoa(p+1)), "\n- ["))
 	}
-	uassert.True(t, strings.Contains(Render("forecast/2"), "(continued)"))
+	uassert.True(t, strings.Contains(Render("forecast/2"), "## v1.9.0 (continued)"))
+	uassert.True(t, strings.Contains(Render("forecast/v1.9.0/3"), "Page 3 of 3."))
+	uassert.True(t, strings.Contains(Render("forecast"), baseURL+":forecast/v1.9.0/2)"))
 	uassert.True(t, strings.Contains(Render("forecast/4"), "# Not found"))
 }
 
