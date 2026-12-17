@@ -46,8 +46,10 @@ runs:
       id: cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ~/.cache/doppelgopher
-        key: doppelgopher-${{ runner.os }}-${{ runner.arch }}-${{ steps.commits.outputs.key }}
+        path: |
+          ~/.cache/doppelgopher
+          ~/go/pkg/mod/github.com/gnolang/gno@*
+        key: doppelgopher-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.commits.outputs.key }}
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: ${{ github.action_path }}/go.mod
@@ -91,5 +93,7 @@ runs:
       if: ${{ always() && steps.commits.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && steps.check.outputs.exit-code != '' && steps.check.outputs.exit-code != '2' }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ~/.cache/doppelgopher
-        key: doppelgopher-${{ runner.os }}-${{ runner.arch }}-${{ steps.commits.outputs.key }}
+        path: |
+          ~/.cache/doppelgopher
+          ~/go/pkg/mod/github.com/gnolang/gno@*
+        key: doppelgopher-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.commits.outputs.key }}
