@@ -91,7 +91,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: Aureliolo/doppelgopher@871006ec291add401fe7bc42c8b4a490d5db09c6 # v1.0.0
+      - uses: Aureliolo/doppelgopher@b82395bde8dc9cd057f6cbcb96687e45649e50e3 # v1.0.1
         with:
           pkg: my-realm
 ```
