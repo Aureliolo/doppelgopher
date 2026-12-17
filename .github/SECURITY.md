@@ -2,8 +2,8 @@
 
 ## Reporting
 
-Report a vulnerability privately through
-[GitHub's private reporting](https://github.com/Aureliolo/doppelgopher/security/advisories/new),
+Report a vulnerability through GitHub's
+[private vulnerability reporting](https://github.com/Aureliolo/doppelgopher/security/advisories/new),
 not in a public issue. You will get an answer within a week.
 
 Anything that could leak a signing key or its password, or make the tool send a transaction you did
