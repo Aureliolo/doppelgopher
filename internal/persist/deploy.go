@@ -16,6 +16,7 @@ import (
 	"github.com/gnolang/gno/gnovm/pkg/gnolang"
 	"github.com/gnolang/gno/gnovm/pkg/gnomod"
 	"github.com/gnolang/gno/tm2/pkg/crypto"
+	"github.com/gnolang/gno/tm2/pkg/sdk"
 	"github.com/gnolang/gno/tm2/pkg/std"
 )
 
@@ -58,7 +59,7 @@ func DeployAt(block Block, dir string, deps ...string) error {
 		return err
 	}
 
-	return c.deployTree(tc.examplesDir, mod.Module, dir, deployed)
+	return c.deployTree(tc.examplesDir, mod.Module, dir, deployed, asNew)
 }
 
 // deployDeps deploys each dep directory in order. A refused dep is reported with its directory.
@@ -69,7 +70,7 @@ func (c *chain) deployDeps(examples string, deps []string, deployed map[string]b
 			return fmt.Errorf("read gnomod.toml of dep %s: %w", dep, err)
 		}
 
-		err = c.deployTree(examples, depMod.Module, dep, deployed)
+		err = c.deployTree(examples, depMod.Module, dep, deployed, asOnChain)
 		if errors.Is(err, ErrRefused) {
 			reasonText := strings.TrimPrefix(err.Error(), ErrRefused.Error()+": ")
 
@@ -139,7 +140,11 @@ func reason(err error) string {
 	return firstLine(err)
 }
 
-func (c *chain) deployTree(examples, path, dir string, deployed map[string]bool) error {
+func (c *chain) deployTree(
+	examples, path, dir string,
+	deployed map[string]bool,
+	admit func(sdk.Context) sdk.Context,
+) error {
 	mpkg, err := gnolang.ReadMemPackage(dir, path, gnolang.MPUserProd)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
@@ -158,7 +163,7 @@ func (c *chain) deployTree(examples, path, dir string, deployed map[string]bool)
 		return err
 	}
 
-	err = c.deployAs(creator, path, mpkg.Files)
+	err = c.deployAs(creator, path, mpkg.Files, admit)
 	if err != nil {
 		return fmt.Errorf("%w: %s", ErrRefused, reason(err))
 	}
@@ -193,7 +198,7 @@ func (c *chain) deployImports(
 			continue
 		}
 
-		err = c.deployTree(examples, imp, impDir, deployed)
+		err = c.deployTree(examples, imp, impDir, deployed, asOnChain)
 		if err != nil {
 			return nil, err
 		}

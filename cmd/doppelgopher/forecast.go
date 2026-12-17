@@ -24,9 +24,9 @@ import (
 const (
 	defaultRPC      = "https://rpc.gno.land:443"
 	defaultRealms   = "gno.land/r/"
-	defaultRefs     = "v1.8.1,v1.9.0,master"
+	defaultRefs     = "v1.9.0,master"
 	defaultFetchers = 6
-	mainnetRef      = "v1.8.1"
+	mainnetRef      = "v1.9.0"
 	submitForecast  = "SubmitForecast"
 	forecastFile    = "forecast.json"
 	maxForecastRows = 5000
@@ -46,6 +46,7 @@ type forecastFlags struct {
 
 	summary string
 	from    string
+	merge   string
 	submit  bool
 }
 
@@ -83,6 +84,12 @@ func newForecastFlags(fs *flag.FlagSet) *forecastFlags {
 		"from",
 		"",
 		"use the forecast.json of an earlier run instead of running (only -summary, -submit and the chain flags apply)",
+	)
+	fs.StringVar(
+		&o.merge,
+		"merge",
+		"",
+		"comma-separated forecast.json files of runs over different realms, joined into -out instead of running",
 	)
 	fs.StringVar(
 		&o.src,
@@ -169,6 +176,10 @@ func obtainForecast(
 		return useForecastFile(o)
 	}
 
+	if o.merge != "" {
+		return mergeForecasts(o)
+	}
+
 	if o.submit && !slices.Contains(strings.Split(o.refs, ","), mainnetRef) {
 		o.refs = mainnetRef + "," + o.refs
 	}
@@ -176,6 +187,27 @@ func obtainForecast(
 	result, err := runForecast(ctx, &o.forecastSetup, stderr)
 	if err != nil {
 		return nil, err
+	}
+
+	return result, writeForecast(result, o.out, o.summary)
+}
+
+// mergeForecasts joins the -merge files and writes the result.
+func mergeForecasts(o *forecastFlags) (*forecast.Forecast, error) {
+	var parts []*forecast.Forecast
+
+	for name := range strings.SplitSeq(o.merge, ",") {
+		part, err := loadForecast(name)
+		if err != nil {
+			return nil, err
+		}
+
+		parts = append(parts, part)
+	}
+
+	result, err := forecast.Merge(parts)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errForecastInput, err)
 	}
 
 	return result, writeForecast(result, o.out, o.summary)

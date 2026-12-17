@@ -247,10 +247,25 @@ func (c *chain) deploy(path string, files []*std.MemFile) error {
 	return err
 }
 
+// asNew leaves the context as a new deploy meets it.
+//
+//nolint:gocritic // ctx is handed on by value, as the keeper takes it
+func asNew(ctx sdk.Context) sdk.Context {
+	return ctx
+}
+
 // deployAs deploys the package with creator as the deployer, which owns what the package's init checks. An account
-// that does not exist yet is made and funded.
-func (c *chain) deployAs(creator crypto.Address, path string, files []*std.MemFile) error {
+// that does not exist yet is made and funded. With asOnChain the package is one the chain already holds, so rules that
+// only gate new deploys are waived, as they are when mainnet loads it for an importer.
+func (c *chain) deployAs(
+	creator crypto.Address,
+	path string,
+	files []*std.MemFile,
+	admit func(sdk.Context) sdk.Context,
+) error {
 	_, err := c.tx(func(ctx sdk.Context) (string, error) {
+		ctx = admit(ctx)
+
 		if c.acck.GetAccount(ctx, creator) == nil {
 			c.acck.SetAccount(ctx, c.acck.NewAccountWithAddress(ctx, creator))
 

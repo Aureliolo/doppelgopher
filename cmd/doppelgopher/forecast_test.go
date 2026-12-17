@@ -26,16 +26,16 @@ func sampleForecast(commits map[string]string) *forecast.Forecast {
 		Tool:    "doppelgopher",
 		Format:  1,
 		RPC:     "rpc",
-		Refs:    []string{refMaster, refV181},
+		Refs:    []string{refMaster, mainnetRef},
 		Commits: commits,
 		Realms: []forecast.Realm{
 			{Path: "gno.land/r/a", Skipped: "", Results: []forecast.RefResult{
 				{Ref: refMaster, Status: forecast.StatusRefused, Reason: "cur"},
-				{Ref: refV181, Status: forecast.StatusOK, Reason: ""},
+				{Ref: mainnetRef, Status: forecast.StatusOK, Reason: ""},
 			}},
 			{Path: "gno.land/r/b", Skipped: "", Results: []forecast.RefResult{
 				{Ref: refMaster, Status: forecast.StatusOK, Reason: ""},
-				{Ref: refV181, Status: forecast.StatusOK, Reason: ""},
+				{Ref: mainnetRef, Status: forecast.StatusOK, Reason: ""},
 			}},
 		},
 	}
@@ -47,7 +47,7 @@ func TestForecastCallsSendMainnetsRefFirstWithItsCommitAndBreaks(t *testing.T) {
 	sha := func(c string) string { return strings.Repeat(c, 40) }
 
 	calls, err := forecastCalls(
-		sampleForecast(map[string]string{refMaster: sha("b"), refV181: sha("a")}),
+		sampleForecast(map[string]string{refMaster: sha("b"), mainnetRef: sha("a")}),
 		&bytes.Buffer{},
 	)
 	if err != nil || len(calls) != 2 {
@@ -55,7 +55,7 @@ func TestForecastCallsSendMainnetsRefFirstWithItsCommitAndBreaks(t *testing.T) {
 	}
 
 	want := [][]string{
-		{refV181, sha("a"), "2", "0", ""},
+		{mainnetRef, sha("a"), "2", "0", ""},
 		{refMaster, sha("b"), "2", "1", "gno.land/r/a\trefused\tcur"},
 	}
 
@@ -70,8 +70,8 @@ func TestForecastCallsSendTheFullBrokenCountBesideTheCappedList(t *testing.T) {
 	t.Parallel()
 
 	f := sampleForecast(map[string]string{
-		refMaster: strings.Repeat("b", 40),
-		refV181:   strings.Repeat("a", 40),
+		refMaster:  strings.Repeat("b", 40),
+		mainnetRef: strings.Repeat("a", 40),
 	})
 	f.Realms = nil
 
@@ -80,7 +80,7 @@ func TestForecastCallsSendTheFullBrokenCountBesideTheCappedList(t *testing.T) {
 			Path: fmt.Sprintf("gno.land/r/n%d", i), Skipped: "",
 			Results: []forecast.RefResult{
 				{Ref: refMaster, Status: forecast.StatusRefused, Reason: "cur"},
-				{Ref: refV181, Status: forecast.StatusOK, Reason: ""},
+				{Ref: mainnetRef, Status: forecast.StatusOK, Reason: ""},
 			},
 		})
 	}
@@ -99,7 +99,7 @@ func TestForecastCallsSendTheFullBrokenCountBesideTheCappedList(t *testing.T) {
 func TestForecastCallsRefuseARefWithoutACommit(t *testing.T) {
 	t.Parallel()
 
-	_, err := forecastCalls(sampleForecast(map[string]string{refV181: "abc"}), &bytes.Buffer{})
+	_, err := forecastCalls(sampleForecast(map[string]string{mainnetRef: "abc"}), &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "no commit") {
 		t.Fatalf("got %v", err)
 	}
@@ -194,9 +194,9 @@ func TestForecastFromSubmitsTheSameCallsAsTheResultItCameFrom(t *testing.T) {
 	t.Parallel()
 
 	sha := func(c string) string { return strings.Repeat(c, 40) }
-	f := sampleForecast(map[string]string{refMaster: sha("b"), refV181: sha("a")})
+	f := sampleForecast(map[string]string{refMaster: sha("b"), mainnetRef: sha("a")})
 	f.Realms[0].Results[1] = forecast.RefResult{
-		Ref: refV181, Status: forecast.StatusFail, Reason: "old", Partial: "",
+		Ref: mainnetRef, Status: forecast.StatusFail, Reason: "old", Partial: "",
 	}
 
 	calls, err := forecastCalls(f, io.Discard)
@@ -283,5 +283,45 @@ func TestForecastFromRefusesBadFiles(t *testing.T) {
 		if got != 2 || !strings.Contains(errOut.String(), c.msg) || out.Len() != 0 {
 			t.Errorf("%s: exit %d, stderr %q", name, got, errOut.String())
 		}
+	}
+}
+
+func TestForecastMergeJoinsPartsIntoOneFile(t *testing.T) {
+	t.Parallel()
+
+	commits := map[string]string{
+		refMaster:  strings.Repeat("b", 40),
+		mainnetRef: strings.Repeat("a", 40),
+	}
+	whole := sampleForecast(commits)
+	one, two := sampleForecast(commits), sampleForecast(commits)
+	one.Realms, two.Realms = whole.Realms[:1], whole.Realms[1:]
+	out := t.TempDir()
+
+	var stdout, errOut bytes.Buffer
+
+	got := run(
+		[]string{
+			cmdForecast,
+			"-merge",
+			writeSample(t, one) + "," + writeSample(t, two),
+			flagOut,
+			out,
+		},
+		&stdout,
+		&errOut,
+	)
+	if got != 0 {
+		t.Fatalf("exit %d, stderr %q", got, errOut.String())
+	}
+
+	merged, err := loadForecast(filepath.Join(out, forecastFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(merged.Realms) != 2 || merged.Realms[0].Path != "gno.land/r/a" ||
+		merged.Realms[1].Path != "gno.land/r/b" {
+		t.Fatalf("realms %+v", merged.Realms)
 	}
 }

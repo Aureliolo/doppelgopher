@@ -9,7 +9,7 @@
 
 Doppelgopher checks your Gno realm against each Gno release you name, from v1.7.0 by default, and checks every Gno release against Go. It names the first release where your realm stops deploying or its tests fail. It also finds bugs in Gno itself.
 
-Gno v1.9.0 breaks 177 of the 1108 mainnet realms we checked. 170 refuse to deploy and 7 fail a test. 172 of the 177 are new since v1.8.1, which mainnet runs. On v1.8.1, 5 realms fail our sandbox check. 3 realms could not be checked, because v1.8.1 itself refuses them in our sandbox. The new breaks have three main causes: `cur` declared outside the first parameter of a crossing function, now a contextual keyword (102), a shadowed builtin `address` (37) and a shadowed builtin `cap` (31). See [the forecast](docs/forecast.md).
+Gno v1.9.0 is the release mainnet runs. On it, TBD of the TBD mainnet realms we checked break: TBD refuse to deploy and TBD fail a test. On master, the next release, TBD realms break, TBD of them new since v1.9.0. A package that is already on the chain is not checked again when another realm imports it, so the forecast loads each dependency the way the chain holds it. A realm is refused only for its own source, or for a dependency the chain does not have. TBD realms could not be checked. See [the forecast](docs/forecast.md).
 
 Most breaks come through an import. 50 root packages cause them, and the board lists each one with the realms it breaks. Gnoswap, the biggest app on the chain, has 16 of its 39 realms fail on v1.9.0, and all 16 pass on v1.8.1 today. Its gns token realm breaks 18 realms on its own.
 
@@ -93,7 +93,7 @@ The step fails when a ref breaks the realm. The table appears in the job summary
 
 ## Forecast for mainnet realms
 
-`forecast` answers one question: which realms on Gno mainnet break on the next Gno releases. It reads each realm from the chain and runs it through the same deploy and test pass as `releases`. Nothing is sent to the chain.
+`forecast` answers one question: which realms on Gno mainnet break on the release mainnet runs and on master, the next release. It reads each realm from the chain and runs it through the same deploy and test pass as `releases`. Dependencies already on the chain are deployed without the rules that only gate new deploys, as the chain does when it loads them for an importer. Nothing is sent to the chain.
 
 ```
 ./doppelgopher forecast -out forecast-out -summary forecast.md
