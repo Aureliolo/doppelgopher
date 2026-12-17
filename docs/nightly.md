@@ -1,30 +1,10 @@
-# Run it nightly
+# The nightly run
 
 ## What the workflow does
 
 `.github/workflows/nightly.yml` runs every night and by hand. It lists Gno's `master` branch and every release tag from v1.7.0 on with `git ls-remote` (`scripts/gno-refs.sh`). For each ref it runs `lang` (200 cases) and `persist` (100 cases) with the date as the seed, as `YYYYMMDD`. A check job stops after 40 minutes, and each step has a limit of its own that fits inside it. Each check's report is uploaded as soon as the check ends, as the artifacts `reports-<ref>-lang` and `reports-<ref>-persist`, even when a later step fails or times out.
 
 In `lang`, a ref whose Gno does not build is written to the job summary as unsupported. Any other failure, such as the network, a clone or a module download, fails the step, and so does a build failure in `persist`. The other refs carry on. A check that builds and then fails fails its job, and still does not stop the others. The `persist` report names the ref, not the module version it was built with.
-
-## Deploying the realm
-
-Onyx requires the package name to equal the last element of the path, so the realm is the package `doppelgopher` at `gno.land/r/<address>/doppelgopher`. The deployer is the key's address. Deployed code cannot change, so a redeploy needs a new path, such as a new folder name: `gno.land/r/<address>/board2/doppelgopher`. `realm/gnomod.toml` names `gno.land/r/doppelgopher/doppelgopher`, so rewrite its module line to your path in a copy before you deploy:
-
-```
-cp -r realm "$TMPDIR/realm"
-sed -i 's|^module = .*|module = "gno.land/r/<address>/doppelgopher"|' "$TMPDIR/realm/gnomod.toml"
-gnokey maketx addpkg -pkgpath gno.land/r/<address>/doppelgopher -pkgdir "$TMPDIR/realm" \
-  -gas-fee 1000000ugnot -gas-wanted 300000000 -broadcast -chainid onyx-1 \
-  -remote https://rpc.onyx.testnets.gno.land:443 <key name>
-gnokey maketx call -pkgpath gno.land/r/<address>/doppelgopher -func SetOfficial -args <runner address> \
-  -gas-fee 1000000ugnot -gas-wanted 10000000 -broadcast -chainid onyx-1 \
-  -remote https://rpc.onyx.testnets.gno.land:443 <key name>
-doppelgopher catalogue -realm gno.land/r/<address>/doppelgopher -remote https://rpc.onyx.testnets.gno.land:443 -chainid onyx-1 -key <key name>
-```
-
-The `addpkg` needs a little over 200,000,000 gas on a local chain, so it asks for 300000000.
-
-`SetOfficial` names the one official runner, once, and only the deployer may call it. Then `catalogue` fills the bucket titles. For the nightly submit job, set the secrets `GNO_KEY_ARMOR` and `GNO_KEY_PASSWORD` and the variable `GNO_REALM` (the realm path you deployed to, such as `gno.land/r/<address>/doppelgopher`).
 
 ## Sending the reports to the chain
 
@@ -47,16 +27,4 @@ A first run on a fresh realm locks about 27 GNOT of storage deposit, which is no
 
 Never re-run a mainnet run by hand without checking the board first. Runs are append-only, so a duplicate report stays and its deposit is lost.
 
-## The bucket catalogue
-
-The realm's deployer fills the catalogue with the same flags:
-
-```
-doppelgopher catalogue -realm <pkgpath> -remote <rpc> -chainid <id> -key <name> [-report run.json]
-```
-
-It sends `SetBucket` for every bucket in the intended and known lists (`-intended` and `-known`, defaulting to the lists under `internal/lang/data`), and for every bucket of the report with its title and minimal example. The example carries the release of the report it came from, which the example view shows. A bucket in both takes the report's example. `-dry` prints the commands.
-
-## Testing against a local chain
-
-`bash scripts/chain.sh` builds Gno v1.8.1's `gnoland` and `gnokey` on demand, starts a throwaway node, deploys the realm, runs `submit` and `catalogue`, reads the runner and bucket pages back, and removes the node. The gate runs it. Nothing is sent to a public chain.
+To deploy the realm the job sends to, see [deploying the realm](deploy-realm.md).
