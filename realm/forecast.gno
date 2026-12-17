@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"gno.land/p/nt/avl/v0"
 )
@@ -238,16 +237,21 @@ func forecastFacts(fc *Forecast) string {
 }
 
 // escapeMarkdown makes s plain text: every character that is active in markdown gets a backslash, and line breaks become spaces.
-// A first character that would open a list, rule or heading is escaped too.
+// A first character that would open a list, rule or heading is escaped too. gnoweb links @names, $math and bare g1 addresses,
+// so those are escaped as well: an address keeps no plain space before it, since only a real space lets gnoweb link it.
 func escapeMarkdown(s string) string {
+	s = strings.TrimSpace(strings.NewReplacer("\n", " ", "\r", " ", "\t", " ").Replace(s))
 	var b strings.Builder
 	digits := true
+	if strings.HasPrefix(s, "g1") {
+		b.WriteString("&#32;")
+	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		switch {
-		case c == '\n' || c == '\r' || c == '\t':
-			b.WriteByte(' ')
-		case strings.IndexByte("\\[]()|*_`<>#&~!", c) >= 0,
+		case c == ' ' && strings.HasPrefix(s[i:], " g1"):
+			b.WriteString("&#32;")
+		case strings.IndexByte("\\[]()|*_`<>#&~!@$", c) >= 0,
 			i == 0 && (c == '-' || c == '+' || c == '='),
 			digits && i > 0 && c == '.':
 			b.WriteByte('\\')
@@ -260,19 +264,12 @@ func escapeMarkdown(s string) string {
 	return b.String()
 }
 
-// reasonText is a stored reason as plain text. One that fills the byte limit was cut, so it ends at its last whole word.
+// reasonText is a stored reason as plain text. The runner cuts a reason at the byte limit, so one that fills it is marked cut.
 func reasonText(r string) string {
 	if len(r) < maxBreakReason {
 		return escapeMarkdown(r)
 	}
-	if cut := strings.LastIndex(r, " "); cut > 0 {
-		r = r[:cut]
-	} else {
-		for !utf8.ValidString(r) {
-			r = r[:len(r)-1]
-		}
-	}
-	return escapeMarkdown(strings.TrimRight(r, " ,;:-")) + "..."
+	return escapeMarkdown(r) + "..."
 }
 
 func forecastRow(fc *Forecast, b *Break) string {

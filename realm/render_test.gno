@@ -1178,7 +1178,9 @@ func TestForecastPageShowsHeadlineAndMarksNewBreaks(cur realm, t *testing.T) {
 	uassert.True(t, strings.Contains(page, "**fail**, already breaks on v1.8.1"), page)
 	uassert.True(t, strings.Contains(page, "\n## v1.9.0\n"), "the page opens on the headline ref")
 	uassert.False(t, strings.Contains(page, "v1.8.1\n\n[v1.8.1]"), "one ref at a time")
-	uassert.False(t, strings.Contains(page, "a/one`](/r/a/one) **fail**\\\n  old break"), "the other ref's rows are not here")
+	row := "a/one `](/r/a/one) **fail**\\\n  old break"
+	uassert.True(t, strings.Contains(Render("forecast/v1.8.1"), row), "the row text matches what the page writes")
+	uassert.False(t, strings.Contains(page, row), "the other ref's rows are not here")
 	uassert.True(t, strings.Contains(page, "\\\n  new \\`tick\\` break"), "the reason is plain text with its backtick escaped")
 }
 
@@ -1214,7 +1216,33 @@ func TestForecastReasonIsPlainTextWithEveryActiveCharacterEscaped(cur realm, t *
 	uassert.Equal(t, "a b c", escapeMarkdown("a\nb\tc"))
 }
 
-func TestForecastReasonCutAtTheByteLimitEndsOnAWholeWord(cur realm, t *testing.T) {
+func TestForecastReasonsAreInertInGnoweb(cur realm, t *testing.T) {
+	addr := "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5"
+	uassert.Equal(t, "only \\@moul may call this", escapeMarkdown("only @moul may call this"))
+	uassert.Equal(t, "\\@alice\\_admin", escapeMarkdown("@alice_admin"))
+	uassert.Equal(t, "caller&#32;"+addr+" is not admin", escapeMarkdown("caller "+addr+" is not admin"))
+	uassert.Equal(t, "&#32;"+addr+" x", escapeMarkdown(addr+" x"))
+	uassert.Equal(t, "\\$x^2\\$", escapeMarkdown("$x^2$"))
+	uassert.Equal(t, "\\$\\$y\\$\\$", escapeMarkdown("$$y$$"))
+	uassert.Equal(t, "\\- nested item", escapeMarkdown("  - nested item"))
+	uassert.Equal(t, "1\\. ordered", escapeMarkdown("  1. ordered"))
+	uassert.Equal(t, "a b", escapeMarkdown("   a b  "))
+}
+
+func TestForecastReasonCutMarkOnlyAtTheRunnersLimit(cur realm, t *testing.T) {
+	short := strings.Repeat("ab ", 60) + "end"
+	uassert.True(t, len(short) < maxBreakReason)
+	uassert.Equal(t, short, reasonText(short))
+	atLimit := strings.Repeat("word ", 39) + strings.Repeat("x", maxBreakReason-195)
+	uassert.Equal(t, maxBreakReason, len(atLimit))
+	uassert.Equal(t, strings.Repeat("word ", 39)+strings.Repeat("x", maxBreakReason-195)+"...", reasonText(atLimit))
+	dashes := strings.Repeat("- ", 100)
+	uassert.Equal(t, maxBreakReason, len(dashes))
+	uassert.True(t, strings.HasSuffix(reasonText(dashes), "..."))
+	uassert.True(t, len(reasonText(dashes)) > 3)
+}
+
+func TestForecastReasonAtTheByteLimitIsMarkedCut(cur realm, t *testing.T) {
 	seed(cur)
 	testing.SetRealm(testing.NewUserRealm(alice))
 	long := strings.Repeat("word ", 38) + "halfwo"
@@ -1222,8 +1250,7 @@ func TestForecastReasonCutAtTheByteLimitEndsOnAWholeWord(cur realm, t *testing.T
 	uassert.Equal(t, maxBreakReason, len(long))
 	SubmitForecast(cross(cur), "v1.9.0", commit, 10, 1, "gno.land/r/a/one\tfail\t"+long)
 	page := Render("forecast")
-	uassert.True(t, strings.Contains(page, "word...\n"), page)
-	uassert.False(t, strings.Contains(page, "halfwo"))
+	uassert.True(t, strings.Contains(page, long+"...\n"), page)
 	SubmitForecast(cross(cur), "v1.9.0", commit, 10, 1, "gno.land/r/a/one\tfail\tshort reason")
 	uassert.True(t, strings.Contains(Render("forecast"), "\n  short reason\n"))
 }
