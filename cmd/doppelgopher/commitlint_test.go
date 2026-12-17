@@ -98,7 +98,8 @@ func TestCheckCommitsSkipsMergeCommits(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), "bash", script, "HEAD~2..HEAD")
 	cmd.Dir = dir
 
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		t.Fatalf("merge commit was checked: %v, output %q", err, out)
 	}
 }
