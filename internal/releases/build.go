@@ -423,6 +423,8 @@ func (b *Builder) test(t tools, pkg string, deps Deps, res *Result) error {
 		return fmt.Errorf("gno test: %w", err)
 	}
 
+	out = scrub(out, ws)
+
 	if toolFault.Match(out) {
 		return fmt.Errorf("gno test: %w\n%s", err, out)
 	}
@@ -436,6 +438,14 @@ func (b *Builder) test(t tools, pkg string, deps Deps, res *Result) error {
 	}
 
 	return nil
+}
+
+// scrub removes the workspace's own path from gno's output, so a reason names the package and not this machine.
+func scrub(out []byte, ws string) []byte {
+	root := filepath.Join(ws, "src") + string(filepath.Separator)
+	out = bytes.ReplaceAll(out, []byte(root), nil)
+
+	return bytes.ReplaceAll(out, []byte(ws), []byte("."))
 }
 
 // depHint says to pass -dep when the refusal is an import that is neither standard library nor in the ref's examples.
@@ -539,6 +549,14 @@ func removeFiles(dir string) error {
 
 	for _, e := range entries {
 		if e.IsDir() {
+			// gno reads a filetests directory as part of the package, so a copy of it would clash with the new files.
+			if e.Name() == "filetests" {
+				err = os.RemoveAll(filepath.Join(dir, e.Name()))
+				if err != nil {
+					return fmt.Errorf("remove %s: %w", e.Name(), err)
+				}
+			}
+
 			continue
 		}
 

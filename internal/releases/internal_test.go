@@ -226,16 +226,33 @@ func TestWorkspaceKeepsAPackageWhoseDepIsItsParent(t *testing.T) {
 	}
 }
 
+func TestScrubRemovesTheWorkspacePathFromOutput(t *testing.T) {
+	t.Parallel()
+
+	ws := filepath.Join(t.TempDir(), "ws-1")
+	out := ws + string(
+		filepath.Separator,
+	) + "src" + string(
+		filepath.Separator,
+	) + "gno.land: bad (in " + ws + ")"
+
+	got := string(scrub([]byte(out), ws))
+	if got != "gno.land: bad (in .)" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestWorkspaceKeepsExamplePackagesBelowTheReplacedOne(t *testing.T) {
 	t.Parallel()
 
 	root, pkg, ws := t.TempDir(), t.TempDir(), t.TempDir()
 	vm := filepath.Join(root, "examples", "gno.land", "r", "tests", "vm")
 	writeFiles(t, map[string]string{
-		filepath.Join(vm, "old.gno"):           "package old",
-		filepath.Join(vm, "subtests", "s.gno"): "package subtests",
-		filepath.Join(pkg, "tests.gno"):        "package tests",
-		filepath.Join(pkg, "gnomod.toml"):      "module = \"gno.land/r/tests/vm\"\ngno = \"0.9\"\n",
+		filepath.Join(vm, "old.gno"):                      "package old",
+		filepath.Join(vm, "filetests", "z0_filetest.gno"): "package main",
+		filepath.Join(vm, "subtests", "s.gno"):            "package subtests",
+		filepath.Join(pkg, "tests.gno"):                   "package tests",
+		filepath.Join(pkg, "gnomod.toml"):                 "module = \"gno.land/r/tests/vm\"\ngno = \"0.9\"\n",
 	})
 
 	dir, err := workspace(tools{gnoRoot: root}, pkg, nil, ws)
@@ -251,5 +268,11 @@ func TestWorkspaceKeepsExamplePackagesBelowTheReplacedOne(t *testing.T) {
 	_, err = os.Stat(filepath.Join(dir, "old.gno"))
 	if err == nil {
 		t.Fatal("a file of the replaced example package is still there")
+	}
+
+	// gno reads a filetests directory as part of the package, so the example's would clash with the new files.
+	_, err = os.Stat(filepath.Join(dir, "filetests"))
+	if err == nil {
+		t.Fatal("the example's filetests directory is still there")
 	}
 }
