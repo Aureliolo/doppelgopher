@@ -25,7 +25,7 @@ jobs:
     outputs:
       matrix: ${{ steps.refs.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: refs
         run: echo "matrix=$(bash scripts/gno-refs.sh)" >> "$GITHUB_OUTPUT"
   check:
@@ -41,9 +41,9 @@ jobs:
       COMMIT: ${{ matrix.commit }}
       REPORT_DIR: ${{ github.workspace }}/reports
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 2
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         timeout-minutes: 2
         with:
           go-version-file: go.mod
@@ -62,7 +62,7 @@ jobs:
         env:
           CASES: ${{ env.LANG_CASES }}
           GNO_SRC: ${{ runner.temp }}/gno
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}
         timeout-minutes: 2
         with:
@@ -76,7 +76,7 @@ jobs:
         env:
           CASES: ${{ env.PERSIST_CASES }}
           GNO_SRC: ${{ runner.temp }}/gno
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}
         timeout-minutes: 2
         with:
@@ -98,14 +98,14 @@ jobs:
       NETWORK: ${{ inputs.network || 'onyx' }}
       REALM_INPUT: ${{ inputs.realm }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ env.HAS_KEY == 'true' && env.GNO_REALM != '' }}
         with:
           path: reports

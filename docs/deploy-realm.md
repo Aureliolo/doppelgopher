@@ -34,4 +34,4 @@ It sends `SetBucket` for every bucket in the intended and known lists (`-intende
 
 ## Testing against a local chain
 
-`bash scripts/chain.sh` builds Gno v1.8.1's `gnoland` and `gnokey` on demand, starts a throwaway node, deploys the realm, runs `submit` and `catalogue`, reads the runner and bucket pages back, and removes the node. The gate runs it. Nothing is sent to a public chain.
+`bash scripts/chain.sh` builds Gno v1.9.0's `gnoland` and `gnokey` on demand, starts a throwaway node, deploys the realm, runs `submit` and `catalogue`, reads the runner and bucket pages back, and removes the node. The gate runs it. Nothing is sent to a public chain.

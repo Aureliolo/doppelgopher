@@ -2,7 +2,7 @@
 # Runs the submit and catalogue commands against a throwaway local gnoland node, with the pinned
 # release's gnoland and gnokey built on demand. Nothing is installed globally, and nothing leaves this machine.
 set -euo pipefail
-GNO_VERSION=v1.8.1
+GNO_VERSION=v1.9.0
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'chmod -R u+w "$work" 2>/dev/null || true; rm -rf "$work"' EXIT

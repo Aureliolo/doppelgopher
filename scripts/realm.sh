@@ -3,7 +3,7 @@
 # gno resolves gno.land imports only inside a workspace, so the realm is copied
 # next to the release's own packages in a throwaway directory.
 set -euo pipefail
-GNO_VERSION=v1.8.1
+GNO_VERSION=v1.9.0
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'chmod -R u+w "$work" 2>/dev/null || true; rm -rf "$work"' EXIT

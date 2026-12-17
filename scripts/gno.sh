@@ -4,8 +4,8 @@
 # The cache is DOPPELGOPHER_CACHE, else .cache in the repo. Nothing is installed globally.
 set -euo pipefail
 
-tag=v1.8.1
-commit=296f29ac3a70e2110bdc84c0975aa43625b31132
+tag=v1.9.0
+commit=fc88fda087bf7cc548bf725bde006feff7643ce9
 
 repo="$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd))"
 cache="${DOPPELGOPHER_CACHE:-$repo/.cache}"
